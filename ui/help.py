@@ -1,0 +1,251 @@
+"""The help page (F1 or the ? button)."""
+from settings import VERSION
+from ui import theme
+
+
+def _tag(level, text):
+    col, tint = theme.level_color(level), theme.level_tint(level)
+    fg = col if theme.DARK else ("#005a30" if level in ("ok", "hit") else theme.TEXT)
+    if level == "maybe":
+        tint, fg = col, theme.on(level)
+    return f"<span style='background:{tint}; color:{fg}; font-weight:700'>&nbsp;{text}&nbsp;</span>"
+
+
+def help_html():
+    L = theme.LEVELS
+    red, amber, green, star = (f"<b style='color:{L[k][0]}'>{L[k][2]} {w}</b>" for k, w in
+                               (("problem", "Red"), ("check", "Amber"), ("ok", "Green"), ("hit", "Green star")))
+    maybe = _tag("maybe", "? Yellow")
+    blue = f"<b style='color:{theme.READ_C}'>blue</b>"
+    redt = f"<b style='color:{theme.UNREAD_C}'>red</b>"
+    muted = theme.MUTED
+    return f"""
+<style>
+h2 {{ margin-top: 18px; }} h3 {{ margin-top: 12px; }} td {{ padding: 3px 6px; vertical-align: top; }}
+p, li {{ font-size: 11.5pt; line-height: 140%; }}
+</style>
+<h1>PageTurner help <span style="font-size:small; font-weight:normal">version {VERSION}</span></h1>
+<p><a href='#start'>Getting started</a> &middot; <a href='#capture'>The Capture screen</a> &middot;
+<a href='#bar'>The buttons under the pictures</a> &middot; <a href='#colours'>Colours and warnings</a> &middot;
+<a href='#text'>Reading the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#analysis'>Analysis</a> &middot;
+<a href='#lists'>Word list and file list</a> &middot; <a href='#phonebanner'>Phone banner</a> &middot; <a href='#keys'>Keys</a> &middot; <a href='#touch'>Tablets and touch screens</a> &middot;
+<a href='#files'>Where things are saved</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
+
+<a name='start'></a><h2>Getting started</h2>
+<ol>
+<li><b>Connect the phone</b> with the USB cable, unlock it and open the camera app. The phone sign at the top turns green.</li>
+<li><b>Type the piece reference</b> in the <i>Piece</i> box at the top and press Enter (or pick it from the list if a file list is
+    loaded). A <i>piece</i> is what you order from the archive, e.g. <b>ABC 12/345</b>; the documents inside it are its items.</li>
+<li>In the bar under the pictures choose <b>Auto</b> (a photo is taken by itself) or <b>Space</b> (you press Space), and how
+    many pages are in each photo: one page, two side by side (an open book) or two stacked.</li>
+<li>Press the big <b>Start capturing</b> button.</li>
+<li><b>Turn a page and hold still.</b> When the outline in the live picture is green and the page is still, the photo is taken.
+    When the banner at the top turns <b style='color:{L['ok'][0]}'>green</b> (&ldquo;&#10004; Page 12 saved &mdash; turn the page&rdquo;), turn to the next page. While it is <b>grey</b> (&ldquo;Taking page 12 &mdash; hold still&rdquo;) the photo is being taken: don't touch the page.
+    <b>Did the page turn?</b> Under the live picture, &ldquo;42% like page 12&rdquo; says how alike the page in view is to
+    the last one photographed. If it is still the same page, the outline turns <b style='color:{L['check'][0]}'>amber</b>
+    (&ldquo;Page 12 again? (73% alike) &mdash; turn the page&rdquo;). In Auto it then waits (up to 8 seconds) instead of taking the same page again. The limit is in Settings &rarr; Advanced; the wait can be turned off in Settings &rarr; Checks.</li>
+<li>If the banner turns {red}, do what it says, then press <b>Retake</b> &mdash; or <b>Keep anyway</b> if the page is fine.</li>
+<li>When the piece is done, press <b>Export PDF</b>.</li>
+</ol>
+
+<a name='capture'></a><h2>The Capture screen</h2>
+<table>
+<tr><td><b>Live camera</b></td><td>What the phone sees now. The outline is green when the whole page is in view, red when part is cut
+off (follow the arrow). The line underneath is about the live picture only: {_tag('ok', 'STILL')} or moving, whether the light is
+good ({_tag('check', 'TOO DARK')}, {_tag('check', 'GLARE')}), and a quick <b>text test</b> &mdash; every few seconds, when the
+reader is not busy, the live picture is read to check the text will come out ({_tag('ok', 'TEXT READS 90%')}) and to spot
+word-list words before you take the photo ({_tag('hit', 'FOUND')}). The test uses the phone's screen, so the real photo reads better.</td></tr>
+<tr><td><b>Last page</b></td><td>The page just saved, flattened and cropped. The tags underneath show each check, so you can see
+<b>why</b> a page is red, amber or green (hover over or tap them for details). Buttons: &#8801; outline read and unread text,
+<b>Original</b> the photo as taken, &#8635; rotate, &#10530; bigger. Click the page to open it big next to its text.</td></tr>
+<tr><td><b>Page text</b></td><td>The words read from the page. The pills at the top are the word-list terms found, with how many
+times, e.g. <span style='background:{L['hit'][0]}; color:{theme.on('hit')}'>&nbsp;&#9733; Smith (3)&nbsp;</span>. Click a pill to
+jump to the next place it was found; it is outlined on the photo too. If there are many pills they scroll on their own.</td></tr>
+<tr><td><b>Activity</b></td><td>Everything that has happened, newest at the bottom. Click a line to see all of it and to show
+that page.</td></tr>
+<tr><td><b>Page strip</b></td><td>Every page saved. Click one to show it. The <b>to retake</b> and <b>to check</b> buttons jump to
+the next page that needs you.</td></tr>
+</table>
+
+<a name='bar'></a><h2>The buttons under the pictures</h2>
+<p>The buttons stay in the same place; any that can't be used right now are greyed out with a dashed edge.</p>
+<table>
+<tr><td><b>Big green button</b></td><td>Always the next thing to do: Choose a piece, Start capturing, Pause, Resume, Retake page 12&hellip;</td></tr>
+<tr><td><b>Take photo</b></td><td>Take a photo now, without waiting for the page to be still (Space).</td></tr>
+<tr><td><b>Retake</b></td><td>Take the selected page again. The old photo is kept in the <i>_replaced</i> folder (R).</td></tr>
+<tr><td><b>Keep</b></td><td>The warning on the selected page is wrong or doesn't matter: clear it (K).</td></tr>
+<tr><td><b>&middot;&middot;&middot; More</b></td><td>Rotate, adjust the crop, find the edges again, use the whole photo, read the text
+again, discard the page.</td></tr>
+<tr><td><b>Auto / Space</b></td><td>Take photos by themselves when the page is still, or only when you press Space.</td></tr>
+<tr><td><b>Page pictures</b></td><td>One page per photo, two pages side by side (an open book, split into left and right), or two
+pages stacked (split into top and bottom).</td></tr>
+<tr><td><b>% overlap</b></td><td>For two pages per photo: how much of the middle goes on both pages, so text near the fold isn't lost.</td></tr>
+<tr><td><b>Off / Light / Deep</b></td><td>How the text is read. <b>Light</b>: the fast reader reads each page as it is saved and checks it against the word list. <b>Deep</b>: as Light, then a slower deep read of the hard parts (handwriting) in the background. <b>Off</b> (shown yellow): pages are not read.</td></tr>
+<tr><td><b>Finishing</b></td><td>Press <b>Pause</b> (P) when you are done or need a break; nothing is lost, and Resume carries on with the next page number.</td></tr>
+</table>
+
+<a name='colours'></a><h2>Colours and warnings</h2>
+<p>{green} saved and fine &nbsp; {amber} a warning, worth a look &nbsp; {red} take it again &nbsp; {star} a word-list match &nbsp; {maybe} a possible match (nothing to fix, just have a look). On the strip of pages the reason is written in a coloured bar across the picture.
+Colour is always shown with a sign and a word.</p>
+<table>
+<tr><td>{_tag('problem', 'Cut off')}</td><td>Part of the page runs off the photo. Move the page the way the arrow shows and retake.</td></tr>
+<tr><td>{_tag('problem', 'Something on the page')}</td><td>A hand or object is in the way. Move it and retake.</td></tr>
+<tr><td>{_tag('problem', 'Copy failed')}</td><td>The photo couldn't be copied from the phone. Check the cable and retake.</td></tr>
+<tr><td>{_tag('check', 'Blurry')}</td><td>The text looks soft. Hold still (or check the focus) and retake &mdash; or keep it if it reads fine.</td></tr>
+<tr><td>{_tag('check', 'Same as the page before?')}</td><td>Did the page turn? Retake, or keep it if it really is a new page.</td></tr>
+<tr><td>{_tag('check', 'Edges not found')}</td><td>The whole photo was kept. Use <b>Crop</b> in Review to set the corners.</td></tr>
+<tr><td>{_tag('check', '30% text read')}</td><td>Most of the writing couldn't be read. Look at the red outlines on the photo; retake if
+it's blurry or in shadow. Old handwriting often reads poorly however good the photo.</td></tr>
+<tr><td>{_tag('maybe', 'Maybe: ...')}</td><td>A weaker or uncertain word-list match. Have a look at the page.</td></tr>
+</table>
+<p>When the banner is {red}, automatic capture waits until you choose Retake or Keep, so nothing is missed.</p>
+
+<a name='text'></a><h2>Reading the text</h2>
+<p><b>% read</b>: of the parts of the page that look like writing, how much was read confidently. Drawings, ruled lines, photos
+and the edge of the book are not counted. Below 50% the page is marked amber to check.</p>
+<p>On the photo, with the &#8801; button on: {blue} outlines are text that was read, {redt} outlines are text that couldn't be read,
+and <b style='color:{L['hit'][0]}'>green</b> boxes (always shown, drawn strongest) are word-list matches. The match you jumped to
+from a pill is outlined in yellow.</p>
+<p>Text is read in the background, a page at a time, without slowing the camera. If the reader ever stops, it is restarted and
+nothing is lost; pages that were missed are picked up automatically.</p>
+<p><b>&#9670; Deep read.</b> The fast reader is good with print but poor with handwriting and with entries written on forms.
+So the parts it struggled with (the {redt} and faint outlines) are read again by a second, slower reader that is much better
+at handwriting (a small AI model, Qwen3-VL, that runs on this computer &mdash; nothing is sent anywhere). It works in the
+background only while the fast reader has nothing to do, at the lowest priority and with a capped share of the computer
+(Settings &rarr; Text reading), so it falls behind during a long session and catches up when you pause or stop. The header
+shows how many areas are waiting (&#9670; Deep read&hellip; 12).</p>
+<p><b>Possible matches.</b> A {_tag('maybe', '? Maybe')} match is a word close to a term on your list (a letter or two
+different, or without its context words). The deep read always re-reads the lines these are on, and says under the word
+whether it found it too. In Review, the line under <b>Page text</b> asks about each one: <b>Match</b> makes it a definite
+match (green, and counted in Analysis, the CSV files and the PDF summary), <b>Not a match</b> removes it from the page, and
+<b>Undo</b> puts it back. Click a ? pill to pick which word; the <b>Maybe</b> filter above the pages lists the pages still to
+decide. Your decisions are kept if the page is re-cropped or read again, and cleared if it is retaken.</p>
+<p><b>How far reading has got.</b> Two bars at the bottom right of Capture, above the to-retake and to-check counts, show
+how many pages each reader has finished and roughly how long is left (Text read for the fast reader, &#9670; Deep read for the
+second one). Under the photo, a line says where that page is in the queue (for example &ldquo;&#9670; 6th in line &middot; about
+5 min&rdquo; for the deep read). <b>Priority read</b> beside it moves that page to the front of the deep-read
+queue. A page already being read pauses after the area it is on and carries on afterwards. The times are estimates
+from how fast recent pages went.</p>
+<p>Its text appears under the page text, marked &#9670; Deep read, area by area. Matches it finds are in the pills (&#9670; =
+found only by the deep read), on the photo, and in Analysis. <b>When it finds a word-list term the fast reader missed, a small
+window pops up</b> listing the page; press Show to see it. It doesn't take the keyboard, so you can keep capturing. This model
+can guess plausibly but wrongly (e.g. a place name), so always check a deep-read find against the photo.</p>
+
+<a name='review'></a><h2>Review</h2>
+<p>Look at any page closely: scroll to zoom, drag to move, double-click to zoom in and out. The tags under the photo show every
+check and why the page has its colour. <b>Crop</b> lets you drag the four corners onto the page; <b>Original</b> shows the
+photo as taken. The filters above the pages show only pages to retake, to check, or with matches.</p>
+<p><b>Image</b> shows sliders for <b>Brightness</b> and <b>Contrast</b>, and a <b>Clean background</b> switch that turns
+yellowed, stained or shadowed paper white so the writing stands out. The page changes as you move them; a moment after you stop,
+the text is read again with the new settings (watch the % read). They are also used in the PDF. The photo file itself is never
+changed: <b>Normal</b> puts the page back as it was taken. Turning a page with <b>Rotate</b> also reads it again, the right way up.</p>
+
+<a name='analysis'></a><h2>Analysis</h2>
+<table>
+<tr><td><b>Search</b></td><td>Find a name, number or word in the text (Ctrl+F). <i>Similar spellings</i> also finds words read with
+small mistakes or that sound alike (Smith / Smyth). <i>All pieces</i> searches everything in the save folder.</td></tr>
+<tr><td><b>Matches</b></td><td>Every word-list match, shown in the sentence it was found in, with a picture of the page.</td></tr>
+<tr><td><b>Full text</b></td><td>All the text of the piece, page by page. <i>Save as text file</i> writes it to one file.</td></tr>
+<tr><td><b>Names and places, Translation</b></td><td>Coming soon.</td></tr>
+</table>
+<p>Click a page picture or name to open it big, with its text beside it. Use <b>Previous</b> / <b>Next</b> (or &larr; &rarr;) to move
+through the list, and <b>Open in Review</b> to fix it.</p>
+
+<a name='lists'></a><h2>Word list and file list</h2>
+<p>From the &#9881; menu: <b>Save blank word list and file list templates</b>, fill them in, then <b>Load</b> them.</p>
+<ul>
+<li><b>Word list</b> (CSV): the names and words to look for. <i>Strong</i> terms are {_tag('hit', 'Found')} matches; <i>weaker</i>
+    or slightly misspelt ones are {_tag('maybe', 'Maybe')}. Loading a new list re-checks every page at once, without reading them again.</li>
+<li><b>File list</b> (Excel): the pieces you plan to photograph, in order. They appear in the Piece box with a &#10003; once started.</li>
+</ul>
+
+<a name='phonebanner'></a><h2>Phone banner</h2>
+<p>The banner can also show on the phone, as a coloured strip just under the camera picture (blue = ready / waiting,
+white = taking the photo, green = turn the page, amber / red = look at the computer, with the same countdown). It uses <b>Tasker</b> (version 6.7
+or later, for Modern scenes). Set Tasker up once as below, then tick Settings &rarr; Phone &rarr; <i>Show the status
+banner on the phone too</i> and restart PageTurner.</p>
+<ol>
+<li><b>Scene:</b> in Tasker's SCENES tab press +, name it <b>PageTurner</b>, choose <b>Modern (V2)</b> and <b>Simple
+    Layout</b>.
+  <ul>
+  <li>The outer <b>Column</b>: add the modifiers <b>FillWidth</b> and <b>Background</b> with colour <code>%pt_bg</code>.</li>
+  <li>The <b>Text</b>: text <code>%pt_text</code>, color <code>%pt_fg</code>, size about 24, centred, with <b>FillWidth</b>
+      and some <b>Padding</b>.</li>
+  </ul></li>
+<li><b>Task:</b> in the TASKS tab press +, name it <b>PageTurner banner</b>, with just these three actions:
+  <ol>
+  <li>Scene v2 &rarr; <b>Dismiss Scene v2</b>: Screen ID <code>pageturner</code>, <i>Continue after error</i> on.
+      No condition.</li>
+  <li>Task &rarr; <b>Stop</b>, with the condition <code>%pt_hide</code> = <code>1</code>.</li>
+  <li>Scene v2 &rarr; <b>Show Scene v2</b>, no condition: Name <b>PageTurner</b>, Screen ID <code>pageturner</code>,
+      Display mode <b>Overlay</b>, X <code>50%</code>, Y <code>75%</code>, width
+      <code>100%</code> (a full-width strip three-quarters of the way down, below the camera picture), <i>Blocking overlay</i> off, no show / dismiss animation, Auto dismiss blank,
+      <i>Show over everything</i> on, <i>Long click root to dismiss</i> on, <i>Drag off screen</i> off,
+      <i>Continue after error</i> on.</li>
+  </ol>
+  In the task's settings (&#9881;) set <b>Collision Handling</b> to <b>Abort Existing Task</b>, so only the newest
+  message is shown.</li>
+<li><b>Profile:</b> in the PROFILES tab press +, choose Event &rarr; System &rarr; <b>Intent Received</b>, set Action to
+    <code>net.pageturner.STATUS</code>, go back and pick the task <b>PageTurner banner</b>.</li>
+<li>If Tasker asks to <b>display over other apps</b>, allow it.</li>
+</ol>
+<p><b>Keep the strip below the camera picture</b>, over the camera's buttons: PageTurner watches the picture itself, so a
+strip over it would look like movement. (PageTurner takes the photos, so the camera's own shutter button isn't needed.)
+If the strip lands on the picture, make Y a bigger percentage; if it is off the screen, a smaller one. The strip appears once PageTurner has
+found the camera picture and goes when PageTurner closes; to clear one by hand, long-press it.</p>
+<p><b>If nothing shows:</b> open Tasker &#8942; &rarr; Monitoring &rarr; <b>Run Log</b>. Each message from PageTurner
+should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not met</i> has a condition it shouldn't
+(only Stop has one).</p>
+
+<a name='keys'></a><h2>Keys</h2>
+<table>
+<tr><td><b>Space</b></td><td>Take a photo now / resume</td></tr>
+<tr><td><b>P</b></td><td>Pause or resume</td></tr>
+<tr><td><b>R</b></td><td>Retake the selected page (again to cancel)</td></tr>
+<tr><td><b>K</b></td><td>Keep the selected page as it is</td></tr>
+<tr><td><b>Delete</b></td><td>Discard the selected page (can be undone)</td></tr>
+<tr><td><b>N</b></td><td>Go to the next page that needs attention</td></tr>
+<tr><td><b>&larr; &rarr;</b></td><td>Previous / next page</td></tr>
+<tr><td><b>Ctrl+1, 2, 3</b></td><td>Capture, Review, Analysis</td></tr>
+<tr><td><b>Ctrl+F</b></td><td>Search the text</td></tr>
+<tr><td><b>Ctrl+E</b></td><td>Export PDF</td></tr>
+<tr><td><b>F1</b></td><td>This help</td></tr>
+</table>
+
+<a name='touch'></a><h2>Tablets and touch screens</h2>
+<ul>
+<li><b>Press and hold</b> any button or tag for a second to see what it does. Holding shows the help without pressing the button.</li>
+<li><b>Tap the &#9432; signs</b> next to panel titles for more help.</li>
+<li>In the big page viewer, pinch or use the zoom buttons of your device; drag to move around.</li>
+</ul>
+
+<a name='files'></a><h2>Where things are saved</h2>
+<p>In the save folder (Settings &rarr; Folders), one folder per piece:</p>
+<table>
+<tr><td><b>PIECE_0001.jpg</b></td><td>the flattened, cropped page</td></tr>
+<tr><td><b>_originals</b></td><td>the photos as taken, so a crop can always be redone</td></tr>
+<tr><td><b>_replaced</b></td><td>photos replaced by a retake</td></tr>
+<tr><td><b>_export</b></td><td>the PDF and its summary</td></tr>
+<tr><td><b>_ocr</b>, <b>ocr_pages.csv</b>, <b>matches.csv</b></td><td>the text read from each page, and every word-list match (open in Excel)</td></tr>
+<tr><td><b>_deep</b></td><td>the deep read of each page's hard parts (matches.csv marks its finds "deep read")</td></tr>
+<tr><td><b>capture_log.csv</b></td><td>a line for every photo taken</td></tr>
+</table>
+
+<a name='trouble'></a><h2>If something goes wrong</h2>
+<table>
+<tr><td><b>Phone not connected</b></td><td>Check the cable, unlock the phone, and tap <i>Allow</i> on the USB debugging question.
+Click the phone sign at the top to check again.</td></tr>
+<tr><td><b>No photos in Auto</b></td><td>Hold the page still until the outline is green. If the live line says the page is cut off,
+the camera waits for the whole page &mdash; move the page or the phone. Or press Space to take one anyway.</td></tr>
+<tr><td><b>Pages flagged as cut off but fine</b></td><td>Press <b>Keep</b>. If it happens a lot, leave a little more space round
+the page.</td></tr>
+<tr><td><b>Text reading stopped</b></td><td>The activity list says so. It restarts by itself; if it keeps failing, restart PageTurner &mdash;
+unread pages are read then.</td></tr>
+<tr><td><b>Low % read</b></td><td>Look at the red outlines: blurry, in shadow or very faint writing reads badly. More even light
+and holding still help; handwriting is often hard to read whatever you do. For faint or stained pages, try
+<b>Image</b> in Review.</td></tr>
+<tr><td><b>Page read sideways or upside down</b></td><td>The reader turns pages it finds sideways or upside down by itself.
+If it gets one wrong, press <b>Rotate</b> until the page is the right way up; it is read again that way.</td></tr>
+</table>
+<p style='color:{muted}'>Hover over (or press and hold) any button, and the &#9432; signs, for help on that part of the screen.</p>
+"""

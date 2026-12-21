@@ -1,0 +1,136 @@
+# PageTurner
+
+Version 0.1
+
+PageTurner is a Windows desktop app for photographing archive documents and books with an Android phone. It checks
+each page as you go and reads the text. It was built for work in an archive reading room: you order a *piece* (for
+example `ABC 12/345`), turn its pages one at a time, and PageTurner gives you a clean, readable PDF and tells you which
+pages mention the names, numbers or units you are looking for.
+
+## What it does
+
+- **Takes the photos for you.** It watches the phone's live camera over USB and takes a photo once a new page is in
+  view and still. You can also press Space to take each one yourself. It notices when the page hasn't been turned, so
+  you don't get the same page twice.
+- **Checks each page.** It finds the page edges, flattens and crops the page, and warns you when a photo is blurry,
+  cut off, too dark, has glare, or repeats the last page. A red or amber banner tells you what to fix, with a one-key
+  retake.
+- **Reads the text.** A fast reader (RapidOCR) reads each page within seconds of saving it and checks it against your
+  **word list** of surnames, army numbers, units and so on. Matches are highlighted on the photo and in the text.
+- **Deep read (optional).** A slower, more accurate reader (Qwen3-VL 2B, run locally by llama.cpp) re-reads the parts
+  the fast reader found hard, mostly handwriting and filled-in forms. It runs in the background only when the fast
+  reader is idle. While it is working on the page you are viewing, the **Page text** heading shows its progress and
+  a rough time left, e.g. *◆ Deep reading now (area 2 of 4) · about 3 min left*. Its text can be wrong, so always
+  check what it reads against the photo.
+- **Review and analysis.** You can go through the pages, accept or reject possible matches, and see every match
+  across a piece.
+- **Export.** It makes a PDF of the piece, plus CSV files of the text and matches that open in Excel.
+
+Everything runs on your own computer. No page images or text are sent anywhere.
+
+## What you need
+
+- Windows 10 or 11
+- Python 3.13 (other recent versions may work; 3.13 is the one tested)
+- An Android phone and a USB cable, with **USB debugging** turned on (Settings → About phone → tap *Build number* seven
+  times, then Settings → System → Developer options → USB debugging)
+- [Android platform tools](https://developer.android.com/tools/releases/platform-tools) (`adb`), either on your PATH
+  or with its location set in Settings
+- A camera app on the phone: the Pixel camera or Open Camera
+- For the deep read: about 2.3 GB of disk space and a reasonably modern processor (it runs on the CPU)
+
+## Installing
+
+From the project folder, in a terminal:
+
+```bat
+py -3.13 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+To use the deep read, install it as well. This downloads llama.cpp and the Qwen3-VL 2B model, about 2.3 GB:
+
+```bat
+.venv\Scripts\python tools\get_deep_reader.py
+```
+
+The files go to `%LOCALAPPDATA%\PageTurner\engines`, not the project folder, so a OneDrive-synced folder doesn't
+have to sync 2 GB. If you already have the `.gguf` files, run `--models-from DIR` to copy them instead of
+downloading. To install somewhere else, run `--dest DIR` and set `deep_read_dir` to that folder.
+
+## Running
+
+Double-click **`pageturner.bat`**, or run:
+
+```bat
+.venv\Scripts\python app.py
+```
+
+Then:
+
+1. Connect the phone, unlock it and open the camera app. The phone icon at the top turns green.
+2. Type the piece reference in the **Piece** box and press Enter.
+3. Choose **Auto** (photos are taken when the page is still) or **Space** (you press Space). Then choose one page per
+   photo, two side by side (an open book) or two stacked.
+4. Press **Start capturing**, then turn a page and hold still. When the banner turns green, turn to the next page.
+5. When the piece is done, press **Export PDF**.
+
+Press **F1** in the app for the full help.
+
+### Other options
+
+| Command | What it does |
+| --- | --- |
+| `python app.py --demo` | Try the app without a phone. Example photos in `.examples\` act as the camera, and settings and output are kept separate (`demo_config.json`, `demo_output\`). |
+| `python app.py --version` | Print the version. |
+| `python app.py --size 1366x768` | Open the window at a set size, for checking layouts. |
+| `python tools\process_examples.py [photos] [out]` | Run page detection on a folder of photos and save a contact sheet to check by eye. |
+
+## Word list and file list
+
+- **Word list** (`.csv`): the terms to look for. Start from `word_list_template.csv`. Its columns are `term`,
+  `group`, `strength` (HIT, MAYBE or INFO), `needs_context`, `variants` (separated by `|`), `source` and `note`.
+  Close spellings and one wrong digit are found as possible (MAYBE) matches.
+- **File list** (`.xlsx`): your order plan. With it, you can pick piece references from a list. Start from
+  `file_list_template.xlsx`. Its columns are Rank, Reference, Title, Dates, Day and Importance.
+
+Load both in **Settings**.
+
+## Where things are saved
+
+Settings are kept in `capture_config.json` next to the app. Photos go to the save folder (default
+`%USERPROFILE%\PageTurner\output`), with one folder per piece:
+
+| | |
+| --- | --- |
+| `PIECE_0001.jpg` | the flattened, cropped page |
+| `_originals\` | the photos as taken, so a crop can always be redone |
+| `_replaced\` | photos replaced by a retake |
+| `_export\` | the PDF and its summary |
+| `_ocr\`, `ocr_pages.csv`, `matches.csv` | the text read from each page, and every word-list match |
+| `_deep\` | the deep read of each page's hard parts |
+| `capture_log.csv` | one line for every photo taken |
+
+## Running the tests
+
+```bat
+.venv\Scripts\python -m pytest -q
+```
+
+Some tests use the example photos in `.examples\` and are skipped if that folder is missing.
+
+## Project layout
+
+| File | Purpose |
+| --- | --- |
+| `app.py` | entry point |
+| `engine.py` | capture loop: watches the live view and takes and saves photos |
+| `phone.py`, `phone_banner.py` | phone control over adb, and the optional status banner on the phone (Tasker) |
+| `page_detect.py`, `adjust.py`, `image_checks.py` | finding page edges, flattening, and photo quality checks |
+| `ocr.py`, `deep_read.py` | the fast reader and the background deep reader |
+| `wordlist.py`, `search.py`, `results.py` | word-list matching, search, and stored results |
+| `export_pdf.py` | PDF export |
+| `settings.py` | default settings and the app version |
+| `ui/` | the Qt (PySide6) interface |
+| `tools/` | deep-reader installer and page-detection check script |
+| `tests/` | pytest tests |

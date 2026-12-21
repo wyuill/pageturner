@@ -1,0 +1,109 @@
+"""Settings, shared constants and small helpers (config file, colours, file-name rules)."""
+import json, os, re, threading
+from pathlib import Path
+
+VERSION = "0.1"
+APP_DIR = Path(__file__).resolve().parent
+CFG_PATH = APP_DIR / "capture_config.json"
+DEFAULTS = {
+    "adb_path": "adb",
+    "serial": "",                                  # only needed with more than one device
+    "camera_app": "pixel",
+    "camera_dir": "/sdcard/DCIM/OpenCamera",       # Open Camera's save folder on the phone
+    "shutter": "keyevent",                         # "keyevent" or "tap"
+    "shutter_key": 24,                             # 24 = volume up, 27 = camera key
+    "shutter_tap": [540, 2400],        # x, y of the shutter button if shutter = "tap"
+    "base_dir": str(Path.home() / "PageTurner/output"),
+    "backup_dir": "",
+    "last_prefix": "",
+    "poll_seconds": 0.10,
+    "motion_threshold": 8.0,       # mean pixel change that counts as "page moved"
+    "still_threshold": 1.5,        # below this the picture counts as still
+    "still_seconds": 1.0,          # how long it must stay still before the shutter fires
+    "cooldown": 1.5,               # ignore the screen for this long after a shot
+    "motion_crop": [0.06, 0.22, 0.06, 0.18],  # left, top, right, bottom fractions of the screen to ignore
+    "motion_crop_opencamera": [0.06, 0.22, 0.06, 0.18],
+    "motion_crop_pixel": [0.0, 0.07, 0.0, 0.33],
+    "min_sharpness": 60.0,         # below this a photo is flagged RETAKE (calibrate on test cards)
+    "duplicate_threshold": 0.75,    # below this normalized diff, page is flagged as duplicate (0 = exact)
+    "live_same_percent": 60,        # live view: at least this % alike the last page photographed = not turned yet
+    "phone_banner": False,          # show the status banner on the phone too (needs Tasker: see Help)
+    "wait_for_turn": True,          # auto: hold the shutter (up to 8 s) while the live view shows the same page
+    "audio_cues": False,           # off by default for quiet archive reading rooms
+    "manual_mode": False,
+    "auto_ocr": True,
+    "live_ocr": True,              # now and then, read the live picture to check the text will read (when the reader is idle)
+    "live_ocr_seconds": 12,
+    "show_text_areas": True,       # outline read (blue) and unread (red) text on page photos
+    "split_spread": False,         # split each shot into Left (n) and Right (n+1) pages
+    "spread_axis": "lr",           # "lr" = Left/Right split, "tb" = Top/Bottom split
+    "spread_overlap": 0.03,        # 3% center gutter overlap so inner margin text isn't clipped
+    "photo_timeout": 18,
+    "ocr_engine": "rapidocr",      # "rapidocr" (tested) or "windows" (needs: pip install winocr)
+    "ocr_max_side": 1800,          # OCR image size in pixels (longest side): smaller is faster, larger reads small print better
+    "ocr_rot180_conf": 0.75,       # if upright OCR confidence is below this, test rotating 180 degrees
+    "deep_read": True,             # read the hard parts again in the background with Qwen3-VL 2B (see deep_read.py)
+    "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
+    "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again
+    "deep_read_dir": "",           # where llama/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)
+    "word_list": "",
+    "file_list": "",
+    "check_blur": True,
+    "check_framing": True,
+    "check_duplicate": True,
+    "pause_on_warning": False,     # also pause on amber "check" warnings (red problems use pause_on_problem)
+    "pause_on_problem": True,      # stop auto-capture until a red problem is retaken or kept
+    "auto_crop": True,             # flatten and crop each photo to the page edges (raw photo kept in _originals)
+    "crop_margin": 0.015,          # extra border kept around the detected page edge (fraction of page size)
+    "check_obstruction": True,     # warn when something (a hand?) covers part of the page
+    "wait_for_whole_page": True,   # auto mode: hold the shutter while the live view shows the page cut off
+    "viewfinder_rect": None,       # l, t, r, b fractions of the phone screen holding the 4:3 camera picture
+    "view_rotation": 0,            # rotate the live view (0/90/180/270) to match how you see the book
+    "window_geometry": "",
+    "theme": "govuk",              # "govuk" (light, GOV.UK Design System style) or "dark" (charcoal and gold)
+    "capture_split": [],           # remembered panel sizes on the Capture screen
+    "side_split": []
+}
+
+# Status colours (engine banner states). The UI maps them to its theme.
+IDLE, WAIT, CAPT, SAVED, RETAKE, ERR = "#495057", "#343a40", "#6f42c1", "#0d6efd", "#dc3545", "#b02a37"
+HIT_C, MAYBE_C = "#198754", "#ffc107"        # OCR result colours (MAYBE gets dark text)
+BACKUP_C = "#fd7e14"                         # backup trouble: orange, never red (the page itself is fine)
+LOG_COLS = ["time", "prefix", "number", "file", "phone_file", "verdict", "sharpness", "notes", "backup", "replaced"]
+
+
+def load_cfg():
+    cfg = dict(DEFAULTS)
+    if CFG_PATH.exists():
+        try:
+            cfg.update(json.loads(CFG_PATH.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    if cfg.get("camera_app") == "pixel":
+        if cfg.get("camera_dir") == "/sdcard/DCIM/OpenCamera":
+            cfg["camera_dir"] = "/sdcard/DCIM/Camera"
+        if cfg.get("motion_crop") == [0.06, 0.22, 0.06, 0.18]:
+            cfg["motion_crop"] = list(cfg.get("motion_crop_pixel", [0.0, 0.07, 0.0, 0.33]))
+    save_cfg(cfg)
+    return cfg
+
+
+_cfg_lock = threading.Lock()
+
+
+def save_cfg(cfg):
+    with _cfg_lock:                                     # write to a temp file, then swap: never a half-written config
+        tmp = CFG_PATH.with_name(CFG_PATH.name + ".tmp")
+        tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        os.replace(tmp, CFG_PATH)
+
+
+def safe_prefix(text):
+    t = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", text.strip())
+    return re.sub(r"\s+", "_", t).strip("._")[:80]
+
+
+def next_number(folder, prefix):
+    pat = re.compile(rf"^{re.escape(prefix)}_(\d+)\.jpe?g$", re.I)
+    nums = [int(m.group(1)) for f in (folder.iterdir() if folder.exists() else []) if (m := pat.match(f.name))]
+    return max(nums, default=0) + 1

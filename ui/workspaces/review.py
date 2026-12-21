@@ -1,0 +1,327 @@
+"""Review: look closely at any page, see why it is red / amber / green, fix its crop or rotation,
+keep / retake / discard it, read its text."""
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QSplitter,
+                               QVBoxLayout, QWidget)
+
+import adjust as adj
+from ui import icons, theme
+from ui.widgets.filmstrip import Filmstrip
+from ui.widgets.maybe_bar import MaybeBar
+from ui.widgets.image_view import adjusted, load_image, upright_size
+from ui.widgets.page_panel import PagePanel, render_page
+from ui.widgets.text_panel import TextPanel
+from ui.workspaces.base import Workspace
+
+
+class ReviewWorkspace(Workspace):
+    title = "Review"
+    tooltip = "Check pages closely, see why a page is flagged, fix crops and rotation, read the text"
+
+    def __init__(self, ctl, main):
+        super().__init__(ctl, main)
+        self.cropping = False
+        root = QHBoxLayout(self)
+        root.setContentsMargins(12, 10, 12, 10)
+        split = QSplitter(Qt.Orientation.Horizontal)
+        split.setHandleWidth(10)
+        root.addWidget(split)
+
+        # ---------------- viewer: the same photo panel as Capture, zoomable, with the % read in its checks
+        self.page = PagePanel(ctl, main, "No page", aspect=False, interactive=True, text_checks=True)
+        self.view = self.page.view
+        self.view.placeholder = "Pick a page on the right"
+        head = self.page.head
+        self.prev = QPushButton()
+        self.prev.setIcon(icons.icon("back"))
+        self.prev.setToolTip("Previous page (\u2190)")
+        self.prev.clicked.connect(lambda: ctl.step_page(-1))
+        self.next = QPushButton()
+        self.next.setIcon(icons.icon("next"))
+        self.next.setToolTip("Next page (\u2192)")
+        self.next.clicked.connect(lambda: ctl.step_page(1))
+        head.insertWidget(0, self.prev)
+        head.insertWidget(1, self.next)
+        self.tools = []
+
+        def tool(ic, text, tip, cb):
+            b = QPushButton(text)
+            b.setIcon(icons.icon(ic))
+            b.setToolTip(tip)
+            b.clicked.connect(cb)
+            head.addWidget(b)
+            self.tools.append(b)
+            return b
+        self.adj_btn = tool("brightness", "Image", "Brightness, contrast and clean background: makes faint or "
+                            "stained pages easier to read, on screen, for the text reader and in the PDF. The photo "
+                            "file itself is not changed, so you can always put it back.", self.toggle_adjust)
+        self.adj_btn.setCheckable(True)
+        self.crop_btn = tool("crop", "Crop", "Drag the four corners onto the page's corners, then press Apply", self.start_crop)
+        tool("retake", "Retake", "Take this page again (R)", lambda: (ctl.retake(ctl.sel), main.show_workspace(0)))
+        tool("keep", "Keep", "Clear this page's warning (K)", lambda: ctl.keep(ctl.sel))
+        tool("delete", "", "Discard this page (Del) - you can undo", lambda: ctl.discard(ctl.sel))
+        # crop editing bar
+        self.crop_bar = QWidget()
+        cb = QHBoxLayout(self.crop_bar)
+        cb.setContentsMargins(0, 0, 0, 0)
+        hint = QLabel("Drag the four round handles onto the corners of the page.")
+        hint.setStyleSheet(f"color: {theme.GOLD_HI}; font-weight: 600;")
+        cb.addWidget(hint)
+        cb.addStretch()
+        for text, tip, fn, name in (("Find edges again", "Let the app find the page edges again", self._crop_redetect, ""),
+                                    ("Whole photo", "Use the whole photo without cropping", self._crop_whole, ""),
+                                    ("Cancel", "", self.cancel_crop, ""),
+                                    ("Apply", "Flatten the page using these corners", self._crop_apply, "primary")):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.setObjectName(name)
+            if name:
+                b.setMinimumHeight(40)
+            b.clicked.connect(fn)
+            cb.addWidget(b)
+        self.crop_bar.hide()
+        self.page.layout().insertWidget(1, self.crop_bar)
+        self._build_adjust_bar()
+        hint2 = QLabel("Scroll to zoom \u00b7 drag to move \u00b7 double-click to zoom in/out \u00b7 hover or tap the tags to see what each check found")
+        hint2.setObjectName("info")
+        self.page.layout().addWidget(hint2)
+        split.addWidget(self.page)
+
+        # ---------------- pages + text
+        right = QSplitter(Qt.Orientation.Vertical)
+        right.setHandleWidth(10)
+        gw = QFrame()
+        gw.setObjectName("panel")
+        gl = QVBoxLayout(gw)
+        gl.setContentsMargins(10, 8, 10, 8)
+        fl = QHBoxLayout()
+        t = QLabel("Pages")
+        t.setObjectName("panelTitle")
+        fl.addWidget(t)
+        fl.addStretch()
+        self.fgroup = QButtonGroup(self)
+        for i, (label, key, tip) in enumerate((("All", None, "Every page"), ("To retake", "problem", "Pages with a red problem"),
+                                               ("To check", "check", "Pages with an amber warning"),
+                                               ("Matches", "hit", "Pages with word-list matches"),
+                                               ("Maybe", "maybe", "Pages with possible matches still to accept or remove"))):
+            b = QPushButton(label)
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.setChecked(i == 0)
+            b.setToolTip(tip)
+            b.setProperty("key", key)
+            self.fgroup.addButton(b, i)
+            fl.addWidget(b)
+        gl.addLayout(fl)
+        self.grid = Filmstrip(ctl, main.thumbs, grid=True)
+        self.grid.page_clicked.connect(ctl.select)
+        self.fgroup.idClicked.connect(lambda i: self.grid.model_.set_filter(self.fgroup.button(i).property("key")))
+        gl.addWidget(self.grid)
+        tw = QFrame()
+        tw.setObjectName("panel")
+        tl = QVBoxLayout(tw)
+        tl.setContentsMargins(10, 8, 10, 8)
+        t2 = QLabel("Page text")
+        t2.setObjectName("panelTitle")
+        tl.addWidget(t2)
+        self.maybe = MaybeBar(ctl)                         # accept / remove possible matches
+        tl.addWidget(self.maybe)
+        self.text = TextPanel(ctl, stats=False)            # the % read is in the checks under the photo
+        self.text.set_title(t2)
+        self.text.hit_focused.connect(self.page.set_focus)
+        self.text.hit_focused.connect(self.maybe.focus_hit)
+        tl.addWidget(self.text, 1)
+        right.addWidget(gw)
+        right.addWidget(tw)
+        right.setSizes([420, 300])
+        split.addWidget(right)
+        split.setSizes([900, 420])
+        split.setStretchFactor(0, 1)
+
+        ctl.selected.connect(self._show)
+        ctl.page_updated.connect(lambda n: self._show(n) if n == ctl.sel and not self.cropping else None)
+
+    @property
+    def search_boxes(self):
+        return self.page.extra
+
+    @search_boxes.setter
+    def search_boxes(self, v):
+        self.page.extra = v
+
+    def activated(self):
+        self._show(self.ctl.sel)
+
+    def _show(self, n):
+        if self.cropping:
+            self.cancel_crop()
+        if n != self._adj_n:
+            self._adj_commit()                    # moving to another page saves what was set on this one
+            self._adj_base = None
+        p = self.ctl.page(n)
+        for b in self.tools:
+            b.setEnabled(bool(p))
+        self.prev.setEnabled(bool(p))
+        self.next.setEnabled(bool(p))
+        self.maybe.show_page(n if p else 0)
+        if not p:
+            self.page.title.setText("No page")
+            self.page.show_page(0)
+            self.text.show_page(0)
+            return
+        ns = sorted(self.ctl.pages)
+        self.page.title.setText(f"Page {n}  ({ns.index(n) + 1} of {len(ns)})")
+        self.crop_btn.setEnabled(bool(p.get("original")))
+        self.page.show_page(n, keep_focus=True)
+        self.text.show_page(n)
+        if self.adj_bar.isVisible():
+            self._adj_load(p)
+
+    # ------------------------------------------------------------ brightness / contrast
+    def _build_adjust_bar(self):
+        self._adj_n, self._adj_base = 0, None
+        self.adj_bar = QWidget()
+        lay = QHBoxLayout(self.adj_bar)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.sliders = {}
+        for key, label, tip in (("brightness", "Brightness", "Lighter or darker. White paper stays white."),
+                                ("contrast", "Contrast", "More contrast makes faint writing darker against the paper.")):
+            t = QLabel(label)
+            t.setToolTip(tip)
+            s = QSlider(Qt.Orientation.Horizontal)
+            s.setRange(-100, 100)
+            s.setSingleStep(5)
+            s.setPageStep(20)
+            s.setMinimumWidth(110)
+            s.setToolTip(tip + "<br>Double-click the name to put it back to normal.")
+            s.valueChanged.connect(self._adj_changed)
+            t.mouseDoubleClickEvent = lambda _e, s=s: s.setValue(0)
+            lay.addWidget(t)
+            lay.addWidget(s, 1)
+            self.sliders[key] = s
+        self.clean = QCheckBox("Clean background")
+        self.clean.setToolTip("Evens out yellowed, stained or shadowed paper so it looks white and the writing "
+                              "stands out. Often helps the text reader with old documents.")
+        self.clean.toggled.connect(self._adj_changed)
+        lay.addWidget(self.clean)
+        reset = QPushButton("Normal")
+        reset.setToolTip("Put this page back as it was photographed")
+        reset.clicked.connect(lambda: self._adj_set(adj.DEFAULT))
+        lay.addWidget(reset)
+        done = QPushButton("Done")
+        done.setObjectName("primary")
+        done.setToolTip("Save these settings for this page and read its text again with them")
+        done.clicked.connect(lambda: self.toggle_adjust(False))
+        lay.addWidget(done)
+        self.adj_bar.hide()
+        self.page.layout().insertWidget(2, self.adj_bar)
+        self._preview_t = QTimer(self, singleShot=True, interval=40, timeout=self._adj_preview)
+        # the text is read again a moment after the last change, not on every step of a slider
+        self._commit_t = QTimer(self, singleShot=True, interval=1500, timeout=self._adj_commit)
+
+    def _adj_values(self):
+        return {"brightness": self.sliders["brightness"].value(), "contrast": self.sliders["contrast"].value(),
+                "clean": self.clean.isChecked()}
+
+    def _adj_set(self, a):
+        a = adj.normalise(a)
+        for w in (*self.sliders.values(), self.clean):
+            w.blockSignals(True)
+        self.sliders["brightness"].setValue(a["brightness"])
+        self.sliders["contrast"].setValue(a["contrast"])
+        self.clean.setChecked(a["clean"])
+        for w in (*self.sliders.values(), self.clean):
+            w.blockSignals(False)
+        self._adj_changed()
+
+    def _adj_load(self, p):
+        """Show the selected page's settings on the controls."""
+        self._adj_n = p["n"] if p else 0
+        self._adj_base = None
+        for w in (*self.sliders.values(), self.clean):
+            w.blockSignals(True)
+        a = adj.normalise(p.get("adjust") if p else None)
+        self.sliders["brightness"].setValue(a["brightness"])
+        self.sliders["contrast"].setValue(a["contrast"])
+        self.clean.setChecked(a["clean"])
+        for w in (*self.sliders.values(), self.clean):
+            w.blockSignals(False)
+            w.setEnabled(bool(p))
+
+    def toggle_adjust(self, on=None):
+        on = (not self.adj_bar.isVisible()) if on is None else bool(on)
+        if not on:
+            self._adj_commit()
+            self._adj_n, self._adj_base = 0, None
+        self.adj_btn.setChecked(on)
+        self.adj_bar.setVisible(on)
+        if on:
+            self._adj_load(self.ctl.page(self.ctl.sel))
+
+    def _adj_changed(self, *_):
+        self._preview_t.start()
+        self._commit_t.start()
+
+    def _adj_preview(self):
+        """Redraw the page with the slider values straight away (from a copy in memory, so dragging stays smooth)."""
+        p = self.ctl.page(self._adj_n)
+        if not p or self.cropping:
+            return
+        if self._adj_base is None:
+            self._adj_base = load_image(p["path"], p["rotation"], max_side=1600)
+        self.view.set_image(adjusted(self._adj_base, self._adj_values()), keep_zoom=True)
+        render_page(self.ctl, self.view, self.ctl.page_ref(self.ctl.eng.prefix, p["n"]), load=False,
+                    focus=self.page.focus,
+                    extra_boxes=[b["box"] for b in self.page.extra.get((self.ctl.eng.prefix, p["n"]), [])])
+
+    def _adj_commit(self):
+        self._commit_t.stop()
+        p = self.ctl.pages.get(self._adj_n)
+        if p and self._adj_values() != adj.normalise(p.get("adjust")):
+            self.ctl.set_adjust(p["n"], self._adj_values())
+
+    # ------------------------------------------------------------ crop editing
+    def start_crop(self):
+        p = self.ctl.page(self.ctl.sel)
+        if not p or not p.get("original"):
+            self.main.toast.show_message("This page has no original photo to re-crop.")
+            return
+        self.toggle_adjust(False)
+        self.cropping = True
+        img = load_image(p["original"], max_side=2400)
+        self.view.set_image(img)
+        self.view.set_overlay()
+        quad = None
+        if p.get("quad"):
+            W, H = upright_size(p["original"])
+            quad = [(x / W, y / H) for x, y in p["quad"]]
+        self.view.start_crop(quad)
+        self.crop_bar.show()
+        for b in self.tools:
+            b.setEnabled(False)
+        self.page.set_buttons_enabled(False)
+
+    def cancel_crop(self):
+        self.cropping = False
+        self.view.cancel_crop()
+        self.crop_bar.hide()
+        for b in self.tools:
+            b.setEnabled(True)
+        self.page.set_buttons_enabled(True)
+        self._show(self.ctl.sel)
+
+    def _crop_apply(self):
+        p = self.ctl.page(self.ctl.sel)
+        q = self.view.crop_quad()
+        if p and q:
+            W, H = upright_size(p["original"])
+            self.ctl.recrop(p["n"], quad=[(x * W, y * H) for x, y in q])
+        self.cancel_crop()
+
+    def _crop_redetect(self):
+        self.ctl.recrop(self.ctl.sel)
+        self.cancel_crop()
+
+    def _crop_whole(self):
+        self.ctl.recrop(self.ctl.sel, crop=False)
+        self.cancel_crop()

@@ -1,0 +1,257 @@
+"""Strip (or grid) of page thumbnails. Virtualised, so hundreds of pages stay quick; thumbnails are loaded
+off the GUI thread and cached in memory."""
+import html
+
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QRect, QRunnable, QSize, Qt, QThreadPool, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QListView, QMenu, QStyle, QStyledItemDelegate
+
+from ui import theme
+from ui.widgets.image_view import load_image
+
+PAGE_ROLE = Qt.ItemDataRole.UserRole + 1
+FLAGGED = ("problem", "check", "maybe")      # tiles drawn in their level's colour
+
+
+class _Emitter(QObject):
+    done = Signal(str, object)
+
+
+class _Load(QRunnable):
+    def __init__(self, key, path, rot, emitter):
+        super().__init__()
+        self.key, self.path, self.rot, self.em = key, path, rot, emitter
+
+    def run(self):
+        img = load_image(self.path, self.rot, max_side=220)
+        self.em.done.emit(self.key, img)
+
+
+class ThumbCache(QObject):
+    ready = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cache, self.pending = {}, set()
+        self.pool = QThreadPool(self)
+        self.pool.setMaxThreadCount(2)
+        self.em = _Emitter()
+        self.em.done.connect(self._done)
+
+    @staticmethod
+    def key(p):
+        return f"{p['path']}|{p.get('mtime', 0)}|{p.get('rotation', 'none')}"
+
+    def get(self, p):
+        k = self.key(p)
+        if k in self.cache:
+            return self.cache[k]
+        if k not in self.pending:
+            self.pending.add(k)
+            self.pool.start(_Load(k, p["path"], p.get("rotation", "none"), self.em))
+        return None
+
+    def _done(self, k, img):
+        self.pending.discard(k)
+        self.cache[k] = QPixmap.fromImage(img) if img is not None and not img.isNull() else QPixmap()
+        if len(self.cache) > 600:
+            for old in list(self.cache)[:200]:
+                self.cache.pop(old, None)
+        self.ready.emit(k)
+
+
+class PageModel(QAbstractListModel):
+    def __init__(self, ctl, parent=None):
+        super().__init__(parent)
+        self.ctl, self.rows, self.filter = ctl, [], None
+
+    def set_filter(self, f):
+        self.filter = f
+        self.reset()
+
+    def _visible(self, n):
+        if not self.filter:
+            return True
+        p = self.ctl.pages[n]
+        lv = self.ctl.tile_level(p)
+        return {"problem": lv == "problem", "check": lv == "check", "maybe": lv == "maybe",
+                "hit": p["ocr_status"] in ("HIT", "MAYBE")}.get(self.filter, True)
+
+    def reset(self):
+        self.beginResetModel()
+        self.rows = [n for n in sorted(self.ctl.pages) if self._visible(n)]
+        self.endResetModel()
+
+    def update_page(self, n):
+        if n in self.rows and n in self.ctl.pages and self._visible(n):
+            i = self.index(self.rows.index(n))
+            self.dataChanged.emit(i, i)
+        else:
+            self.reset()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows)
+
+    def data(self, idx, role=Qt.ItemDataRole.DisplayRole):
+        if not idx.isValid() or idx.row() >= len(self.rows):
+            return None
+        n = self.rows[idx.row()]
+        p = self.ctl.pages.get(n)
+        if role == PAGE_ROLE:
+            return p
+        if role == Qt.ItemDataRole.ToolTipRole and p:
+            lv = self.ctl.tile_level(p)
+            tip = f"<b>Page {n}</b><br>"
+            if lv == "maybe":
+                tip += "? Possible word-list match \u2014 worth a look, nothing to fix"
+            elif lv in ("problem", "check"):
+                tip += f"{theme.LEVELS[lv][2]} {html.escape(p['advice'] or 'Needs checking')}"
+                if p["notes"]:
+                    tip += f"<br><span style='color:{theme.MUTED}'>{html.escape(p['notes'])}</span>"
+            else:
+                tip += "\u2714 Saved"
+            if p["summary"]:
+                tip += f"<br>\u2605 {html.escape(p['summary'])}"
+            return tip + "<br><i>Click to view · right-click for more</i>"
+        return None
+
+
+class TileDelegate(QStyledItemDelegate):
+    def __init__(self, ctl, cache, size, parent=None):
+        super().__init__(parent)
+        self.ctl, self.cache, self.size = ctl, cache, size
+
+    def sizeHint(self, opt, idx):
+        return self.size
+
+    def paint(self, p, opt, idx):
+        page = idx.data(PAGE_ROLE)
+        if not page:
+            return
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = opt.rect.adjusted(4, 4, -4, -4)
+        lv = self.ctl.tile_level(page)
+        flagged = lv in FLAGGED
+        sel = bool(opt.state & QStyle.StateFlag.State_Selected) or page["n"] == self.ctl.sel
+        col = QColor(theme.level_color(lv)) if flagged else QColor(theme.GOLD if sel else theme.BORDER)
+        img_r = QRect(r.left(), r.top(), r.width(), r.height() - 22)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.LEVELS[lv][1]) if flagged else QColor(theme.VIEW_BG))
+        p.drawRoundedRect(img_r, theme.RADIUS, theme.RADIUS)
+        pm = self.cache.get(page)
+        if pm is not None and not pm.isNull():
+            s = pm.scaled(img_r.size() - QSize(10, 10), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            p.drawPixmap(img_r.center().x() - s.width() // 2, img_r.center().y() - s.height() // 2, s)
+        # the reason, in a bar of the level's colour across the bottom of the picture (always readable, never cut short
+        # by the page number underneath)
+        reason = self.ctl.tile_reason(page)
+        if reason:
+            bar = QRect(img_r.left(), img_r.bottom() - 21, img_r.width(), 22)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.level_color(lv)))
+            p.drawRect(bar)
+            f = QFont(opt.font)
+            f.setBold(True)
+            f.setPointSize(9)
+            p.setFont(f)
+            p.setPen(QColor(theme.on(lv)))
+            p.drawText(bar.adjusted(4, 0, -4, 0), Qt.AlignmentFlag.AlignCenter,
+                       f"{theme.LEVELS[lv][2]}  {reason}")
+        elif page["approved"] and page["codes"]:
+            b = QRect(img_r.right() - 26, img_r.top() + 4, 22, 22)       # kept despite a warning: small tick
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.level_color("ok")))
+            p.drawEllipse(b)
+            p.setPen(QColor(theme.on("ok")))
+            p.drawText(b, Qt.AlignmentFlag.AlignCenter, theme.LEVELS["ok"][2])
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(col, 3 if (sel or flagged) else 1))
+        p.drawRoundedRect(img_r, theme.RADIUS, theme.RADIUS)
+        f = QFont(opt.font)
+        f.setPointSize(9)
+        f.setBold(sel)
+        p.setFont(f)
+        p.setPen(QColor(theme.TEXT if sel else theme.MUTED))
+        p.drawText(QRect(r.left(), r.bottom() - 20, r.width(), 20), Qt.AlignmentFlag.AlignCenter, self.ctl.tile_caption(page))
+        p.restore()
+
+
+class Filmstrip(QListView):
+    page_clicked = Signal(int)
+
+    def __init__(self, ctl, cache, grid=False, parent=None):
+        super().__init__(parent)
+        self.ctl = ctl
+        self.model_ = PageModel(ctl, self)
+        self.setModel(self.model_)
+        size = QSize(150, 150) if grid else QSize(132, 120)
+        self.setItemDelegate(TileDelegate(ctl, cache, size, self))
+        self.setUniformItemSizes(True)
+        self.setViewMode(QListView.ViewMode.IconMode if grid else QListView.ViewMode.ListMode)
+        self.setFlow(QListView.Flow.LeftToRight)
+        self.setWrapping(grid)
+        self.setResizeMode(QListView.ResizeMode.Adjust)
+        self.setMovement(QListView.Movement.Static)
+        self.setHorizontalScrollMode(QListView.ScrollMode.ScrollPerPixel)
+        self.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
+        self.setSelectionMode(QListView.SelectionMode.SingleSelection)
+        self.setMouseTracking(True)
+        if not grid:
+            self.setFixedHeight(size.height() + 16)
+            self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet("QListView { background: transparent; border: none; }")
+        cache.ready.connect(lambda _k: self.viewport().update())
+        self.clicked.connect(lambda i: self.page_clicked.emit(self.model_.rows[i.row()]))
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+        ctl.pages_reset.connect(self.model_.reset)
+        ctl.page_updated.connect(self._updated)
+        ctl.page_removed.connect(lambda _n: self.model_.reset())
+        ctl.selected.connect(self._show)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self.model_.rows:
+            from PySide6.QtGui import QPainter
+            p = QPainter(self.viewport())
+            p.setPen(QColor(theme.MUTED))
+            msg = "Saved pages appear here" if not self.model_.filter else "No pages match"
+            p.drawText(self.viewport().rect(), Qt.AlignmentFlag.AlignCenter, msg)
+
+    def wheelEvent(self, e):
+        if not self.isWrapping():                 # horizontal strip: the mouse wheel scrolls sideways
+            sb = self.horizontalScrollBar()
+            sb.setValue(sb.value() - e.angleDelta().y())
+            return
+        super().wheelEvent(e)
+
+    def _updated(self, n):
+        new = n not in self.model_.rows
+        self.model_.update_page(n)
+        if new:
+            self._show(n)
+
+    def _show(self, n):
+        if n in self.model_.rows:
+            self.scrollTo(self.model_.index(self.model_.rows.index(n)), QListView.ScrollHint.PositionAtCenter)
+        self.viewport().update()
+
+    def _menu(self, pos):
+        i = self.indexAt(pos)
+        if not i.isValid():
+            return
+        n = self.model_.rows[i.row()]
+        self.ctl.select(n)
+        m = QMenu(self)
+        from ui import icons
+        m.addAction(icons.icon("retake"), "Retake this page", lambda: self.ctl.retake(n))
+        m.addAction(icons.icon("keep"), "Keep as it is", lambda: self.ctl.keep(n))
+        m.addAction(icons.icon("rotate"), "Rotate 90\u00b0", lambda: self.ctl.rotate(n))
+        m.addAction(icons.icon("sync"), "Find the edges again", lambda: self.ctl.recrop(n))
+        m.addAction(icons.icon("photo"), "Use the whole photo (no crop)", lambda: self.ctl.recrop(n, crop=False))
+        m.addAction(icons.icon("text"), "Read the text again", lambda: self.ctl.reread(n))
+        m.addSeparator()
+        m.addAction(icons.icon("delete"), "Discard page", lambda: self.ctl.discard(n))
+        m.addAction(icons.icon("folder"), "Open folder", self.ctl.open_folder)
+        m.exec(self.viewport().mapToGlobal(pos))

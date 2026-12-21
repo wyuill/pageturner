@@ -1,0 +1,324 @@
+"""A page's OCR text with word-list matches highlighted, and a row of match pills above it.
+
+Each pill is one word-list term with how often it was found, e.g. "★ Smith (3)". Clicking a pill jumps to the next
+place that term was found (and the photo, if it is listening to hit_focused, outlines it). Clicking a highlighted
+word does the same. The pills wrap and scroll in their own area, so a long list never squeezes the text out."""
+import html
+
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QScrollArea, QTextBrowser, QVBoxLayout, QWidget
+
+from results import all_hits
+from ui import theme
+from ui.widgets.common import badge, eta_text
+from ui.widgets.flow import FlowLayout
+
+PILL_ROWS = 2              # pills shown before the pill area scrolls
+
+
+def focus_colours():
+    """(background, text) of the 'you are here' highlight: GOV.UK focus yellow, or bright gold."""
+    return ("#ffdd00", "#0b0c0c") if not theme.DARK else (theme.GOLD_HI, "#111")
+
+
+def pill_style(level, active=False):
+    col = theme.level_color("hit" if level == "HIT" else "maybe")
+    fg = theme.on("hit" if level == "HIT" else "maybe")
+    ring = focus_colours()[0]
+    rad = 2 if theme.RADIUS == 0 else 12
+    border = f"3px solid {ring}" if active else f"3px solid {col}"
+    return (f"QPushButton {{ background: {col}; color: {fg}; border: {border}; border-radius: {rad}px; padding: 1px 8px;"
+            f" font-weight: 700; min-height: 20px; }} QPushButton:hover {{ border-color: {ring}; }}")
+
+
+def read_level(r, cfg):
+    return "ok" if r >= float(cfg.get("min_readable", 0.5)) else "check"
+
+
+def read_words(r):
+    return "most of it" if r >= 0.85 else "good" if r >= 0.6 else "partly" if r >= 0.35 else "mostly not read"
+
+
+class TextPanel(QWidget):
+    hit_focused = Signal(int)            # index into the page's match hits, -1 = none
+
+    def __init__(self, ctl, stats=True, parent=None):
+        super().__init__(parent)
+        self.ctl, self.with_stats = ctl, stats
+        self.key = None                  # (prefix, n) shown
+        self.hits, self.groups, self.cursor, self.focus = [], [], {}, -1
+        self.title_lbl, self.title_base = None, ""
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        self.pill_area = QScrollArea()
+        self.pill_area.setWidgetResizable(True)
+        self.pill_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.pill_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.pill_area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        host = QWidget()
+        self.flow = FlowLayout(host, spacing=5)
+        self.pill_area.setWidget(host)
+        self.pill_area.hide()
+        lay.addWidget(self.pill_area)
+        self.stats = QLabel()
+        self.stats.setTextFormat(Qt.TextFormat.RichText)
+        self.stats.setWordWrap(True)
+        self.stats.setStyleSheet(f"color: {theme.MUTED}; font-size: 10pt;")
+        self.stats.hide()
+        lay.addWidget(self.stats)
+        self.browser = QTextBrowser()
+        self.browser.setOpenLinks(False)
+        self.browser.anchorClicked.connect(self._link)
+        self.browser.setPlaceholderText("The text of the selected page appears here once it has been read.")
+        lay.addWidget(self.browser, 1)
+
+    # ------------------------------------------------------------ title
+    def set_title(self, label):
+        """Keep `label` (the box's "Page text" heading) saying when the page shown is being deep read, with a rough
+        time left. Updated every second from the controller's deep_queue signal."""
+        self.title_lbl, self.title_base = label, label.text()
+        label.setTextFormat(Qt.TextFormat.RichText)
+        self.ctl.deep_queue.connect(lambda *_: self._update_title())
+        self._update_title()
+
+    def deep_title(self):
+        """'' or e.g. '◆ Deep reading now (area 2 of 4) · about 3 min left' for the page shown."""
+        if not self.key or not self.key[1] or self.key[0] != self.ctl.eng.prefix or not self.ctl.page(self.key[1]):
+            return ""
+        d = self.ctl.page_queue(self.key[1]).get("deep")
+        if not d:
+            return ""
+        if d["now"]:
+            return (f"\u25c6 Deep reading now (area {d['total'] - d['left'] + 1} of {d['total']}) \u00b7 "
+                    f"{eta_text(d['eta'])} left")
+        return f"\u25c6 Deep read waiting \u00b7 {eta_text(d['eta'])}"
+
+    def _update_title(self):
+        if self.title_lbl is None:
+            return
+        extra = self.deep_title()
+        text = html.escape(self.title_base)
+        if extra:
+            text += (f" <span style='color:{theme.MUTED}; font-weight:400; font-size:9pt'>"
+                     f"&nbsp;{html.escape(extra)}</span>")
+        if text != self.title_lbl.text():
+            self.title_lbl.setText(text)
+        self.title_lbl.setToolTip("The deep read (better at handwriting) is reading this page's hard parts in the "
+                                  "background. The time is a rough estimate." if extra else "")
+
+    # ------------------------------------------------------------ data
+    def show_page(self, n):
+        self.show(self.ctl.eng.prefix, n)
+
+    def show(self, prefix, n):
+        same = self.key == (prefix, n)
+        self.key = (prefix, n)
+        if not same:
+            self.cursor, self.focus = {}, -1
+        self._update_title()
+        state = self.ctl.page(n) if prefix == self.ctl.eng.prefix else None
+        pg = self.ctl.hub.get(prefix, n) if n else None
+        self.hits, self.groups = [], []
+        if not n or (state is None and pg is None):
+            self._pills()
+            self.stats.hide()
+            self.browser.setHtml("")
+            return
+        if not pg:
+            self._pills()
+            self.stats.hide()
+            if state and "blurry" in state["codes"] and not state["approved"]:
+                msg = "the text is not read because the photo looks blurry. Keep or retake the page to read it."
+            elif self.ctl.cfg.get("auto_ocr", True):
+                msg = "reading the text\u2026"
+            else:
+                msg = "automatic text reading is off. Use More \u2192 Read the text again."
+            self.browser.setHtml(f"<p style='color:{theme.MUTED}'>Page {n}: {msg}</p>")
+            return
+        m, o = pg["match"], pg["ocr"]
+        self.hits = all_hits(pg)                 # the fast reader's matches, then the deep read's
+        groups = {}
+        for i, h in enumerate(self.hits):
+            g = groups.setdefault(h["term"], {"term": h["term"], "level": "MAYBE", "idx": [], "deep": 0})
+            g["idx"].append(i)
+            g["deep"] += bool(h.get("deep"))
+            if h["strength"] == "HIT":
+                g["level"] = "HIT"
+        self.groups = sorted(groups.values(), key=lambda g: (g["level"] != "HIT", g["idx"][0]))
+        self._pills()
+        self._stats(m, o)
+        self._render()
+        if self.focus >= 0:
+            self.browser.scrollToAnchor(f"h{self.focus}")
+
+    def _stats(self, m, o):
+        if not self.with_stats:
+            self.stats.hide()
+            return
+        r = o.get("readable")
+        words = sum(len(l["text"].split()) for l in o.get("lines", []))
+        parts = []
+        if not o.get("rv"):
+            parts.append(f"{badge('info', 'RE-READING')} read with an older measure; being read again")
+        elif r is None:
+            parts.append(f"{badge('check', 'NO TEXT')} nothing that looks like text was found (blank page?)")
+        else:
+            parts.append(f"{badge(read_level(r, self.ctl.cfg), f'{int(r * 100)}% READ')} {words} words \u00b7 {read_words(r)}")
+        if m["labels"]:
+            parts.append("page type: " + html.escape("; ".join(m["labels"])))
+        if self.ctl.hub.terms and not self.hits:
+            parts.append("no word-list matches")
+        self.stats.setText(" \u00b7 ".join(parts))
+        self.stats.setToolTip("<b>% read</b>: of the areas that look like writing, how much was read confidently.<br>"
+                              f"Drawings, ruled lines and photos are not counted. Below {int(float(self.ctl.cfg.get('min_readable', 0.5)) * 100)}% "
+                              "is flagged to check; "
+                              "the unread parts are outlined in red on the photo.")
+        self.stats.show()
+
+    # ------------------------------------------------------------ pills
+    def _pills(self):
+        self.flow.clear()
+        for g in self.groups:
+            k = len(g["idx"])
+            b = QPushButton(self._pill_text(g))
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setStyleSheet(pill_style(g["level"], active=self._active(g)))
+            word = "Found" if g["level"] == "HIT" else "Maybe (a weaker or uncertain match)"
+            deep = (f"<br>{g['deep']} of them found by the deep read: check against the photo." if g["deep"] else "")
+            b.setToolTip(f"{word}: {html.escape(g['term'])}, {k} time{'s' if k != 1 else ''} on this page.{deep}<br>"
+                         "Click to go to the next one.")
+            b.clicked.connect(lambda _c=False, g=g: self._next(g))
+            self.flow.addWidget(b)
+            b.show()                     # a new, not yet shown button measures 0 high, which collapsed the pill row
+        self.pill_area.setVisible(bool(self.groups))
+        self._fit_pills()
+        QTimer.singleShot(0, self._fit_pills)            # and again once the layout has settled
+
+    def _active(self, g):
+        return self.focus in g["idx"]
+
+    def _pill_text(self, g):
+        icon = "\u2605" if g["level"] == "HIT" else "?"
+        if g["deep"] == len(g["idx"]):
+            icon += "\u25c6"                     # found only by the deep read
+        k = len(g["idx"])
+        if self._active(g) and k > 1:
+            return f"{icon} {g['term']} ({g['idx'].index(self.focus) + 1}/{k})"
+        return f"{icon} {g['term']} ({k})"
+
+    def _fit_pills(self):
+        if not self.groups:
+            return
+        w = max(self.pill_area.viewport().width(), 100)
+        need = self.flow.heightForWidth(w)
+        row = self.flow.itemAt(0).sizeHint().height() if self.flow.count() else 28
+        cap = PILL_ROWS * row + (PILL_ROWS - 1) * self.flow.spacing()
+        self.pill_area.setFixedHeight(min(need, cap) + 2)
+        self.pill_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if need > cap
+                                                  else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit_pills()
+
+    def _next(self, g):
+        cur = self.cursor.get(g["term"], -1) + 1
+        if cur >= len(g["idx"]):
+            cur = 0
+        self.cursor[g["term"]] = cur
+        self.focus_hit(g["idx"][cur])
+
+    def focus_hit(self, i):
+        self.focus = i if 0 <= i < len(self.hits) else -1
+        for k, g in enumerate(self.groups):
+            it = self.flow.itemAt(k)
+            if it and it.widget():
+                it.widget().setText(self._pill_text(g))
+                it.widget().setStyleSheet(pill_style(g["level"], active=self._active(g)))
+                if self._active(g):
+                    self.pill_area.ensureWidgetVisible(it.widget())
+        self._render()
+        if self.focus >= 0:
+            self.browser.scrollToAnchor(f"h{self.focus}")
+        self.hit_focused.emit(self.focus)
+
+    def _link(self, url):
+        s = url.toString()
+        if s.startswith("hit:"):
+            i = int(s[4:])
+            g = next((g for g in self.groups if i in g["idx"]), None)
+            if g:
+                self.cursor[g["term"]] = g["idx"].index(i)
+            self.focus_hit(i)
+
+    # ------------------------------------------------------------ text
+    def _render(self):
+        if not self.key:
+            return
+        pg = self.ctl.hub.get(*self.key)
+        if not pg:
+            return
+        lines = pg["ocr"]["lines"]
+        out = self._lines_html(lines, [(i, h) for i, h in enumerate(self.hits) if not h.get("deep")])
+        if not lines:
+            out.append(f"<p style='color:{theme.MUTED}'>No text was found on this page.</p>")
+        out += self._deep_html(pg)
+        sb = self.browser.verticalScrollBar().value()
+        self.browser.setHtml("".join(out))
+        self.browser.verticalScrollBar().setValue(sb)
+
+    def _lines_html(self, lines, hits):
+        """Lines as HTML with the given (index, hit) pairs highlighted as clickable links."""
+        by_line = {}
+        for i, h in hits:
+            by_line.setdefault(h["line"], []).append((i, h))
+        fbg, ffg = focus_colours()
+        out = []
+        for li, l in enumerate(lines):
+            t = l["text"]
+            if li not in by_line:
+                out.append(f"<div>{html.escape(t)}</div>")
+                continue
+            parts, pos = [], 0
+            for i, h in sorted(by_line[li], key=lambda x: x[1]["a"]):
+                parts.append(html.escape(t[pos:h["a"]]))
+                bg, fg = theme.HIT_HL if h["strength"] == "HIT" else theme.MAYBE_HL
+                if i == self.focus:
+                    bg, fg = fbg, ffg
+                parts.append(f"<a name='h{i}' href='hit:{i}' style='text-decoration:none; background:{bg}; color:{fg}; "
+                             f"font-weight:700'>&nbsp;{html.escape(t[h['a']:h['b']])}&nbsp;</a>")
+                pos = h["b"]
+            parts.append(html.escape(t[pos:]))
+            out.append("<div>" + "".join(parts) + "</div>")
+        return out
+
+    def _deep_html(self, pg):
+        """The deep read's text of the hard parts, chunk by chunk, after the fast reader's text."""
+        prefix, n = self.key
+        muted = theme.MUTED
+        head = (f"<hr><p style='margin-bottom:2px'><b>\u25c6 Deep read</b> <span style='color:{muted}'>"
+                "of the hard-to-read parts, by a slower reader that is better at handwriting. It can guess wrongly, "
+                "so check it against the photo.</span></p>")
+        if "deep" not in pg:
+            waiting = self.ctl.deep.waiting(prefix, n)
+            if waiting:
+                return [head, f"<p style='color:{muted}'>{waiting} area(s) waiting; they are read in the background "
+                        "while the fast reader is idle.</p>"]
+            return []
+        deep = pg["deep"]
+        if not deep["chunks"]:
+            return []
+        out = [head]
+        hits = [(i, h) for i, h in enumerate(self.hits) if h.get("deep")]
+        for k, c in enumerate(deep["chunks"]):
+            idx = [li for li, l in enumerate(deep["lines"]) if l["chunk"] == k]
+            if not idx:
+                out.append(f"<p style='color:{muted}'>Area {k + 1}: nothing read.</p>")
+                continue
+            sub_lines = [deep["lines"][li] for li in idx]
+            remap = {li: j for j, li in enumerate(idx)}
+            sub_hits = [(i, {**h, "line": remap[h["line"]]}) for i, h in hits if h["line"] in remap]
+            out.append(f"<div style='margin-top:6px; color:{muted}; font-size:9pt'>Area {k + 1}</div>")
+            out += self._lines_html(sub_lines, sub_hits)
+        return out

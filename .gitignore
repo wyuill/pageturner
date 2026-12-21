@@ -1,0 +1,10 @@
+/.examples/
+/.venv/
+__pycache__/
+*.pyc
+capture_config.json*
+demo_config.json*
+/demo_output/
+/examples_out/
+_thumbs/
+.pytest_cache/

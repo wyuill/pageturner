@@ -1,0 +1,434 @@
+"""Capture: live camera and last page side by side (both 4:3), text + activity beside them, the action bar and
+the page strip below. The three columns, and text vs activity, can be resized by dragging the gaps between them."""
+import html
+import threading
+import time
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QVBoxLayout
+
+import page_detect as pd
+from image_checks import similarity
+from ocr import READ_CONF
+from ui import icons, theme
+from ui.widgets.action_bar import ActionBar
+from ui.widgets.activity_log import ActivityLog
+from ui.widgets.aspect_box import AspectBox
+from ui.widgets.checklist import Checklist
+from ui.widgets.common import QueueBar, badge, eta_text, icon_button, info_icon, line_label, panel, set_status, status_label
+from ui.widgets.filmstrip import Filmstrip
+from ui.widgets.image_view import ImageView
+from ui.widgets.phone_chip import PhoneChip
+from ui.widgets.page_panel import PagePanel
+from ui.widgets.text_panel import TextPanel
+from ui.workspaces.base import Workspace
+
+MOVE = {"left": "right", "right": "left", "top": "down", "bottom": "up"}
+
+
+class ViewDialog(QDialog):
+    """A big pop-out picture (live camera or a saved page)."""
+
+    def __init__(self, parent, title, interactive):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.view = ImageView("Waiting for the camera...", interactive=interactive)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        self.box = AspectBox(self.view)
+        lay.addWidget(self.box, 1)
+        self.note = QLabel()
+        self.note.setObjectName("muted")
+        lay.addWidget(self.note)
+        if not interactive:
+            self.view.clicked.connect(self.close)
+        self.on_key = None
+        # shortcuts, not keyPressEvent: the picture would otherwise take the arrow keys for scrolling
+        for seq, d in (("Left", -1), ("Right", 1)):
+            sc = QShortcut(QKeySequence(seq), self)
+            sc.activated.connect(lambda d=d: self.on_key and self.on_key(d))
+        self.resize(1100, 860)
+
+
+class CaptureWorkspace(Workspace):
+    title = "Capture"
+    tooltip = "Take photos of the pages"
+
+    def __init__(self, ctl, main):
+        super().__init__(ctl, main)
+        self.motion_state = ""
+        self.live_dlg = None
+        self.live_boxes = []
+        self.live_img = None
+        self.live_info = {}
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 10, 12, 8)
+        root.setSpacing(8)
+
+        self.split = QSplitter(Qt.Orientation.Horizontal)
+        self.split.setHandleWidth(10)
+        self.split.setChildrenCollapsible(False)
+
+        # ---------------- live camera
+        lf, ll, lh, _ = panel("Camera", f"<b>What the phone camera sees right now.</b><br>A <b style='color:{theme.LEVELS['ok'][0]}'>green outline</b> "
+                              f"means the whole page is in view. <b style='color:{theme.LEVELS['problem'][0]}'>Red</b> means part of it is cut off "
+                              "\u2014 follow the arrow.<br>The line underneath is about this picture only: is it still, is the light good, "
+                              "and a quick test of whether the text reads (and any word-list words in view).<br>"
+                              "Click the picture to make it bigger.")
+        self.rot_btn = icon_button("rotate", "Turn the live picture a quarter turn, so it matches how you see the page on the desk.\n"
+                                   "Directions like 'move the page right' follow this.", self._rotate_view)
+        # the phone itself, in line with the title: battery, free space and a very short status (click to check again)
+        self.phone_status = PhoneChip()
+        self.phone_status.update_info(dict(ctl.phone_info))
+        self.phone_status.clicked.connect(main._phone_clicked)
+        lh.insertWidget(lh.count() - 1, self.phone_status)          # before the stretch; its status word may give way
+        lh.addWidget(self.rot_btn)
+        lh.addWidget(icon_button("expand", "Show the live picture bigger", self._pop_out))
+        self.live = ImageView("Waiting for the camera...\n\nIs the phone connected and the camera app open?", interactive=False)
+        self.live.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.live.clicked.connect(self._pop_out)
+        self.live_box = AspectBox(self.live)
+        ll.addWidget(self.live_box, 1)
+        self.live_status = status_label()
+        ll.addWidget(self.live_status)
+        self.live_line = line_label()
+        self.live_line.setWordWrap(True)
+        ll.addWidget(self.live_line)
+        lf.setMinimumWidth(300)
+        self.split.addWidget(lf)
+
+        # ---------------- last page (the same photo panel as Review)
+        self.page = PagePanel(ctl, main, "Last page", aspect=True, interactive=False, text_checks=False)
+        self.check = Checklist()
+        self.check.fix.connect(self._fix)
+        self.page.body.insertWidget(0, self.check)
+        self.page.setMinimumWidth(300)
+        self.split.addWidget(self.page)
+
+        # ---------------- side column: page text + activity
+        self.side = QSplitter(Qt.Orientation.Vertical)
+        self.side.setHandleWidth(10)
+        self.side.setChildrenCollapsible(False)
+        tw = QFrame()
+        tw.setObjectName("panel")
+        tl = QVBoxLayout(tw)
+        tl.setContentsMargins(10, 8, 10, 8)
+        th = QHBoxLayout()
+        t = QLabel("Page text")
+        t.setObjectName("panelTitle")
+        th.addWidget(t)
+        hb, mb = theme.HIT_HL, theme.MAYBE_HL
+        th.addWidget(info_icon("The words read from the selected page.<br>The coloured pills are the word-list terms found, with how "
+                               "many times. <b>Click a pill</b> to go to the next place it was found (it is outlined on the photo too).<br>"
+                               f"<span style='background:{hb[0]}; color:{hb[1]}'>&nbsp;found&nbsp;</span> &nbsp;"
+                               f"<span style='background:{mb[0]}; color:{mb[1]}'>&nbsp;maybe&nbsp;</span>"))
+        th.addStretch()
+        tl.addLayout(th)
+        self.text = TextPanel(ctl, stats=True)
+        self.text.set_title(t)
+        self.text.hit_focused.connect(self.page.set_focus)
+        tl.addWidget(self.text, 1)
+        aw = QFrame()
+        aw.setObjectName("panel")
+        al = QVBoxLayout(aw)
+        al.setContentsMargins(10, 8, 10, 8)
+        self.log = ActivityLog()
+        self.log.page_clicked.connect(ctl.select)
+        al.addWidget(self.log)
+        self.side.addWidget(tw)
+        self.side.addWidget(aw)
+        self.side.setMinimumWidth(240)
+        self.split.addWidget(self.side)
+        self.split.setStretchFactor(0, 4)
+        self.split.setStretchFactor(1, 4)
+        self.split.setStretchFactor(2, 3)
+        cs, ss = ctl.cfg.get("capture_split") or [], ctl.cfg.get("side_split") or []
+        self.split.setSizes(cs if len(cs) == 3 else [500, 500, 330])
+        self.side.setSizes(ss if len(ss) == 2 else [300, 300])
+        self.split.splitterMoved.connect(lambda *_: ctl.cfg.__setitem__("capture_split", self.split.sizes()))
+        self.side.splitterMoved.connect(lambda *_: ctl.cfg.__setitem__("side_split", self.side.sizes()))
+        root.addWidget(self.split, 1)
+
+        # ---------------- action bar
+        self.actions = ActionBar(ctl)
+        self.actions.focus_book.connect(main.focus_book)
+        self.actions.adjust_crop.connect(lambda: main.open_review(crop=True))
+        root.addWidget(self.actions)
+
+        # ---------------- page strip
+        strip = QHBoxLayout()
+        self.strip = Filmstrip(ctl, main.thumbs)
+        self.strip.page_clicked.connect(ctl.select)
+        strip.addWidget(self.strip, 1)
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        # how far the two readers have got (the deep read only works while the fast reader is idle)
+        self.fast_bar = QueueBar("The fast reader reads each page within seconds of it being saved.\n"
+                                 "The time left is a rough estimate.")
+        self.deep_bar = QueueBar("\u25c6 The deep read (better at handwriting) re-reads the hard parts of each page in the "
+                                 "background, while the fast reader is idle.\nAnything new it finds pops up. "
+                                 "The time left is a rough estimate.")
+        self.deep_tip = self.deep_bar.toolTip()
+        right.addWidget(self.fast_bar)
+        right.addWidget(self.deep_bar)
+        ctl.deep_queue.connect(lambda *_: self._bars())
+        chips = QHBoxLayout()
+        self.red_chip = QPushButton()
+        self.red_chip.setObjectName("chip")
+        self.red_chip.setToolTip("Pages that need to be taken again. Click to go to the next one.")
+        self.red_chip.clicked.connect(lambda: ctl.next_issue("problem"))
+        self.amber_chip = QPushButton()
+        self.amber_chip.setObjectName("chip")
+        self.amber_chip.setToolTip("Pages worth a quick look (blurry, maybe a duplicate, text hard to read). "
+                                   "Click to go to the next one.")
+        self.amber_chip.clicked.connect(lambda: ctl.next_issue("check"))
+        chips.addWidget(self.red_chip)
+        chips.addWidget(self.amber_chip)
+        right.addLayout(chips)
+        self.export_btn = QPushButton("Export PDF")
+        self.export_btn.setIcon(icons.icon("export", "white", 18))
+        self.export_btn.setObjectName("good")
+        self.export_btn.setToolTip("Make one PDF of this piece (with a cover summary of warnings and word-list matches).\n"
+                                   "Saved in the piece's _export folder. Ctrl+E")
+        self.export_btn.clicked.connect(ctl.export)
+        right.addWidget(self.export_btn)
+        right.addStretch()
+        strip.addLayout(right)
+        root.addLayout(strip)
+
+        # ---------------- signals
+        ctl.live.connect(self._live)
+        ctl.live_text.connect(self._live_text)
+        ctl.motion.connect(self._motion)
+        ctl.selected.connect(self._show_page)
+        ctl.page_updated.connect(self._page_updated)
+        ctl.pages_reset.connect(self._counts)
+        ctl.page_removed.connect(lambda _n: self._counts())
+        ctl.log.connect(self.log.add)
+        ctl.step.connect(self._step)
+        ctl.selected.connect(self.actions.refresh)
+        ctl.page_updated.connect(self.actions.refresh)
+        ctl.phone.connect(self.phone_status.update_info)
+        ctl.phone.connect(lambda _i: self._checklist())
+        ctl.book_changed.connect(lambda _p: (self._checklist(), self._clear_live_text()))
+        ctl.ocr_queue.connect(lambda *_: self._live_line())
+        self._counts()
+        self._checklist()
+
+    # ------------------------------------------------------------ live
+    def _rotate_view(self):
+        self.ctl.set_option("view_rotation", (int(self.ctl.cfg.get("view_rotation", 0)) + 90) % 360)
+        self._clear_live_text()
+
+    def _pop_out(self):
+        if self.live_dlg and self.live_dlg.isVisible():
+            self.live_dlg.raise_()
+            return
+        self.ctl.eng.live_big = True
+        self.live_dlg = ViewDialog(self, "Live camera - click or press Esc to close", interactive=False)
+        self.live_dlg.box.set_ratio(self.live_box.ratio)
+        self.live_dlg.finished.connect(lambda _r: setattr(self.ctl.eng, "live_big", False))
+        self.live_dlg.show()
+
+    def _live(self, img, info):
+        self.live_info = info
+        cut = info.get("cut") or []
+        covered = info.get("covered")
+        quad = info.get("quad")
+        # did the page turn? the page in view compared with the last one photographed
+        same, ref_n = info.get("same"), info.get("same_page") or 0
+        limit = int(self.ctl.cfg.get("live_same_percent", 60))      # the live picture is small and soft: its own limit
+        dup = same is not None and similarity(same) >= limit
+        if quad is None:
+            col, arrow = None, ""
+        elif cut or covered:
+            col = theme.LEVELS["problem"][0]
+            arrow = MOVE[cut[0]] if len(cut) == 1 else ""
+        elif dup:
+            col, arrow = theme.LEVELS["check"][0], ""
+        else:
+            col, arrow = theme.LEVELS["ok"][0], ""
+        band = (self.ctl.cfg.get("spread_axis", "lr"), float(self.ctl.cfg.get("spread_overlap", 0.03))) if self.ctl.cfg.get("split_spread") else None
+        ratio = 4 / 3 if img.width() >= img.height() else 3 / 4   # follow the camera: landscape 4:3 or portrait 3:4
+        if abs(self.live_box.ratio - ratio) > 0.01:
+            self.live_box.set_ratio(ratio)
+            self.page.box.set_ratio(ratio)
+            if self.live_dlg:
+                self.live_dlg.box.set_ratio(ratio)
+        for v in [self.live] + ([self.live_dlg.view] if self.live_dlg and self.live_dlg.isVisible() else []):
+            v.set_image(img)
+            v.set_overlay(boxes=self.live_boxes, quad=quad, quad_color=col, arrow=arrow, band=band)
+        if quad is None:
+            set_status(self.live_status, "idle", "Looking for the page...")
+        elif covered:
+            set_status(self.live_status, "problem", "Something is covering the page")
+        elif cut:
+            set_status(self.live_status, "problem", pd.advice(cut))
+        elif dup:
+            sim = similarity(same)
+            set_status(self.live_status, "check",
+                       f"Still page {ref_n} ({sim}% alike) \u2014 turn the page" if not info.get("armed") else
+                       f"Page {ref_n} again? ({sim}% alike) \u2014 turn the page")
+        elif same is not None:
+            set_status(self.live_status, "ok", f"Whole page in view \u00b7 {similarity(same)}% like page {ref_n}")
+        else:
+            set_status(self.live_status, "ok", "Whole page in view")
+        self.live_status.setToolTip(
+            "How alike the page in view is to the last page photographed (100% = the same picture). At "
+            f"{limit}% or more it counts as the same page (Settings \u2192 Advanced) and "
+            "the outline turns amber: turn the page." if same is not None else "")
+        self.check.set_state("page", quad is not None and not cut and not covered if quad is not None else None)
+        self._live_line()
+
+    def _motion(self, v):
+        c = self.ctl.cfg
+        state = "Still" if v < c["still_threshold"] else "Moving" if v > c["motion_threshold"] else "Settling"
+        if state == "Moving" and self.live_boxes:        # the text outlines no longer line up with the picture
+            self.live_boxes = []
+        self.motion_state = state
+
+    def _clear_live_text(self):
+        self.live_boxes = []
+        self.ctl.live_ocr = None
+        self._live_line()
+
+    def _live_text(self, e):
+        """A text test on the live picture came back: outline what was read / not read, and any word-list words."""
+        res, m = e.get("res"), e.get("match")
+        self.live_boxes = []
+        if res:
+            self.live_boxes += [(l["box"], theme.READ_C, "read") for l in res["lines"] if l["conf"] >= READ_CONF]
+            self.live_boxes += [(b, theme.UNREAD_C, "unread") for b in res.get("unread", [])]
+            for h in (m or {}).get("hits", []):
+                self.live_boxes.append((h["box"], theme.LEVELS["hit"][0] if h["strength"] == "HIT" else theme.LEVELS["check"][0], "hit"))
+        self._live_line()
+
+    def _live_line(self):
+        """Under the live picture, about the live picture only: movement, light, and the latest text test."""
+        ctl, info = self.ctl, self.live_info
+        if not info or ctl.phone_info.get("connected") is False:
+            self.live_line.setText("")
+            return
+        parts, tips = [], []
+        if self.motion_state and info.get("quad"):
+            parts.append(badge("ok" if self.motion_state == "Still" else "idle", self.motion_state.upper()))
+        light, glare = info.get("light"), info.get("glare")
+        if light is not None:
+            if light < 70:
+                parts.append(badge("check", "TOO DARK") + " more light")
+            elif glare is not None and glare > 0.02:
+                parts.append(badge("check", "GLARE") + " shine on the page \u2014 move the lamp")
+            else:
+                parts.append(badge("ok", "LIGHT OK"))
+            tips.append(f"Light: brightness {light:.0f} of 255, glare on {glare * 100:.1f}% of the page.")
+        if ctl.cfg.get("live_ocr", True):
+            e = ctl.live_ocr
+            fresh = e is not None and time.time() - ctl.live_ocr_last < 90
+            if fresh and e.get("res"):
+                r = e["res"].get("readable")
+                words = sum(len(l["text"].split()) for l in e["res"]["lines"])
+                if r is None:
+                    parts.append(badge("idle", "NO TEXT SEEN"))
+                elif r >= float(ctl.cfg.get("min_readable", 0.5)):
+                    parts.append(badge("ok", f"TEXT READS {int(r * 100)}%") + f" {words} words")
+                else:
+                    # grey, not amber: the test reads the phone's small screen picture, so low figures are common
+                    parts.append(badge("idle", f"TEXT TEST {int(r * 100)}%") + " (from the screen picture)")
+                m = e.get("match")
+                if m and m["status"] == "HIT":
+                    parts.append(badge("hit", "FOUND") + " " + html.escape(m["summary"][:40]))
+                elif m and m["status"] == "MAYBE":
+                    parts.append(badge("maybe", "MAYBE") + " " + html.escape(m["summary"][:40]))
+            elif ctl.live_ocr_busy:
+                parts.append(badge("info", "TESTING TEXT\u2026"))
+            tips.append("Text test: every few seconds, when the reader is not busy with pages, the live picture is read to check "
+                        "the text will come out, and to spot word-list words before you take the photo. It is a quick test at "
+                        "screen resolution \u2014 the real photo is much sharper. <span style='color:%s'>Blue</span> = read, "
+                        "<span style='color:%s'>red</span> = not read." % (theme.READ_C, theme.UNREAD_C))
+        self.live_line.setText(" ".join(parts))
+        self.live_line.setToolTip("<br>".join(tips))
+
+    # ------------------------------------------------------------ last page
+    def _page_updated(self, n):
+        self._counts()
+        if n == self.ctl.sel:
+            self._show_page(n)
+
+    def _show_page(self, n):
+        p = self.ctl.page(n)
+        if not p:
+            self.page.body.setCurrentWidget(self.check if not self.ctl.pages else self.page.box)
+            self.page.show_page(0)
+            self.page.title.setText("Last page")
+            self.text.show_page(0)
+            return
+        self.page.body.setCurrentWidget(self.page.box)
+        last = n == max(self.ctl.pages)
+        self.page.title.setText(f"Last page \u00b7 {n}" if last else f"Page {n}")
+        self.page.show_page(n, keep_focus=True)
+        self.text.show_page(n)
+
+    # ------------------------------------------------------------ counts, steps, checklist
+    def _bars(self):
+        b = self.ctl.backlog()
+        n, read = b["pages"], b["read"]
+        pl = "s" if n != 1 else ""
+        if not self.ctl.cfg.get("auto_ocr", True):        # turned off: yellow, so it is not missed
+            self.fast_bar.show_progress(0, 0, "Text read: OFF" + (f" ({read} of {n} read)" if n else ""), "disabled")
+        elif not n:
+            self.fast_bar.show_progress(0, 0, "Text read: no pages yet", "off")
+        elif b["fast_wait"] or read < n:
+            left = f" \u00b7 {eta_text(b['fast_eta'])} left" if b["fast_wait"] else ""
+            self.fast_bar.show_progress(read, n, f"Text read: {read} of {n}{left}", "idle")
+        else:
+            self.fast_bar.show_progress(n, n, f"Text read: all {n} page{pl} \u2713", "ok")
+        state = b["deep_state"]
+        if state == "off":                                 # turned off in Settings: yellow
+            self.deep_bar.show_progress(0, 0, "\u25c6 Deep read: OFF", "disabled")
+        elif state:
+            self.deep_bar.show_progress(0, 0, f"\u25c6 Deep read: {state}", "off")
+        elif not n:
+            self.deep_bar.show_progress(0, 0, "\u25c6 Deep read: waiting for pages", "off")
+        elif b["deep_areas"] or b["deep_done"] < read:
+            areas = b["deep_areas"]
+            extra = f" \u00b7 {eta_text(b['deep_eta'])}" if areas else ""
+            self.deep_bar.show_progress(b["deep_done"], max(read, 1), f"\u25c6 Deep read: {b['deep_done']} of {read}{extra}", "idle")
+            self.deep_bar.setToolTip(self.deep_tip + f"\n\n{areas} hard area{'s' if areas != 1 else ''} still to read.")
+        else:
+            self.deep_bar.show_progress(n, n, f"\u25c6 Deep read: all {b['deep_done']} done \u2713", "ok")
+
+    def _counts(self):
+        red, amber = self.ctl.issues()
+        self._bars()
+        for chip, items, level, word in ((self.red_chip, red, "problem", "to retake"), (self.amber_chip, amber, "check", "to check")):
+            chip.setText(f"{theme.LEVELS[level][2]}  {len(items)} {word}")
+            chip.setEnabled(bool(items))         # always shown (no shifting); grey at 0
+            if items:
+                chip.setStyleSheet(f"QPushButton#chip {{ color: {theme.on(level)}; background: {theme.LEVELS[level][0]}; border: none; }}")
+            else:
+                chip.setStyleSheet("")
+        self.export_btn.setEnabled(bool(self.ctl.pages))
+        if not self.ctl.pages:
+            self._show_page(0)
+
+    def _step(self, s):
+        self.actions.apply_step(s)
+        self._checklist()
+
+    def _checklist(self):
+        i = self.ctl.phone_info
+        self.check.set_state("phone", i.get("connected"))
+        self.check.set_state("camera", i.get("camera") if i.get("connected") else None)
+        self.check.set_state("book", bool(self.ctl.eng.prefix))
+
+    def _fix(self, key):
+        if key == "book":
+            self.main.focus_book()
+        elif key == "camera":
+            self.ctl.launch_camera()
+        elif key == "phone":
+            self.main.toast.show_message("Plug in the USB cable, unlock the phone and tap Allow. Checking again...")
+            threading.Thread(target=self.ctl.eng.preflight, daemon=True).start()
+        elif key == "page":
+            self._pop_out()

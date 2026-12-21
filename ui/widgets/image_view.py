@@ -1,0 +1,381 @@
+"""A picture viewer with status overlays (coloured frame, tinted cut-off side, 'move the page' arrow),
+OCR/search boxes, optional zoom + pan, and a corner-dragging crop editor."""
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import (QBrush, QColor, QFont, QImage, QImageReader, QPainter, QPainterPath, QPen, QPixmap,
+                           QPolygonF, QTransform)
+from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView
+
+from ui import theme
+
+ROT_DEG = {"none": 0, "cw": 90, "180": 180, "ccw": 270}
+MOVE = {"left": "right", "right": "left", "top": "down", "bottom": "up"}
+
+
+def load_image(path, rotation="none", max_side=None, adjust=None):
+    r = QImageReader(str(path))
+    r.setAutoTransform(True)
+    if max_side:
+        sz = r.size()
+        if sz.isValid() and max(sz.width(), sz.height()) > max_side:
+            sz.scale(max_side, max_side, Qt.AspectRatioMode.KeepAspectRatio)
+            r.setScaledSize(sz)
+    img = r.read()
+    if adjust and not img.isNull():
+        img = adjusted(img, adjust)
+    deg = ROT_DEG.get(rotation, 0)
+    if deg and not img.isNull():
+        img = img.transformed(QTransform().rotate(deg), Qt.TransformationMode.SmoothTransformation)
+    return img
+
+
+def adjusted(img, adjust):
+    """A copy of a QImage with brightness / contrast / clean-background applied (see adjust.py)."""
+    import numpy as np
+    import adjust as adj
+    if adj.is_default(adjust):
+        return img
+    src = img.convertToFormat(QImage.Format.Format_RGB888)
+    w, h, bpl = src.width(), src.height(), src.bytesPerLine()
+    arr = np.frombuffer(src.constBits(), np.uint8, bpl * h).reshape(h, bpl)[:, :w * 3].reshape(h, w, 3)
+    out = np.ascontiguousarray(adj.apply_rgb(arr, adjust))
+    return QImage(out.data, w, h, w * 3, QImage.Format.Format_RGB888).copy()
+
+
+def upright_size(path):
+    """(w, h) of a photo after its EXIF orientation is applied, without decoding it."""
+    from PySide6.QtGui import QImageIOHandler
+    r = QImageReader(str(path))
+    sz = r.size()
+    w, h = sz.width(), sz.height()
+    if r.transformation() & QImageIOHandler.Transformation.TransformationRotate90:
+        w, h = h, w
+    return max(w, 1), max(h, 1)
+
+
+def rot_box(box, rot):
+    """An OCR box (fractions of the unrotated page) in the rotated view."""
+    x0, y0, x1, y1 = box
+    if rot == "cw":
+        return 1 - y1, x0, 1 - y0, x1
+    if rot == "ccw":
+        return y0, 1 - x1, y1, 1 - x0
+    if rot == "180":
+        return 1 - x1, 1 - y1, 1 - x0, 1 - y0
+    return x0, y0, x1, y1
+
+
+class Handle(QGraphicsEllipseItem):
+    def __init__(self, view, r):
+        super().__init__(-r, -r, 2 * r, 2 * r)
+        self.view = view
+        self.setBrush(QBrush(QColor(theme.GOLD if theme.DARK else "#ffdd00")))    # high-visibility on any photo
+        self.setPen(QPen(QColor("#0b0c0c"), 2))
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+        self.setCursor(Qt.CursorShape.SizeAllCursor)
+        self.setZValue(10)
+
+    def itemChange(self, change, value):
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionChange:
+            r = self.view.pix.boundingRect()
+            value = QPointF(min(max(value.x(), 0), r.width()), min(max(value.y(), 0), r.height()))
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            self.view.viewport().update()
+        return super().itemChange(change, value)
+
+
+class ImageView(QGraphicsView):
+    clicked = Signal()
+
+    def __init__(self, placeholder="", interactive=True, parent=None):
+        super().__init__(parent)
+        self.setScene(QGraphicsScene(self))
+        self.pix = QGraphicsPixmapItem()
+        self.pix.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+        self.scene().addItem(self.pix)
+        self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        self.setBackgroundBrush(QColor(theme.VIEW_BG))
+        self.setFrameShape(QGraphicsView.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+        self.interactive = interactive
+        self.placeholder = placeholder
+        self.zoomed = False
+        self.boxes = []            # [((x0, y0, x1, y1) fractions, colour, kind)] kind: read/unread/hit/search/focus
+        self.quad = None           # [(x, y) fractions] outline, e.g. live page edges
+        self.quad_color = theme.LEVELS["ok"][0]
+        self.status = None         # (level, label)
+        self.cut = []              # sides to tint, in view orientation
+        self.arrow = ""            # "left"/"right"/"up"/"down"
+        self.band = None           # ("lr"|"tb", overlap) spread split guide
+        self.handles = []
+        self._press = None
+
+    # ---------------------------------------------------------------- content
+    def has_image(self):
+        return not self.pix.pixmap().isNull()
+
+    def set_image(self, img, keep_zoom=False):
+        if isinstance(img, QImage):
+            pm = QPixmap.fromImage(img)
+        elif isinstance(img, QPixmap):
+            pm = img
+        else:
+            pm = QPixmap()
+        same = not pm.isNull() and pm.size() == self.pix.pixmap().size()
+        self.pix.setPixmap(pm)
+        self.scene().setSceneRect(QRectF(pm.rect()))
+        if not (keep_zoom and same and self.zoomed):
+            self.fit()
+        self.viewport().update()
+
+    def clear(self):
+        self.cancel_crop()
+        self.set_image(None)
+        self.boxes, self.quad, self.status, self.cut, self.arrow = [], None, None, [], ""
+
+    def set_overlay(self, boxes=None, quad=None, quad_color=None, status=None, cut=None, arrow=None, band=None):
+        self.boxes = boxes or []
+        self.quad = quad
+        if quad_color:
+            self.quad_color = quad_color
+        self.status = status
+        self.cut = cut or []
+        self.arrow = arrow or ""
+        self.band = band
+        self.viewport().update()
+
+    def fit(self):
+        self.resetTransform()
+        if self.has_image():
+            self.fitInView(self.pix, Qt.AspectRatioMode.KeepAspectRatio)
+        self.zoomed = False
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if not self.zoomed:
+            self.fit()
+
+    # ---------------------------------------------------------------- zoom / pan
+    def wheelEvent(self, e):
+        if not (self.interactive and self.has_image()):
+            return super().wheelEvent(e)
+        f = 1.25 if e.angleDelta().y() > 0 else 0.8
+        self.scale(f, f)
+        if self.transform().m11() <= self._fit_scale() * 1.001:
+            self.fit()
+        else:
+            self.zoomed = True
+            self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+
+    def _fit_scale(self):
+        r = self.pix.boundingRect()
+        if r.isEmpty():
+            return 1.0
+        return min(self.viewport().width() / r.width(), self.viewport().height() / r.height())
+
+    def mouseDoubleClickEvent(self, e):
+        if self.interactive and not self.handles:
+            if self.zoomed:
+                self.fit()
+                self.setDragMode(QGraphicsView.DragMode.NoDrag)
+            else:
+                self.scale(2.5, 2.5)
+                self.centerOn(self.mapToScene(e.position().toPoint()))
+                self.zoomed = True
+                self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+        super().mouseDoubleClickEvent(e)
+
+    def mousePressEvent(self, e):
+        self._press = e.position()
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
+        if self._press is not None and (e.position() - self._press).manhattanLength() < 5 and not self.handles:
+            self.clicked.emit()
+        self._press = None
+
+    # ---------------------------------------------------------------- crop editing
+    def start_crop(self, quad=None):
+        """Show 4 draggable corners. quad: [(x, y) fractions] or None for the whole picture inset a little."""
+        self.cancel_crop()
+        if not self.has_image():
+            return
+        r = self.pix.boundingRect()
+        quad = quad or [(0.05, 0.05), (0.95, 0.05), (0.95, 0.95), (0.05, 0.95)]
+        for x, y in quad:
+            h = Handle(self, 11)
+            h.setPos(x * r.width(), y * r.height())
+            self.scene().addItem(h)
+            self.handles.append(h)
+        self.fit()
+        self.viewport().update()
+
+    def crop_quad(self):
+        """Corner points as fractions of the picture, or None when not editing."""
+        if not self.handles:
+            return None
+        r = self.pix.boundingRect()
+        return [(h.pos().x() / r.width(), h.pos().y() / r.height()) for h in self.handles]
+
+    def cancel_crop(self):
+        for h in self.handles:
+            self.scene().removeItem(h)
+        self.handles = []
+        self.viewport().update()
+
+    # ---------------------------------------------------------------- painting
+    def _img_rect(self):
+        return self.mapFromScene(self.pix.boundingRect()).boundingRect()
+
+    def drawForeground(self, p, rect):
+        p.save()
+        p.resetTransform()
+        vr = self.viewport().rect()
+        if not self.has_image():
+            p.setPen(QColor(theme.MUTED))
+            f = QFont(self.font())
+            f.setPointSize(12)
+            p.setFont(f)
+            p.drawText(vr.adjusted(20, 20, -20, -20), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self.placeholder)
+            p.restore()
+            return
+        ir = QRectF(self._img_rect())
+        W, H = ir.width(), ir.height()
+        # spread split guide
+        if self.band:
+            axis, ov = self.band
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(76, 154, 255, 45))
+            if axis == "tb":
+                p.drawRect(QRectF(ir.left(), ir.top() + H * (0.5 - ov), W, H * 2 * ov))
+            else:
+                p.drawRect(QRectF(ir.left() + W * (0.5 - ov), ir.top(), W * 2 * ov, H))
+            p.setPen(QPen(QColor(76, 154, 255, 200), 1, Qt.PenStyle.DashLine))
+            if axis == "tb":
+                p.drawLine(QPointF(ir.left(), ir.top() + H / 2), QPointF(ir.right(), ir.top() + H / 2))
+            else:
+                p.drawLine(QPointF(ir.left() + W / 2, ir.top()), QPointF(ir.left() + W / 2, ir.bottom()))
+        # tint the side(s) that are cut off
+        red = QColor(theme.LEVELS["problem"][0])
+        for side in self.cut:
+            band = 0.14
+            r = {"left": QRectF(ir.left(), ir.top(), W * band, H), "right": QRectF(ir.right() - W * band, ir.top(), W * band, H),
+                 "top": QRectF(ir.left(), ir.top(), W, H * band), "bottom": QRectF(ir.left(), ir.bottom() - H * band, W, H * band)}[side]
+            c = QColor(red)
+            c.setAlpha(110)
+            p.fillRect(r, c)
+            p.setPen(QPen(red, 4))
+            edge = {"left": (r.topLeft(), r.bottomLeft()), "right": (r.topRight(), r.bottomRight()),
+                    "top": (r.topLeft(), r.topRight()), "bottom": (r.bottomLeft(), r.bottomRight())}[side]
+            p.drawLine(*edge)
+        # text boxes: read (thin blue) and unread (red, dashed) first, so matches drawn on top stand out
+        order = {"read": 0, "unread": 1, "search": 2, "hit": 3, "focus": 4}
+        for b in sorted(self.boxes, key=lambda b: order.get(b[2] if len(b) > 2 else "hit", 3)):
+            (x0, y0, x1, y1), col = b[0], b[1]
+            kind = b[2] if len(b) > 2 else "hit"
+            r = QRectF(ir.left() + x0 * W, ir.top() + y0 * H, (x1 - x0) * W, (y1 - y0) * H)
+            c = QColor(col)
+            if kind in ("read", "unread"):
+                fill = QColor(c)
+                fill.setAlpha(34 if kind == "read" else 60)
+                p.setBrush(fill)
+                p.setPen(QPen(c, 1, Qt.PenStyle.SolidLine if kind == "read" else Qt.PenStyle.DashLine))
+                p.drawRect(r)
+                continue
+            r = r.adjusted(-3, -3, 3, 3)
+            fill = QColor(c)
+            fill.setAlpha(70)
+            if kind == "focus":
+                p.setPen(QPen(QColor("#0b0c0c"), 7))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRect(r.adjusted(-3, -3, 3, 3))
+                p.setPen(QPen(c, 4))
+                p.drawRect(r.adjusted(-3, -3, 3, 3))
+                continue
+            p.setPen(QPen(QColor(255, 255, 255, 220), 5))         # white halo: visible on dark and light paper
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(r)
+            p.setPen(QPen(c, 3))
+            p.setBrush(fill)
+            p.drawRect(r)
+        # page outline (live detection)
+        if self.quad:
+            poly = QPolygonF([QPointF(ir.left() + x * W, ir.top() + y * H) for x, y in self.quad])
+            p.setPen(QPen(QColor(self.quad_color), 3))
+            c = QColor(self.quad_color)
+            c.setAlpha(28)
+            p.setBrush(c)
+            p.drawPolygon(poly)
+        # crop handles outline
+        if self.handles:
+            poly = QPolygonF([self.mapFromScene(h.pos()).toPointF() for h in self.handles])
+            path = QPainterPath()
+            path.addRect(QRectF(vr))
+            inner = QPainterPath()
+            inner.addPolygon(poly)
+            inner.closeSubpath()
+            p.fillPath(path.subtracted(inner), QColor(0, 0, 0, 120))
+            p.setPen(QPen(QColor(theme.GOLD), 2, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPolygon(poly)
+        # big "move the page" arrow
+        if self.arrow:
+            self._draw_arrow(p, ir, self.arrow)
+        # status frame + badge
+        if self.status:
+            level, label = self.status
+            col = QColor(theme.level_color(level))
+            if level in ("problem", "check"):
+                p.setPen(QPen(col, 6 if level == "problem" else 4))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRect(QRectF(vr).adjusted(3, 3, -3, -3))
+            if label:
+                f = QFont(self.font())
+                f.setPointSize(11)
+                f.setBold(True)
+                p.setFont(f)
+                txt = f"{theme.LEVELS.get(level, theme.LEVELS['idle'])[2]}  {label}"
+                tw = p.fontMetrics().horizontalAdvance(txt) + 24
+                br = QRectF(12, 12, tw, 32)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(col)
+                p.drawRoundedRect(br, 6, 6)
+                p.setPen(QColor(theme.on(level)))
+                p.drawText(br, Qt.AlignmentFlag.AlignCenter, txt)
+        p.restore()
+
+    def _draw_arrow(self, p, ir, direction):
+        c = ir.center()
+        L = min(ir.width(), ir.height()) * 0.28
+        vec = {"right": (1, 0), "left": (-1, 0), "down": (0, 1), "up": (0, -1)}[direction]
+        perp = (-vec[1], vec[0])
+        tip = QPointF(c.x() + vec[0] * L, c.y() + vec[1] * L)
+        tail = QPointF(c.x() - vec[0] * L, c.y() - vec[1] * L)
+        hw, sw = L * 0.45, L * 0.16
+        base = QPointF(tip.x() - vec[0] * L * 0.6, tip.y() - vec[1] * L * 0.6)
+        pts = [tail.__class__(tail.x() + perp[0] * sw, tail.y() + perp[1] * sw),
+               QPointF(base.x() + perp[0] * sw, base.y() + perp[1] * sw),
+               QPointF(base.x() + perp[0] * hw, base.y() + perp[1] * hw), tip,
+               QPointF(base.x() - perp[0] * hw, base.y() - perp[1] * hw),
+               QPointF(base.x() - perp[0] * sw, base.y() - perp[1] * sw),
+               QPointF(tail.x() - perp[0] * sw, tail.y() - perp[1] * sw)]
+        p.setPen(QPen(QColor(255, 255, 255, 230), 3))
+        p.setBrush(QColor(229, 72, 77, 200))
+        p.drawPolygon(QPolygonF(pts))
+        f = QFont(self.font())
+        f.setPointSize(14)
+        f.setBold(True)
+        p.setFont(f)
+        txt = f"Move the page {direction}"
+        tw = p.fontMetrics().horizontalAdvance(txt) + 28
+        r = QRectF(c.x() - tw / 2, ir.bottom() - 56, tw, 40)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(20, 20, 22, 220))
+        p.drawRoundedRect(r, 8, 8)
+        p.setPen(QColor("white"))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, txt)

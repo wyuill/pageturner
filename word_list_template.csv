@@ -1,0 +1,7 @@
+term,group,strength,needs_context,variants (use | between),source,note
+Smith,surname,HIT,no,Smyth|Smithe|Smyth,example,"Surname. Allow 1-2 wrong letters. Delete these example rows."
+John Henry,name,HIT,surname nearby,J. H.|Jn Henry,example,"First names only count when the surname is also nearby"
+123 Coy,unit,HIT,"Coy|Company|Bn","123 Company|123 Coy.",example,"Bare 123 with no context words will be treated as MAYBE"
+1234567,army number,HIT,no,1234567|1 234 567,example,"One wrong digit is treated as MAYBE"
+Aldershot,place,MAYBE,no,Aldershot|Aldrshot,example,"Weaker signal"
+Army Form B.103,form type,INFO,no,B.103|Service and Casualty Form,example,"INFO rows label the page type and never count as hits"

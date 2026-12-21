@@ -1,0 +1,200 @@
+"""Activity list: each event with its time, a coloured icon badge and a tinted row for anything that matters.
+Up to two lines of text show; click an entry to see all of it (and to show the page it names).
+Filters: All / Needs check / Text."""
+import html
+import re
+import time
+
+from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
+from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
+                               QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
+
+from ui import icons, theme
+
+LEVEL_ROLE = Qt.ItemDataRole.UserRole
+TIME_ROLE = Qt.ItemDataRole.UserRole + 1
+PAGE_ROLE = Qt.ItemDataRole.UserRole + 2
+OPEN_ROLE = Qt.ItemDataRole.UserRole + 3
+LINES = 2                     # lines of text shown before an entry is clicked open
+GLYPH = {"problem": "error", "check": "warn", "maybe": "", "ok": "done", "hit": "star", "info": "info"}
+FALLBACK = {"problem": "\u2716", "check": "!", "maybe": "?", "ok": "\u2714", "hit": "\u2605", "info": "i"}
+
+
+def wrap(fm, text, width, max_lines=None):
+    """Word-wrap text to width; with max_lines, the last line is cut short with '...' if there is more."""
+    words, lines, cur = text.split(), [], ""
+    for w in words:
+        t = f"{cur} {w}" if cur else w
+        if fm.horizontalAdvance(t) <= width or not cur:
+            cur = t
+        else:
+            lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    if max_lines and len(lines) > max_lines:
+        rest = " ".join(lines[max_lines - 1:])
+        lines = lines[:max_lines - 1] + [fm.elidedText(rest, Qt.TextElideMode.ElideRight, width)]
+    return lines or [""]
+
+
+class RowDelegate(QStyledItemDelegate):
+    PAD = 6
+
+    def _text_width(self, opt):
+        fm = QFontMetrics(self._time_font(opt))
+        return opt.rect.width() - (14 + fm.horizontalAdvance("00:00") + 4 + 20 + 8 + 12)
+
+    @staticmethod
+    def _time_font(opt):
+        f = QFont(opt.font)
+        f.setPointSizeF(9)
+        return f
+
+    def _lines(self, opt, idx):
+        f = QFont(opt.font)
+        f.setBold((idx.data(LEVEL_ROLE) or "info") in ("problem", "hit"))
+        fm = QFontMetrics(f)
+        width = max(self._text_width(opt), 60)
+        return f, fm, wrap(fm, idx.data(Qt.ItemDataRole.DisplayRole) or "", width, None if idx.data(OPEN_ROLE) else LINES)
+
+    def sizeHint(self, opt, idx):
+        w = opt.widget.viewport().width() if opt.widget else opt.rect.width()
+        opt.rect.setWidth(w)
+        _, fm, lines = self._lines(opt, idx)
+        return QSize(w, max(30, len(lines) * fm.lineSpacing() + 2 * self.PAD))
+
+    def paint(self, p, opt, idx):
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        lv = idx.data(LEVEL_ROLE) or "info"
+        r = opt.rect.adjusted(0, 1, 0, -1)
+        top = QRect(r.left(), r.top(), r.width(), min(r.height(), 30))     # time + badge sit on the first line
+        strong = QColor(theme.level_color(lv) if lv != "info" else theme.BORDER)
+        if lv in ("problem", "check", "maybe", "hit", "ok"):
+            p.fillRect(r, QColor(theme.level_tint(lv)))
+            p.fillRect(QRect(r.left(), r.top(), 4, r.height()), strong)
+        if opt.state & QStyle.StateFlag.State_MouseOver:
+            hl = QColor(theme.GOLD)
+            hl.setAlpha(40)
+            p.fillRect(r, hl)
+        # time
+        f = QFont(opt.font)
+        f.setPointSizeF(9)
+        p.setFont(f)
+        p.setPen(QColor(theme.MUTED))
+        tw = QFontMetrics(f).horizontalAdvance("00:00") + 4
+        p.drawText(QRect(r.left() + 10, top.top(), tw, top.height()), Qt.AlignmentFlag.AlignVCenter, idx.data(TIME_ROLE) or "")
+        # badge
+        b = QRect(r.left() + 14 + tw, top.center().y() - 10, 20, 20)
+        badge = QColor(theme.level_color(lv)) if lv != "info" else QColor(theme.MUTED)
+        g = icons.glyph(GLYPH.get(lv, "info"))
+        if lv == "info":
+            p.setPen(badge)
+            bf = QFont(icons.font_family() or opt.font.family())
+            bf.setPixelSize(15)
+            p.setFont(bf)
+            p.drawText(b, Qt.AlignmentFlag.AlignCenter, g or FALLBACK["info"])
+        else:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(badge)
+            p.drawEllipse(b)
+            p.setPen(QColor(theme.on(lv)))
+            bf = QFont(icons.font_family() or opt.font.family())
+            bf.setPixelSize(12)
+            bf.setBold(not g)
+            p.setFont(bf)
+            # the font glyphs for error/warn/done are outlined circles: use the inner mark only
+            mark = {"problem": icons.glyph("cancel"), "check": "!", "ok": icons.glyph("keep"), "hit": icons.glyph("star")}.get(lv) or FALLBACK[lv]
+            if mark in ("!", "?"):
+                bf = QFont(opt.font)
+                bf.setPixelSize(14)
+                bf.setBold(True)
+                p.setFont(bf)
+            p.drawText(b, Qt.AlignmentFlag.AlignCenter, mark)
+        # text: up to two lines, all of it once clicked open
+        f, fm, lines = self._lines(opt, idx)
+        p.setFont(f)
+        p.setPen(QColor(theme.TEXT))
+        x = b.right() + 8
+        lh = fm.lineSpacing()
+        y = r.top() + (r.height() - len(lines) * lh) // 2 if len(lines) == 1 else r.top() + self.PAD - 1
+        for ln in lines:
+            p.drawText(QRect(x, y, r.right() - x - 4, lh), Qt.AlignmentFlag.AlignVCenter, ln)
+            y += lh
+        p.restore()
+
+
+class ActivityLog(QWidget):
+    FILTERS = (("All", None), ("Needs check", ("problem", "check")), ("Text", ("hit", "maybe")))
+    page_clicked = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        top = QHBoxLayout()
+        top.setSpacing(4)
+        t = QLabel("Activity")
+        t.setObjectName("panelTitle")
+        t.setToolTip("Everything that has happened, newest at the bottom.<br>Red = needs a retake, amber = worth checking,"
+                     "<br>star = a word-list match.<br><b>Click an entry</b> to see all of it and to show the page it names.")
+        top.addWidget(t)
+        top.addStretch()
+        self.group = QButtonGroup(self)
+        for i, (label, _) in enumerate(self.FILTERS):
+            b = QPushButton(label)
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.setChecked(i == 0)
+            b.setToolTip({0: "Show everything", 1: "Only problems and warnings", 2: "Only word-list matches"}[i])
+            self.group.addButton(b, i)
+            top.addWidget(b)
+        self.group.idClicked.connect(self._filter)
+        lay.addLayout(top)
+        self.list = QListWidget()
+        self.list.setItemDelegate(RowDelegate(self.list))
+        self.list.setUniformItemSizes(False)
+        self.list.setResizeMode(QListView.ResizeMode.Adjust)            # re-wrap when the panel is resized
+        self.list.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
+        self.list.setWordWrap(True)
+        self.list.setMouseTracking(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self.list.setStyleSheet("QListWidget { padding: 0; }")
+        self.list.itemClicked.connect(self._clicked)
+        lay.addWidget(self.list, 1)
+        self.allowed = None
+
+    def add(self, text, level="info"):
+        stamp = re.match(r"^(\d\d:\d\d)(:\d\d)?\s+", text)      # engine messages carry their own time
+        if stamp:
+            text = text[stamp.end():]
+        it = QListWidgetItem(text)
+        it.setData(LEVEL_ROLE, level)
+        it.setData(TIME_ROLE, stamp.group(1) if stamp else time.strftime("%H:%M"))
+        m = re.search(r"\b[Pp]ages? (\d+)", text)
+        it.setData(PAGE_ROLE, int(m.group(1)) if m else 0)
+        word = theme.LEVELS.get(level, ("", "", "", ""))[3]
+        it.setToolTip(f"<b>{word}</b><br>{html.escape(text)}" if word else html.escape(text))
+        self.list.addItem(it)
+        it.setHidden(self.allowed is not None and level not in self.allowed)
+        while self.list.count() > 500:
+            self.list.takeItem(0)
+        self.list.scrollToBottom()
+
+    def _clicked(self, it):
+        it.setData(OPEN_ROLE, not it.data(OPEN_ROLE))          # open / close the full message
+        self.list.scheduleDelayedItemsLayout()
+        n = it.data(PAGE_ROLE)
+        if n:
+            self.page_clicked.emit(n)
+
+    def _filter(self, i):
+        self.allowed = self.FILTERS[i][1]
+        for k in range(self.list.count()):
+            it = self.list.item(k)
+            it.setHidden(self.allowed is not None and it.data(LEVEL_ROLE) not in self.allowed)
+        self.list.scrollToBottom()
