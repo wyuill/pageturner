@@ -4,7 +4,11 @@ from pathlib import Path
 
 VERSION = "0.1"
 APP_DIR = Path(__file__).resolve().parent
-CFG_PATH = APP_DIR / "capture_config.json"
+CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as you change them (not shared)
+SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
+# Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
+PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
+                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device
@@ -72,13 +76,38 @@ BACKUP_C = "#fd7e14"                         # backup trouble: orange, never red
 LOG_COLS = ["time", "prefix", "number", "file", "phone_file", "verdict", "sharpness", "notes", "backup", "replaced"]
 
 
-def load_cfg():
-    cfg = dict(DEFAULTS)
-    if CFG_PATH.exists():
+def read_json(path):
+    r"""A settings file as a dict, or None if it is missing or unreadable. Hand-edited Windows paths with single
+    backslashes ("C:\Users\...", which is not valid JSON) are read as meant."""
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    # second try: every backslash is literal, except an already-escaped \\ or \" (so C:\new stays a path)
+    fixed = re.sub(r'\\([\\"])|\\', lambda m: m.group(0) if m.group(1) else "\\\\", text)
+    for t in (text, fixed):
         try:
-            cfg.update(json.loads(CFG_PATH.read_text(encoding="utf-8")))
-        except Exception:
-            pass
+            d = json.loads(t)
+            return d if isinstance(d, dict) else None
+        except ValueError:
+            continue
+    return None
+
+
+def load_cfg():
+    """Built-in defaults, then the shared config.json, then your own settings (CFG_PATH) on top."""
+    cfg = dict(DEFAULTS)
+    cfg.update(read_json(SHARED_PATH) or {})
+    if CFG_PATH.exists():
+        own = read_json(CFG_PATH)
+        if own is None:                                 # keep a copy rather than overwrite it with the defaults
+            bad = CFG_PATH.with_name(CFG_PATH.name + ".unreadable")
+            try:
+                os.replace(CFG_PATH, bad)
+            except OSError:
+                pass
+        else:
+            cfg.update(own)
     if cfg.get("camera_app") == "pixel":
         if cfg.get("camera_dir") == "/sdcard/DCIM/OpenCamera":
             cfg["camera_dir"] = "/sdcard/DCIM/Camera"
@@ -91,11 +120,28 @@ def load_cfg():
 _cfg_lock = threading.Lock()
 
 
-def save_cfg(cfg):
+def _write_json(path, data):
     with _cfg_lock:                                     # write to a temp file, then swap: never a half-written config
-        tmp = CFG_PATH.with_name(CFG_PATH.name + ".tmp")
-        tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-        os.replace(tmp, CFG_PATH)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+
+
+def save_cfg(cfg):
+    _write_json(CFG_PATH, cfg)
+
+
+def shareable(cfg):
+    """The settings worth sharing: everything except PRIVATE_KEYS and internal (_) keys, in the order of DEFAULTS."""
+    keys = list(DEFAULTS) + [k for k in cfg if k not in DEFAULTS]
+    return {k: cfg[k] for k in keys if k in cfg and k not in PRIVATE_KEYS and not k.startswith("_")}
+
+
+def export_cfg(cfg, path=None):
+    """Write the shareable settings to config.json (the starting settings for a new install). Returns the path."""
+    path = Path(path or SHARED_PATH)
+    _write_json(path, shareable(cfg))
+    return path
 
 
 def safe_prefix(text):

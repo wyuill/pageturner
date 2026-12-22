@@ -32,8 +32,8 @@ Everything runs on your own computer. No page images or text are sent anywhere.
 
 - Windows 10 or 11
 - Python 3.13 (other recent versions may work; 3.13 is the one tested)
-- An Android phone and a USB cable, with **USB debugging** turned on (Settings → About phone → tap *Build number* seven
-  times, then Settings → System → Developer options → USB debugging)
+- An Android phone with **USB debugging** or **Wireless debugging** turned on (Settings → About phone → tap *Build number* seven
+times, then Settings → System → Developer options → USB debugging / Wireless debugging)
 - [Android platform tools](https://developer.android.com/tools/releases/platform-tools) (`adb`), either on your PATH
   or with its location set in Settings
 - A camera app on the phone: the Pixel camera or Open Camera
@@ -96,9 +96,26 @@ Press **F1** in the app for the full help.
 
 Load both in **Settings**.
 
+## Settings files
+
+Settings are read from three places, each one overriding the one before:
+
+1. the built-in defaults (in `settings.py`)
+2. **`config.json`**: shared starting settings, kept in the repository. A new copy of PageTurner starts from these.
+3. **`capture_config.json`**: your own settings, saved as you change them. It is not committed.
+
+To update `config.json` from your current settings, open **Settings** and press **Save and export to config.json**.
+Personal and machine-specific settings are left out of the export: the save and backup folders, the word list and
+file list paths, the adb path, the phone serial, the deep-reader folder, the camera picture area, the last piece and
+the window layout.
+
+If `capture_config.json` can't be read (for example after a hand edit that broke it), it is renamed to
+`capture_config.json.unreadable` rather than overwritten. Windows paths typed with single backslashes are read
+correctly.
+
 ## Where things are saved
 
-Settings are kept in `capture_config.json` next to the app. Photos go to the save folder (default
+Photos go to the save folder (default
 `%USERPROFILE%\PageTurner\output`), with one folder per piece:
 
 | | |

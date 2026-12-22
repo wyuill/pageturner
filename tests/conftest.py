@@ -8,10 +8,17 @@ sys.path.insert(0, str(ROOT))
 EXAMPLES = ROOT / ".examples"
 
 
-@pytest.fixture
-def cfg(tmp_path, monkeypatch):
+@pytest.fixture(autouse=True)
+def _private_settings_files(tmp_path, monkeypatch):
+    """Every test saves settings in its own temp folder: never the real capture_config.json or config.json."""
     import settings
     monkeypatch.setattr(settings, "CFG_PATH", tmp_path / "cfg.json")
+    monkeypatch.setattr(settings, "SHARED_PATH", tmp_path / "shared_config.json")
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    import settings
     c = dict(settings.DEFAULTS)
     c.update(base_dir=str(tmp_path / "out"), backup_dir="", poll_seconds=0.02)
     return c

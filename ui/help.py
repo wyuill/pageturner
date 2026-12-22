@@ -168,16 +168,15 @@ banner on the phone too</i> and restart PageTurner.</p>
 <li><b>Scene:</b> in Tasker's SCENES tab press +, name it <b>PageTurner</b>, choose <b>Modern (V2)</b> and <b>Simple
     Layout</b>.
   <ul>
-  <li>The outer <b>Column</b>: add the modifiers <b>FillWidth</b> and <b>Background</b> with colour <code>%pt_bg</code>.</li>
-  <li>The <b>Text</b>: text <code>%pt_text</code>, color <code>%pt_fg</code>, size about 24, centred, with <b>FillWidth</b>
+  <li>The outer <b>Column</b>: add the styles <b>Background</b> with colour <code>%pt_bg</code>.</li>
+  <li>The <b>Text</b>: ID <code>status</code>text <code>%pt_text</code>, color <code>%pt_fg</code>, size about 24, and centred
       and some <b>Padding</b>.</li>
   </ul></li>
 <li><b>Task:</b> in the TASKS tab press +, name it <b>PageTurner banner</b>, with just these three actions:
   <ol>
-  <li>Scene v2 &rarr; <b>Dismiss Scene v2</b>: Screen ID <code>pageturner</code>, <i>Continue after error</i> on.
-      No condition.</li>
+  <li>Scene v2 &rarr; <b>Dismiss Scene v2</b>: Screen ID <code>pageturner</code>, <i>Continue after error</i> on.</li>
   <li>Task &rarr; <b>Stop</b>, with the condition <code>%pt_hide</code> = <code>1</code>.</li>
-  <li>Scene v2 &rarr; <b>Show Scene v2</b>, no condition: Name <b>PageTurner</b>, Screen ID <code>pageturner</code>,
+  <li>Scene v2 &rarr; <b>Show Scene v2</b>, Name <b>PageTurner</b>, Screen ID <code>pageturner</code>,
       Display mode <b>Overlay</b>, X <code>50%</code>, Y <code>75%</code>, width
       <code>100%</code> (a full-width strip three-quarters of the way down, below the camera picture), <i>Blocking overlay</i> off, no show / dismiss animation, Auto dismiss blank,
       <i>Show over everything</i> on, <i>Long click root to dismiss</i> on, <i>Drag off screen</i> off,

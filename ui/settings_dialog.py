@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 import deep_read
 from phone import PhoneError
-from settings import save_cfg
+from settings import PRIVATE_KEYS, SHARED_PATH, export_cfg, save_cfg
 
 
 def _path_row(edit, title, folder=True, filt=""):
@@ -228,6 +228,11 @@ class SettingsDialog(QDialog):
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self._save)
         bb.rejected.connect(self.reject)
+        exp = bb.addButton("Save and export to config.json", QDialogButtonBox.ButtonRole.ActionRole)
+        exp.setToolTip(f"Save, then also write these settings to <b>{SHARED_PATH.name}</b> in the PageTurner folder. "
+                       "That file is the starting settings for a new copy of PageTurner (e.g. on another computer). "
+                       "Folders, word and file list paths, the phone serial and window sizes are left out.")
+        exp.clicked.connect(lambda: self._save(export=True))
         lay.addWidget(bb)
 
     # ------------------------------------------------------------ viewfinder
@@ -257,7 +262,7 @@ class SettingsDialog(QDialog):
         self._set_vf(r)
 
     # ------------------------------------------------------------ save
-    def _save(self):
+    def _save(self, export=False):
         c, w = self.cfg, self.w
         try:
             base = self.base.text().strip()
@@ -314,5 +319,17 @@ class SettingsDialog(QDialog):
             threading.Thread(target=refresh, daemon=True).start()
         if base != old_base and self.ctl.eng.prefix:
             self.ctl.eng.set_prefix(self.ctl.cfg.get("last_prefix", self.ctl.eng.prefix))
+        if export:
+            try:
+                path = export_cfg(c)
+            except OSError as e:
+                QMessageBox.warning(self, "Export settings", f"The settings were saved, but {SHARED_PATH.name} could "
+                                    f"not be written ({e}).")
+            else:
+                self.ctl._log(f"Settings saved and exported to {path.name}.", "ok")
+                QMessageBox.information(self, "Export settings", f"Settings exported to:\n{path}\n\nLeft out (personal "
+                                        "or for this computer only): " + ", ".join(PRIVATE_KEYS) + ".")
+                self.accept()
+                return
         self.ctl._log("Settings saved.", "ok")
         self.accept()
