@@ -125,6 +125,7 @@ class MainWindow(QMainWindow):
         m.addAction("Test the shutter", ctl.test_shutter)
         m.addAction("Read text on unread pages", lambda: ctl.ocr_backlog())
         m.addAction("Back up now", ctl.sync_backup)
+        m.addAction("Copy citation\tCtrl+Shift+C", self.copy_citation)
         m.addAction("Open the piece's folder", ctl.open_folder)
         menu_btn.setMenu(m)
         hl.addWidget(menu_btn)
@@ -369,6 +370,14 @@ class MainWindow(QMainWindow):
         from ui.piece_dialog import RedetectDialog
         RedetectDialog(self.ctl, self).exec()
 
+    def copy_citation(self):
+        """Copy a reference for the selected page (in Review, for all the pages selected there)."""
+        numbers = self.workspace("Review").grid.selected_pages() if self.current == 1 else []
+        text = self.ctl.citation_for(numbers if len(numbers) > 1 else [self.ctl.sel])
+        if text:
+            QApplication.clipboard().setText(text)
+            self.toast.show_message(f"Copied: {text}")
+
     def _find(self):
         if self.current == 1:
             self.workspace("Review").find.focus()
@@ -424,6 +433,7 @@ class MainWindow(QMainWindow):
         key("Ctrl+F", self._find, typing_ok=True)
         key("H", ctl.cycle_highlight)
         key("I", self._start_item)
+        key("Ctrl+Shift+C", self.copy_citation, typing_ok=True)
         key("Ctrl+E", ctl.export, typing_ok=True)
         key("F1", self.quick_start, typing_ok=True)
         key("Escape", lambda: (self.setFocus(), self.workspace("Review").cancel_crop() if self.workspace("Review").cropping else None), typing_ok=True)

@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage
 
+import citation
 import covers
 import deep_read
 import export_pdf
@@ -143,15 +144,23 @@ class Controller(QObject):
         if not ref:
             return
         if safe_prefix(ref) == self.eng.prefix:
+            self._remember_reference(ref)
             return
         if self._wait_for_redetect():
             self.book_changed.emit(self.eng.prefix)     # put the piece box back
             return
         self.eng.editing = False
         self.eng.set_prefix(ref)                 # the engine sends "prefix", which reloads the pages
+        self._remember_reference(ref)
         meta = self.file_meta()
         if meta:
             self._log(f"{meta['ref']}: {meta['title']} ({meta['dates'] or 'no dates'})")
+
+    def _remember_reference(self, ref):
+        """Keep the reference as typed ("WO 170/692"): the folder name cannot hold it, and citations need it."""
+        prefix = self.eng.prefix
+        if prefix and ref != prefix and ref != self.notes.settings(prefix).get("reference"):
+            self.notes.set_setting(prefix, "reference", ref)
 
     def file_meta(self):
         return next((it for it in self.files if safe_prefix(it["ref"]) == self.eng.prefix), None)
@@ -1333,6 +1342,16 @@ class Controller(QObject):
         return True
 
     # ------------------------------------------------------------------ items within a piece
+    def citation_for(self, numbers):
+        """A reference for these pages of the open piece, ready to paste."""
+        numbers = [n for n in numbers if n in self.pages]
+        meta = self.file_meta() or {}
+        items = [(self.item_of(n) or {}).get("title", "") for n in sorted(numbers)]
+        reference = meta.get("ref") or self.notes.settings(self.eng.prefix).get("reference") or self.eng.prefix
+        return citation.cite(numbers, reference,
+                             self.cfg.get("citation_format") or citation.DEFAULT_FORMAT,
+                             self.cfg.get("archive_name", ""), meta.get("title", ""), items)
+
     def item_at(self, n):
         """The item that starts on page n, or None."""
         uid = self.uid(n)

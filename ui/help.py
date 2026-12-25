@@ -245,6 +245,10 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 <tr><td><b>H</b></td><td>Highlight: all / matches / none</td></tr>
 <tr><td><b>I</b></td><td>Start an item on this page</td></tr>
 <tr><td><b>Ctrl+E</b></td><td>Export PDF</td></tr>
+<tr><td><b>Ctrl+Shift+C</b></td><td>Copy a citation for the page (or the pages selected in Review), e.g. &ldquo;TNA, ABC 12/345,
+War Diary, images 4&ndash;6&rdquo;. Type the reference with its slash (WO 170/692) once, or load a file list, so
+it is quoted properly. The numbers are PageTurner's image numbers, not folio numbers on the documents. Set the
+archive name and layout in Settings.</td></tr>
 <tr><td><b>F1</b></td><td>This help</td></tr>
 </table>
 

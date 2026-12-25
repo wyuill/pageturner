@@ -161,3 +161,42 @@ def test_delete_key_removes_the_pin_not_the_page_and_pin_text_is_kept_whole(wind
     app.processEvents()
     win._delete()
     assert 1 in ctl.pages and ctl.pins_on_page(1) == []
+
+
+def test_copy_citation_for_one_or_several_pages(window):
+    app, ctl, win = window
+    ctl.cfg["archive_name"] = "TNA"
+    ctl.start_item(2, "March")
+    ctl.select(1)
+    win.copy_citation()
+    assert app.clipboard().text() == "TNA, BOOK, image 1"
+    win.show_workspace(1)
+    win.workspace("Review").grid.selectAll()
+    win.copy_citation()
+    assert app.clipboard().text() == "TNA, BOOK, March, images 1\u20133"
+
+
+def test_citation_settings_are_saved(window):
+    app, ctl, win = window
+    from ui.settings_dialog import SettingsDialog
+    d = SettingsDialog(ctl, win)
+    d.w["archive_name"].setText("IWM")
+    d._save()
+    assert ctl.cfg["archive_name"] == "IWM"
+
+
+def test_citation_uses_the_reference_as_typed_and_works_in_the_big_viewer(window):
+    app, ctl, win = window
+    ctl.set_book("WO 170/692")
+    ctl._pump()
+    assert ctl.eng.prefix != "WO 170/692"
+    ctl.pages = {1: ctl._blank(1)}
+    assert ctl.citation_for([1]) == "WO 170/692, image 1"
+    ctl.set_book(ctl.eng.prefix)                        # picking the folder name later keeps what was typed
+    assert ctl.citation_for([1]) == "WO 170/692, image 1"
+    ctl.set_book("BOOK")
+    ctl._pump()
+    win.open_page([("BOOK", 2)], 0)
+    win.page_dlg.cite()
+    assert app.clipboard().text() == "BOOK, image 2"
+    win.page_dlg.close()
