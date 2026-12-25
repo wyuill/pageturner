@@ -3,7 +3,7 @@
 Strengths: HIT (strong), MAYBE (weaker / fuzzy), INFO (labels the page type, never a hit).
 See word_list_template.csv for the columns.
 """
-import csv, io, re, unicodedata
+import csv, io, os, re, unicodedata
 from pathlib import Path
 
 try:
@@ -128,6 +128,55 @@ def load_word_list(path):
     if not terms:
         problems.append("No usable terms found.")
     return (terms or None), problems
+
+
+def word_term(word):
+    """A term for a word highlighted while working (not from the CSV): a strong, exact-or-close match."""
+    form = _mkform(word, fuzzy=True)
+    if not form:
+        return None
+    return {"term": word, "group": "added", "strength": "HIT", "ctx": "", "ctxforms": [], "forms": [form], "note": ""}
+
+
+def append_term(path, word, group="added", strength="HIT"):
+    """Add one term to the CSV word list, keeping its encoding, delimiter, column layout and line endings.
+    Returns False if the term is already there. Raises OSError (e.g. the file is open in Excel) or ValueError."""
+    path = Path(path)
+    data = path.read_bytes()
+    bom = data.startswith(b"\xef\xbb\xbf")
+    enc = "utf-8"
+    try:
+        text = data[3 if bom else 0:].decode("utf-8")
+    except UnicodeDecodeError:
+        enc, text = "cp1252", data.decode("cp1252")
+    try:
+        dialect = csv.Sniffer().sniff(text[:4000], delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel
+    rows = list(csv.reader(io.StringIO(text), dialect))
+    header = [h.strip().lower() for h in rows[0]] if rows else []
+    col = lambda p: next((i for i, h in enumerate(header) if h.startswith(p)), None)
+    ti, si, gi = col("term"), col("strength"), col("group")
+    if ti is None or si is None:
+        raise ValueError("the word list needs 'term' and 'strength' columns")
+    if any(len(r) > ti and compact(r[ti]) == compact(word) for r in rows[1:]):
+        return False
+    row = [""] * len(header)
+    row[ti], row[si] = word, strength
+    if gi is not None:
+        row[gi] = group
+    newline = "\r\n" if "\r\n" in text or "\n" not in text else "\n"
+    out = io.StringIO()
+    csv.writer(out, delimiter=dialect.delimiter, lineterminator=newline).writerow(row)
+    add = ("" if text.endswith(("\n", "\r")) else newline) + out.getvalue()
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data + add.encode(enc, errors="replace"))
+    try:
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+    return True
 
 
 # ---------------------------------------------------------------- matching

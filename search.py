@@ -45,6 +45,61 @@ def score_line(q, text, fuzzy=True):
     return best, tag
 
 
+_WORD = re.compile(r"[^\W_]+")
+
+
+def line_spans(q, text, fuzzy=True):
+    """[(a, b)] character ranges of a line that match the query (lower case): every exact occurrence, else the
+    words that are spelled like it or sound alike."""
+    low = text.lower()
+    spans, k = [], low.find(q)
+    while k >= 0:
+        spans.append((k, k + len(q)))
+        k = low.find(q, k + len(q))
+    if spans or not fuzzy:
+        return spans
+    sc, _ = score_line(q, text, fuzzy)
+    q_words = re.findall(r"[a-z0-9]+", q)
+    if not sc or not q_words:
+        return []
+    first, key = q_words[0], phonetic_key(q_words[0])
+    for m in _WORD.finditer(low):
+        w = m.group()
+        alike = fuzz is not None and abs(len(w) - len(first)) <= 3 and fuzz.ratio(first, w) >= 72
+        if alike or (len(first) >= 3 and len(w) >= 3 and phonetic_key(w) == key):
+            spans.append((m.start(), m.end()))
+    return spans
+
+
+def span_box(line, a, b):
+    """The part of a line's box covering characters a:b (assuming even spacing)."""
+    x0, y0, x1, y1 = line["box"]
+    n = max(len(line["text"]), 1)
+    fa, fb = a / n, b / n
+    if (y1 - y0) > 1.5 * (x1 - x0):                      # vertical line (sideways page): split top to bottom
+        return [x0, y0 + (y1 - y0) * fa, x1, y0 + (y1 - y0) * fb]
+    return [x0 + (x1 - x0) * fa, y0, x0 + (x1 - x0) * fb, y1]
+
+
+def find_hits(query, pages, fuzzy=True):
+    """Every place the query is found, in reading order, for "3 of 7" style stepping.
+    pages: iterable of (prefix, n, {"ocr": lines, "deep": lines, "notes": [text]}).
+    Returns [{"prefix", "n", "source": "ocr"/"deep"/"note", "line", "a", "b", "box" or None}]."""
+    q = query.strip().lower()
+    out = []
+    if not q:
+        return out
+    for prefix, n, parts in sorted(pages, key=lambda p: (p[0], p[1])):
+        for source in ("ocr", "deep"):
+            for i, line in enumerate(parts.get(source) or []):
+                out += [{"prefix": prefix, "n": n, "source": source, "line": i, "a": a, "b": b,
+                         "box": span_box(line, a, b)} for a, b in line_spans(q, line["text"], fuzzy)]
+        for i, text in enumerate(parts.get("notes") or []):
+            out += [{"prefix": prefix, "n": n, "source": "note", "line": i, "a": a, "b": b, "box": None}
+                    for a, b in line_spans(q, text, False)]
+    return out
+
+
 def search_pages(query, pages, fuzzy=True):
     """pages: iterable of (prefix, n, ocr dict). Returns results sorted best first:
     [{"prefix", "n", "score", "tag", "line", "boxes": [{"box", "strength": "SEARCH"}]}]"""
@@ -57,11 +112,13 @@ def search_pages(query, pages, fuzzy=True):
         for l in ocr.get("lines", []):
             sc, tag = score_line(q, l["text"], fuzzy)
             if sc:
-                boxes.append({"box": l["box"], "strength": "SEARCH"})
+                boxes += [{"box": span_box(l, a, b), "strength": "SEARCH"} for a, b in line_spans(q, l["text"], fuzzy)] \
+                    or [{"box": l["box"], "strength": "SEARCH"}]
                 if sc > best:
                     best, best_line, best_tag = sc, l["text"], tag
         if best:
-            out.append({"prefix": prefix, "n": n, "score": best, "tag": best_tag, "line": best_line, "boxes": boxes})
+            out.append({"prefix": prefix, "n": n, "score": best, "tag": best_tag, "line": best_line, "boxes": boxes,
+                        "lines": sum(1 for l in ocr.get("lines", []) if score_line(q, l["text"], fuzzy)[0])})
     out.sort(key=lambda r: (-r["score"], r["prefix"], r["n"]))
     return out
 

@@ -37,11 +37,26 @@ def test_cut_side_and_advice():
     assert "move the page down" in pd.advice(["left"], 90) or "top" in pd.advice(["left"], 90)
 
 
-def test_obstruction_detected():
-    img = page_on(desk(), np.float32([[300, 150], [900, 150], [900, 750], [300, 750]]))
-    cv2.rectangle(img, (520, 150), (680, 520), (40, 80, 140), -1)   # a "hand" biting into the page
+SKIN = (140, 148, 185)                                          # BGR
+WOOD = (115, 150, 180)                                          # a light table: skin is redder, less yellow
+
+
+def wood(w=1200, h=900):
+    noise = np.random.default_rng(1).integers(0, 20, (h, w, 1), dtype=np.uint8)
+    return cv2.add(np.full((h, w, 3), WOOD, np.uint8), np.repeat(noise, 3, axis=2))
+
+
+def test_hand_reaching_in_from_the_edge_is_covering():
+    img = page_on(wood(), np.float32([[300, 150], [900, 150], [900, 750], [300, 750]]))
+    cv2.rectangle(img, (0, 350), (480, 450), SKIN, -1)           # an arm from the left edge, over the page
     f = pd.find_page(img)
-    assert f.found and f.covered
+    assert f.found and f.covered and not f.confident
+
+
+def test_skin_colour_away_from_the_frame_is_not_a_hand():
+    img = page_on(wood(), np.float32([[300, 150], [900, 150], [900, 750], [300, 750]]))
+    cv2.rectangle(img, (500, 300), (700, 450), SKIN, -1)         # e.g. a pink slip on the page
+    assert not pd.find_page(img).covered
 
 
 def test_white_floor_is_not_the_page():

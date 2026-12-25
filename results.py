@@ -4,7 +4,7 @@ import csv, json, os, threading, time
 from pathlib import Path
 
 from pages import load_meta
-from wordlist import RANK, match_page
+from wordlist import RANK, match_page, word_term
 
 
 def apply_verdicts(m, verdicts):
@@ -50,7 +50,8 @@ def new_deep_terms(pg, strength="HIT"):
                    if h["strength"] == strength and h["term"] not in fast}, key=str.lower)
 
 class Results:
-    def __init__(self, cfg):
+    def __init__(self, cfg, words_for=lambda prefix: []):
+        self.words_for = words_for       # extra words highlighted while working on a piece
         self.cfg, self.terms, self.pages, self.lock = cfg, None, {}, threading.RLock()
         self._dirty, self._last_write, self._timer = False, 0.0, None
         self.verdicts = {}               # (prefix, n) -> {term: "yes" / "no"}, kept in the page's _meta file
@@ -59,9 +60,13 @@ class Results:
         return Path(self.cfg["base_dir"]) / "_ocr" / prefix
 
     def _match(self, ocr, prefix=None, n=None):
-        if not self.terms:
+        terms = list(self.terms or [])
+        if prefix is not None:
+            known = {t["term"].lower() for t in terms}
+            terms += [t for w in self.words_for(prefix) if w.lower() not in known and (t := word_term(w))]
+        if not terms:
             return {"status": "NOLIST", "hits": [], "labels": [], "summary": ""}
-        m = match_page(ocr["lines"], self.terms)
+        m = match_page(ocr["lines"], terms)
         return apply_verdicts(m, self.verdicts_for(prefix, n)) if prefix is not None else m
 
     def verdicts_for(self, prefix, n):
@@ -148,6 +153,19 @@ class Results:
                     self.pages[(j["prefix"], j["n"])] = page
                 except Exception:
                     pass
+
+    def rematch_piece(self, prefix, notify=None):
+        """Match one piece again (a word was added to or removed from it)."""
+        with self.lock:
+            for (pfx, n), p in self.pages.items():
+                if pfx != prefix:
+                    continue
+                p["match"] = self._match(p["ocr"], pfx, n)
+                if p.get("deep"):
+                    p["deep_match"] = self._match(p["deep"], pfx, n)
+                if notify:
+                    notify(p)
+            self.write_soon()
 
     def rematch(self, terms, notify=None):
         with self.lock:
