@@ -268,6 +268,13 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 <tr><td><b>_notes</b>, <b>notes.csv</b></td><td>your notes, tags, pins and items (also copied to the backup)</td></tr>
 </table>
 
+<a name='leaving'></a><h2>Before you leave</h2>
+<p>From the &#9881; menu, <b>Before you leave&hellip;</b> checks your work while you can still photograph pages again. Every
+page, original photo and note of <b>every piece</b> is compared, byte for byte, with the backup copy. For the <b>open
+piece</b> it also lists red and amber pages, files missing from the computer, gaps in the page numbers and pages not yet read.
+<b>Copy to the backup</b> copies what is missing or different; a backup copy that differs is renamed and kept, never
+overwritten.</p>
+
 <a name='trouble'></a><h2>If something goes wrong</h2>
 <table>
 <tr><td><b>Phone not connected</b></td><td>Check the cable, unlock the phone, and tap <i>Allow</i> on the USB debugging question.

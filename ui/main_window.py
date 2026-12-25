@@ -125,6 +125,8 @@ class MainWindow(QMainWindow):
         m.addAction("Test the shutter", ctl.test_shutter)
         m.addAction("Read text on unread pages", lambda: ctl.ocr_backlog())
         m.addAction("Back up now", ctl.sync_backup)
+        self.leaving_action = m.addAction("Before you leave\u2026", self._leaving_check)
+        m.aboutToShow.connect(lambda: self.leaving_action.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting))
         m.addAction("Open the piece's folder", ctl.open_folder)
         menu_btn.setMenu(m)
         hl.addWidget(menu_btn)
@@ -368,6 +370,11 @@ class MainWindow(QMainWindow):
     def _redetect(self):
         from ui.piece_dialog import RedetectDialog
         RedetectDialog(self.ctl, self).exec()
+
+    def _leaving_check(self):
+        from ui.leaving_dialog import LeavingDialog
+        self.workspace("Review").notes.flush()
+        LeavingDialog(self.ctl, self).exec()
 
     def _find(self):
         if self.current == 1:
