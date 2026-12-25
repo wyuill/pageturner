@@ -1,5 +1,6 @@
 """The real window, offscreen: notes, pins, highlight states, search, items and filters are wired together."""
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -114,3 +115,33 @@ def test_phone_banner_shrinks_to_a_chip_outside_capture(window):
     win.show_workspace(1)
     win._step(step)
     assert win.banner.isHidden() and not win.phone_hdr.isHidden()
+
+
+def test_export_lists_items_and_writes_notes(window):
+    app, ctl, win = window
+    ctl.cfg["pdf_notes"] = True
+    ctl.start_item(2, "March")
+    ctl.update_notes(2, note="seen", tags=["cover"])
+    ctl.export()
+    out = Path(ctl.cfg["base_dir"]) / "BOOK" / "_export"
+    summary, deadline = out / "BOOK_summary.txt", time.time() + 30
+    while time.time() < deadline and not (list(out.glob("*.pdf")) and (out / "notes.csv").exists()):
+        app.processEvents()
+        time.sleep(0.05)
+    assert "Page 2: March" in summary.read_text(encoding="utf-8")
+    assert "seen" in (out / "notes.csv").read_text(encoding="utf-8-sig")
+
+
+def test_piece_dialog_saves_and_redetect_dialog_previews(window):
+    app, ctl, win = window
+    from ui.piece_dialog import PieceDialog, RedetectDialog
+    d = PieceDialog(ctl, win)
+    d.loose.setChecked(True)
+    d.crop.setCurrentIndex(d.crop.findData("box"))
+    d.ignore["blurry"].setChecked(True)
+    d._save()
+    assert ctl.piece_settings() == {"loose_sheets": True, "crop": "box", "ignore": ["blurry"]}
+    r = RedetectDialog(ctl, win)
+    assert r.pages == [1, 2, 3] and not r.after.pixmap().isNull()
+    r._step(1)
+    assert "After re-detecting" in r.after_t.text()
