@@ -38,6 +38,8 @@ class FindBar(QWidget):
         self.q.textChanged.connect(lambda _t: self._t.start())
         self.q.returnPressed.connect(self._enter)
         self.scope.currentIndexChanged.connect(lambda _i: self.search())
+        self._re = QTimer(self, singleShot=True, interval=600, timeout=self.refresh)
+        ctl.page_updated.connect(lambda _n: self._re.start() if self.q.text().strip() else None)
 
     def focus(self):
         self.q.setFocus()
@@ -60,6 +62,19 @@ class FindBar(QWidget):
         self.changed.emit()
         if self.i >= 0 and self.hits[self.i]["n"] != n:
             self.go_to.emit(self.hits[self.i]["n"])
+
+    def refresh(self):
+        """A page was retaken or read again: find the hits afresh without moving to another page."""
+        prefix, n = self.current()
+        q = self.q.text().strip()
+        if not q or not n:
+            return
+        hits = self.ctl.find(q, prefix, n if self.scope.currentData() == "page" else None)
+        if hits != self.hits:
+            self.hits = hits
+            self.i = min(self.i, len(hits) - 1) if self.i >= 0 else (0 if hits else -1)
+            self._show_count()
+            self.changed.emit()
 
     def step(self, d):
         if not self.hits:

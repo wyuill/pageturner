@@ -99,7 +99,9 @@ Press **F1** in the app for the full help.
 
 The page is separated from the desk by colour (OpenCV GrabCut), so coloured paper is not penalised. A page is only
 perspective-corrected when its outline is confident and shaped like a page; otherwise it is cropped loosely or kept
-whole. "Cut off" (red) needs the page to actually touch the photo's edge along a good part of a side, and "hand over
+whole. Where the picture looks the same on both sides of one edge (a fold, not the edge of the paper), the crop keeps
+everything beyond that edge. Thin tracing paper on a wooden desk can still be found wrongly; the original photo is
+always kept. "Cut off" (red) needs the page to actually touch the photo's edge along a good part of a side, and "hand over
 the page" needs skin colour reaching in from the frame. A page merely near the edge or with a ragged outline is amber.
 
 To judge a change to the detector, mark a folder of photos once, then compare scores:

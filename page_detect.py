@@ -20,7 +20,8 @@ LIVE_SIDE, LIVE_ITERS = 240, 2                        # the live picture: must s
 DARK_V = 90                                           # darker than this (0-255) is never paper: foam rests, shadows
 CUT_SHARE = 0.32      # the page runs along this much of a frame side (of its own length there) = really cut off
 EDGE_SHARE = 0.15     # ... and this much = it only reaches the edge (a loose sheet, tag or string): amber
-UNEVEN = 0.82         # outline solidity below this = very ragged outline: amber
+UNEVEN = 0.82                # outline solidity below this = very ragged outline: amber
+SAME_BOTH_SIDES = 7.0        # Lab distance below which the two sides of an outline edge look alike
 
 
 @dataclass
@@ -34,6 +35,7 @@ class PageFind:
     solidity: float = 0.0
     area_frac: float = 0.0
     size: tuple = (0, 0)                # (w, h) of the image searched
+    weak: list = field(default_factory=list)   # outline sides that may not be the edge of the paper
 
     @property
     def found(self):
@@ -228,6 +230,33 @@ def _best_region(m, margin):
     return best[1:] if best else None
 
 
+def weak_sides(img, quad):
+    """Sides of the outline where the picture just outside looks like the picture just inside, so it is probably a
+    fold, a printed line or a shadow rather than the edge of the paper. quad: in img pixels."""
+    h, w = img.shape[:2]
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    q = order_quad(quad)
+    centre = q.mean(0)
+    reach = max(h, w) / 600.0
+    weak = []
+    for i, side in enumerate(("top", "right", "bottom", "left")):
+        a, b = q[i], q[(i + 1) % 4]
+        d = b - a
+        out = np.array([-d[1], d[0]]) / max(float(np.linalg.norm(d)), 1.0)
+        if np.dot(out, (a + b) / 2 - centre) < 0:
+            out = -out
+        along = a + np.linspace(0.08, 0.92, 80)[:, None] * d
+        inside = np.round(along - 7 * reach * out).astype(int)
+        outside = np.round(along + 9 * reach * out).astype(int)
+        ok = np.all((inside >= 0) & (inside < (w, h)) & (outside >= 0) & (outside < (w, h)), axis=1)
+        if ok.mean() < 0.5:                      # at the frame edge: nothing outside to compare with
+            continue
+        diff = (lab[inside[ok, 1], inside[ok, 0]] - lab[outside[ok, 1], outside[ok, 0]]) * (0.5, 1.5, 1.5)
+        if np.median(np.linalg.norm(diff, axis=1)) < SAME_BOTH_SIDES:
+            weak.append(side)
+    return weak
+
+
 def find_page(img, max_side=1000, edge_margin=0.012, method="segment"):
     """Locate the page (or open file) in a BGR image. Never raises; returns PageFind(found=False) if unsure.
     max_side of 400 or less is treated as the live view and uses the quicker settings."""
@@ -259,6 +288,7 @@ def find_page(img, max_side=1000, edge_margin=0.012, method="segment"):
     res.cut = [s for s, v in zip(SIDES, touching) if v >= CUT_SHARE]
     res.edge = [s for s, v in zip(SIDES, shares) if v >= EDGE_SHARE and s not in res.cut]
     res.covered = hand_present(small, quad)
+    res.weak = [] if live else weak_sides(small, quad)
     res.uneven = res.solidity < UNEVEN
     res.confident = bool(0.06 < res.area_frac < 0.95 and rect > 0.85 and not res.covered and not res.uneven
                          and plausible(res.quad))
@@ -301,6 +331,11 @@ def source_quad(find, mode="auto", margin=0.015, usual=None, exact=False):
     if mode == "off" or not find.found:
         return whole, "none"
     jumped = usual is not None and box_overlap(bounds(find.quad), usual) < 0.5
+    if mode == "auto" and find.weak:     # not sure that is the paper's edge: keep everything beyond it
+        x0, y0, x1, y1 = bounds(expand_quad(find.quad, margin + 0.02))
+        x0, y0 = (0 if "left" in find.weak else x0), (0 if "top" in find.weak else y0)
+        x1, y1 = (W - 1 if "right" in find.weak else x1), (H - 1 if "bottom" in find.weak else y1)
+        return clip_quad(box_quad(x0, y0, x1, y1), find.size), "box"
     if mode == "rotate":
         q = order_quad(cv2.boxPoints(cv2.minAreaRect(find.quad)))
         return clip_quad(expand_quad(q, margin), find.size), "rotate"

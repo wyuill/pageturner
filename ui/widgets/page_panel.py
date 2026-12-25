@@ -72,7 +72,9 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None):
         else:
             out += bad
         if not cuts and "covered" not in c and "not_found" not in c:
-            out.append(("ok", "Edges found", "Page edges found; the page was flattened and cropped.") if p.get("cropped")
+            out.append(("idle", "Cropped loosely", "The edges were not certain enough to straighten the page, so more "
+                        "of the photo was kept.") if p.get("how") == "box" else
+                       ("ok", "Edges found", "Page edges found; the page was flattened and cropped.") if p.get("cropped")
                        else ("idle", "Not cropped", "The whole photo was kept."))
         if "blurry" not in c and sh is not None:
             out.append(("ok", f"Sharp ({sh:.0f})", f"Sharpness {sh:.0f}; {need:.0f} or more counts as sharp."))
@@ -217,7 +219,8 @@ def page_status(ctl, p):
         return "hit", "Word-list match on this page"
     if p["approved"] and p["codes"]:
         return "ok", "Kept"
-    return "ok", "Saved" + (" \u00b7 flattened and cropped" if p.get("cropped") else "")
+    how = "cropped loosely" if p.get("how") == "box" else "flattened and cropped"
+    return "ok", "Saved" + (f" \u00b7 {how}" if p.get("cropped") else "")
 
 
 # ---------------------------------------------------------------- the panel

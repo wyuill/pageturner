@@ -4,11 +4,19 @@ Everything saves by itself a moment after you stop typing. The panel is tied to 
 are drawn and placed."""
 from PySide6.QtCore import QEvent, QStringListModel, Qt, QTimer
 from PySide6.QtWidgets import (QCompleter, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QStyledItemDelegate, QTabWidget, QVBoxLayout, QWidget)
 
 from ui import theme
 
 PIN_ROLE = Qt.ItemDataRole.UserRole
+
+
+class NumberedPins(QStyledItemDelegate):
+    """Shows "3. " before a pin's note without it being part of what is edited."""
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.text = f"{index.row() + 1}. {option.text}"
 
 
 class TagCompleter(QCompleter):
@@ -90,6 +98,7 @@ class NotesPanel(QWidget):
         self.review_btn.setStyleSheet(f"background: {theme.MAYBE_HL[0]}; color: {theme.MAYBE_HL[1]};")
         b.addWidget(self.review_btn)
         self.pins = QListWidget()
+        self.pins.setItemDelegate(NumberedPins(self.pins))
         self.pins.setToolTip("Double-click a pin to write its note")
         self.pins.currentItemChanged.connect(lambda *_: self._draw())
         self.pins.itemChanged.connect(self._pin_text)
@@ -150,7 +159,7 @@ class NotesPanel(QWidget):
         current = self._current_pin()
         self.pins.clear()
         for k, p in enumerate(e["pins"], 1):
-            it = QListWidgetItem(f"{k}. {p.get('note', '')}")
+            it = QListWidgetItem(p.get("note", ""))        # the number is drawn, not part of the text
             it.setData(PIN_ROLE, p["id"])
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsEditable)
             self.pins.addItem(it)
@@ -193,6 +202,8 @@ class NotesPanel(QWidget):
     # ------------------------------------------------------------ editing
     def _edited(self, *_):
         if not self._loading and self.n:
+            if self.uid is None:          # a page from 0.1: give it its id now, so a re-crop cannot lose the text
+                self.uid = self.ctl.uid(self.n, create=True)
             self._dirty = True
             self._save_t.start()
 
@@ -231,8 +242,14 @@ class NotesPanel(QWidget):
 
     def _pin_text(self, it):
         if not self._loading and self.n:
-            k, _, text = it.text().partition(". ")
-            self.ctl.set_pin_note(self.n, it.data(PIN_ROLE), text if k.isdigit() else it.text(), uid=self.uid)
+            self.ctl.set_pin_note(self.n, it.data(PIN_ROLE), it.text(), uid=self.uid)
+
+    def delete_current_pin(self):
+        """Delete the selected pin, if there is one (the Delete key). True if it did."""
+        if not (self.n and self._current_pin()):
+            return False
+        self._delete_pin()
+        return True
 
     def _delete_pin(self):
         if self.n and self._current_pin():

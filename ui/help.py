@@ -122,7 +122,7 @@ different, or without its context words). The deep read always re-reads the line
 whether it found it too. In Review, the line under <b>Page text</b> asks about each one: <b>Match</b> makes it a definite
 match (green, and counted in Analysis, the CSV files and the PDF summary), <b>Not a match</b> removes it from the page, and
 <b>Undo</b> puts it back. Click a ? pill to pick which word; the <b>Maybe</b> filter above the pages lists the pages still to
-decide. Your decisions are kept if the page is re-cropped or read again, and cleared if it is retaken.</p>
+decide. Your decisions are kept if the page is re-cropped, read again or retaken.</p>
 <p><b>How far reading has got.</b> Two bars at the bottom right of Capture, above the to-retake and to-check counts, show
 how many pages each reader has finished and roughly how long is left (Text read for the fast reader, &#9670; Deep read for the
 second one). Under the photo, a line says where that page is in the queue (for example &ldquo;&#9670; 6th in line &middot; about
@@ -168,11 +168,12 @@ It is only a guess: answer <b>Yes</b> or <b>Not a cover</b>.</p>
 
 <a name='loose'></a><h2>Loose sheets and cropping</h2>
 <p>A page is only straightened (perspective corrected) when its edges are clearly found. Otherwise it is cropped loosely or left
-whole, so nothing is lost. From the &#9881; menu, <b>This piece&hellip;</b> sets, for the current piece only: <b>Loose
-sheets</b> (no cut-off or ragged warnings, never pauses), how to crop, and warnings that are fine for the whole piece.</p>
+whole. Where one side of the outline looks like a fold rather than the paper's edge, everything beyond it is kept.
+Thin or see-through paper can still be cropped wrongly: the photo is kept, so use <b>Crop</b> in Review. From the &#9881; menu, <b>This piece&hellip;</b> sets, for the current piece only: <b>Loose
+sheets</b> (no cut-off, edge or ragged warnings; real problems still pause), how to crop, and warnings that are fine for the whole piece.</p>
 <p><b>Re-detect all pages&hellip;</b> (&#9881; menu) finds the edges again from the original photos, showing before and after
 first. Notes, tags, pins, rotation, picture settings, match decisions and hand-set crops are kept, and <b>Undo re-detect</b>
-puts the pages back (until PageTurner is closed).</p>
+puts the pages back (until PageTurner is closed; pages you have changed since are left as they are).</p>
 
 <a name='analysis'></a><h2>Analysis</h2>
 <table>

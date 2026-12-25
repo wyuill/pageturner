@@ -21,10 +21,10 @@ class PieceDialog(QDialog):
         s = ctl.piece_settings()
         self.setWindowTitle(f"This piece: {ctl.eng.prefix}")
         lay = QVBoxLayout(self)
-        self.loose = QCheckBox("Loose sheets: relaxed outline checks, never pause")
+        self.loose = QCheckBox("Loose sheets: relaxed outline checks")
         self.loose.setChecked(bool(s["loose_sheets"]))
-        self.loose.setToolTip("For bundles of uneven loose paper: no cut-off or ragged-outline warnings, and "
-                              "automatic photos never pause.")
+        self.loose.setToolTip("For bundles of uneven loose paper: no cut-off, edge or ragged-outline warnings. Real "
+                              "problems (a hand over the page, a photo that failed) still pause.")
         lay.addWidget(self.loose)
         lay.addWidget(QLabel("Cropping new photos:"))
         self.crop = QComboBox()

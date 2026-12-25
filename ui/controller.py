@@ -21,7 +21,7 @@ import phone_banner
 import results
 import search
 import wordlist
-from engine import Engine, advice_for, page_level, piece_rules
+from engine import FAILED_CODES, keeps_whole, Engine, advice_for, page_level, piece_rules
 from notes import page_uid
 from pages import load_meta, next_rotation, page_path, update_meta
 from phone import PhoneError
@@ -160,7 +160,7 @@ class Controller(QObject):
         return {"n": n, "path": str(page_path(self.cfg["base_dir"], self.eng.prefix, n)), "original": None,
                 "level": "ok", "codes": [], "advice": "", "notes": "", "approved": False, "rotation": "none",
                 "rotation_set": False, "adjust": None, "ocr_status": None, "summary": "", "readable": None, "cropped": False,
-                "quad": None, "mtime": 0, "sharpness": None, "raw_codes": [], "uid": None, "colour": None,
+                "quad": None, "how": None, "mtime": 0, "sharpness": None, "raw_codes": [], "uid": None, "colour": None,
                 "suggest": None}
 
     def _load_pages(self):
@@ -198,7 +198,9 @@ class Controller(QObject):
                 p["rotation"] = m.get("rotation", "none")
                 p["rotation_set"] = bool(m.get("rotation_set"))
                 p["adjust"] = m.get("adjust")
-                p["cropped"], p["quad"] = bool(m.get("cropped")), m.get("quad")
+                p["cropped"], p["quad"], p["how"] = bool(m.get("cropped")), m.get("quad"), m.get("how")
+                if "covered" in p["raw_codes"] and not m.get("geom"):   # 0.1 used this for any odd outline
+                    p["raw_codes"] = ["uneven" if c == "covered" else c for c in p["raw_codes"]]
                 p["sharpness"] = m.get("sharpness")
                 if m.get("original"):
                     o = Path(m["original"])
@@ -494,7 +496,9 @@ class Controller(QObject):
         p["rotation"], p["rotation_set"] = m.get("rotation", "none"), bool(m.get("rotation_set"))
         p["adjust"] = m.get("adjust")
         p["cropped"], p["quad"], p["sharpness"] = bool(m.get("cropped")), m.get("quad"), m.get("sharpness")
-        p["uid"], p["colour"], p["approved"] = m.get("uid"), m.get("colour"), bool(m.get("approved"))
+        p["how"] = m.get("how")
+        p["uid"], p["colour"] = m.get("uid"), m.get("colour")
+        p["approved"] = bool(m.get("approved")) and not set(p["raw_codes"]) & set(FAILED_CODES)
         self._derive(p)
         self.pages[n] = p
         self.hub.discard(self.eng.prefix, n)
@@ -646,7 +650,7 @@ class Controller(QObject):
         """Your decision on a possible match on page n: "yes" (it is a match), "no" (remove it) or None (undo)."""
         prefix = self.eng.prefix
         p = self.pages.get(n)
-        if not p:
+        if not p or self._wait_for_redetect():
             return
         vs = dict(load_meta(self.cfg["base_dir"], prefix, n).get("verdicts") or {})
         if verdict:
@@ -937,6 +941,8 @@ class Controller(QObject):
         self._emit_step(force=True)
 
     def keep(self, n=None):
+        if self._wait_for_redetect():
+            return
         n = n or self.problem or self.sel
         p = self.pages.get(n)
         if not p:
@@ -965,7 +971,7 @@ class Controller(QObject):
         self.hub.discard(self.eng.prefix, n)
         self.deep.cancel(self.eng.prefix, n)
         old = self.pages.pop(n)
-        self.notes_changed.emit(0)
+        self._notes_saved(0)
         if self.problem == n:
             self.problem = 0
         self.page_removed.emit(n)
@@ -973,7 +979,12 @@ class Controller(QObject):
         self.selected.emit(self.sel)
         self._emit_step(force=True)
 
+        prefix = self.eng.prefix
+
         def undo():
+            if self.eng.prefix != prefix:
+                self._log(f"Open piece {prefix} to bring back page {n}; it is in its _discarded folder.", "check")
+                return
             if self.eng.undo_discard(n, moved):
                 old["uid"] = load_meta(self.cfg["base_dir"], self.eng.prefix, n).get("uid") or old["uid"]
                 self.pages[n] = old
@@ -1163,9 +1174,22 @@ class Controller(QObject):
         """notes.csv next to matches.csv: every piece's notes and pins."""
         root = Path(self.cfg["base_dir"]) / "_notes"
         if root.exists():
-            # current page numbers and item titles for the open piece; other pieces use the numbers last saved
             self.notes.write_csv(Path(self.cfg["base_dir"]) / "notes.csv", sorted(f.stem for f in root.glob("*.json")),
-                                 self.uid_map())
+                                 self._uids_of)
+
+    def _uids_of(self, prefix):
+        """{page number: uid} of any piece, from its files."""
+        if prefix == self.eng.prefix:
+            return self.uid_map()
+        base = self.cfg["base_dir"]
+        found = {}
+        for f in (Path(base) / prefix / "_meta").glob(f"{prefix}_*.json"):
+            n = f.stem.rpartition("_")[2]
+            if n.isdigit() and page_path(base, prefix, int(n)).exists():
+                uid = load_meta(base, prefix, int(n)).get("uid")
+                if uid:
+                    found[int(n)] = uid
+        return found
 
     def update_notes(self, n, uid=None, **changes):
         """Set a page's note, tags or needs_review. uid: the page it was typed for, in case the number has since
@@ -1327,11 +1351,11 @@ class Controller(QObject):
         self.notes.start_item(self.eng.prefix, uid, title.strip() or "Untitled item")
         self.pages[n]["suggest"] = None
         self._log(f"Page {n} starts a new item: {title.strip()}", "ok")
-        self.notes_changed.emit(0)
+        self._notes_saved(0)
 
     def remove_item(self, n):
         self.notes.remove_item(self.eng.prefix, self.uid(n))
-        self.notes_changed.emit(0)
+        self._notes_saved(0)
 
     def suggested_title(self, n):
         pg = self.hub.get(self.eng.prefix, n)
@@ -1357,6 +1381,8 @@ class Controller(QObject):
 
     # ------------------------------------------------------------------ whole-piece actions
     def keep_many(self, numbers):
+        if self._wait_for_redetect():
+            return
         done = 0
         for n in list(numbers):
             p = self.pages.get(n)
@@ -1403,7 +1429,7 @@ class Controller(QObject):
         img = load_upright(orig) if orig else None
         if img is None:
             return None
-        found = self.eng.analyse(self.eng.prefix, img, crop=None if meta.get("cropped", True) else False)
+        found = self.eng.analyse(self.eng.prefix, img, crop=False if keeps_whole(meta) else None)
         rules = self.eng.settings()
         return (str(page_path(self.cfg["base_dir"], self.eng.prefix, n)), found["flat"],
                 piece_rules(meta.get("codes") or [], rules), piece_rules(found["codes"], rules))
@@ -1412,6 +1438,9 @@ class Controller(QObject):
         """Find the edges again on every page of the piece, in the background."""
         pages = self.eng.redetect_candidates(self.pages)
         if not pages or self.redetecting:
+            return
+        if self.eng.working or not self.eng.jobs.empty():
+            self._log("A photo is still being processed. Try re-detecting again in a moment.", "check")
             return
         if self.eng.running:
             self.stop_capture()

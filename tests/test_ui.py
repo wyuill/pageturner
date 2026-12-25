@@ -145,3 +145,19 @@ def test_piece_dialog_saves_and_redetect_dialog_previews(window):
     assert r.pages == [1, 2, 3] and not r.after.pixmap().isNull()
     r._step(1)
     assert "After re-detecting" in r.after_t.text()
+
+
+def test_delete_key_removes_the_pin_not_the_page_and_pin_text_is_kept_whole(window):
+    app, ctl, win = window
+    win.show_workspace(1)
+    win.activateWindow()
+    ctl.select(1)
+    review = win.workspace("Review")
+    review.notes._placed(0.5, 0.5)
+    review.notes.pins.item(0).setText("12. Lt Smith listed")
+    assert ctl.pins_on_page(1)[0][4] == "12. Lt Smith listed"
+    review.notes.pins.setCurrentRow(0)
+    review.view.setFocus()
+    app.processEvents()
+    win._delete()
+    assert 1 in ctl.pages and ctl.pins_on_page(1) == []

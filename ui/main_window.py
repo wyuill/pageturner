@@ -382,6 +382,14 @@ class MainWindow(QMainWindow):
         elif self.ctl.page(self.ctl.sel):
             ask_item(self.ctl, self.ctl.sel, self)
 
+    def _delete(self):
+        """Delete removes the selected pin when you are working with pins, otherwise discards the page."""
+        if self.current == 1:
+            review = self.workspace("Review")
+            if QApplication.focusWidget() in (review.notes.pins, review.view) and review.notes.delete_current_pin():
+                return
+        self.ctl.discard(self.ctl.sel)
+
     # ------------------------------------------------------------ keys
     def _typing(self):
         w = QApplication.focusWidget()
@@ -409,7 +417,7 @@ class MainWindow(QMainWindow):
         key("R", lambda: (ctl.eng.cancel_retake(), ctl._emit_step(force=True)) if ctl.eng.retake and not ctl.problem
             else ctl.retake(ctl.problem or ctl.sel))
         key("K", lambda: ctl.keep(ctl.problem or ctl.sel))
-        key("Delete", lambda: ctl.discard(ctl.sel))
+        key("Delete", self._delete)
         key("N", lambda: ctl.next_issue())
         key("Left", lambda: ctl.step_page(-1))
         key("Right", lambda: ctl.step_page(1))

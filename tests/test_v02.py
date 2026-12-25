@@ -37,7 +37,8 @@ def test_unreadable_notes_file_is_set_aside_not_overwritten(cfg):
     s.path("P").parent.mkdir(parents=True)
     s.path("P").write_text("{broken", encoding="utf-8")
     s.update("P", "u1", 1, note="new")
-    assert s.path("P").with_name("P.json.unreadable").read_text(encoding="utf-8") == "{broken"
+    aside, = s.path("P").parent.glob("P.json.unreadable*")
+    assert aside.read_text(encoding="utf-8") == "{broken"
     assert s.entry("P", "u1")["note"] == "new" and said
 
 

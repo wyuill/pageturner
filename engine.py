@@ -13,7 +13,7 @@ UI only through `events` (a queue of plain dicts):
   {"type": "info", "text": str, "level": "info"|"ok"|"check"|"problem"}
   {"type": "prefix", "prefix": str}
 """
-import csv, math, os, queue, re, shutil, threading, time
+import csv, hashlib, math, os, queue, re, shutil, threading, time
 from datetime import datetime
 from pathlib import Path
 
@@ -23,7 +23,7 @@ import numpy as np
 import geometry
 import page_detect as pd
 from image_checks import imwrite, is_duplicate, shifted_diff, similarity, load_upright, make_thumb, sharpness, small_gray, thumb_diff, work_gray
-from notes import NotesStore, new_uid
+from notes import NotesStore, new_uid, page_uid
 from pages import load_meta, meta_path, page_path, save_meta, update_meta
 from phone import PhoneError
 from settings import CAPT, ERR, IDLE, LOG_COLS, RETAKE, SAVED, WAIT, next_number, safe_prefix, save_cfg
@@ -66,6 +66,15 @@ def page_level(codes):
     if any(c.startswith("cut_") or c in PROBLEM_TEXT for c in codes):
         return "problem"
     return "check" if codes else "ok"
+
+
+FAILED_CODES = ("copy_failed", "unreadable", "processing")    # the new photo did not become a page
+
+
+def keeps_whole(meta):
+    """True if this page is uncropped on purpose. Pages from 0.1 do not say: an uncropped page whose edges were
+    not found was not a choice, any other uncropped one is left as it is."""
+    return meta.get("whole", not meta.get("cropped", True) and "not_found" not in (meta.get("codes") or []))
 
 
 def code_family(code):
@@ -113,6 +122,7 @@ class Engine:
         self._flagged, self.flag_lock = {}, threading.Lock()    # n -> {"level", "codes", "advice", "notes"}
         self.stop, self.flash, self._last_bar = False, ("", IDLE, 0.0, ""), None
         self.jobs, self.log_lock = queue.Queue(), threading.Lock()
+        self.working = False             # a photo is being processed right now
         self.on_saved = None
         self.live_big = False
         self.retake_pair = False        # the pending retake replaces both halves of a spread
@@ -334,7 +344,7 @@ class Engine:
         if sidecar.exists():
             os.replace(sidecar, moved.with_suffix(".json"))
         if uid:
-            self.notes.discard(self.prefix, uid)
+            self.notes.discard(self.prefix, uid, self._next_uid(n))
         self._flag(n)
         if self.retake == n:
             self.retake, self.retake_pair = None, False
@@ -344,6 +354,12 @@ class Engine:
         self.log(self.prefix, n, final.name, "", "DISCARDED", "", f"moved to {moved.name}", "", str(moved))
         self.info(f"Page {n} discarded (moved to _discarded).")
         return moved
+
+    def _next_uid(self, n):
+        """The id of the next page after n, if there is one."""
+        later = [int(m[1]) for f in self.folder().glob("*.jpg")
+                 if (m := re.fullmatch(rf"{re.escape(self.prefix)}_(\d+)\.jpg", f.name)) and int(m[1]) > n]
+        return page_uid(self.cfg["base_dir"], self.prefix, min(later)) if later else None
 
     def undo_discard(self, n, moved):
         final = self.folder() / f"{self.prefix}_{n:04d}.jpg"
@@ -651,6 +667,7 @@ class Engine:
             except queue.Empty:
                 continue
             try:
+                self.working = True
                 if job[0] == "__recrop__":
                     self._do_recrop(*job[1:])
                     continue
@@ -664,20 +681,23 @@ class Engine:
                 self.info(f"Error finishing page {n}: {e}. The photo is still on the phone ({job[2]}).", "problem")
                 self._report(prefix, n, ["processing"], f"processing error: {e}", None, None)
                 self.log(prefix, n, f"{prefix}_{n:04d}.jpg", job[2], "ERROR", "", str(e), "", "")
+            finally:
+                self.working = False
 
     # ------------------------------------------------------------ processing one photo
     def _report(self, prefix, n, codes, notes, path, original):
         settings = self.settings(prefix)
         raw, codes = codes, piece_rules(codes, settings)
+        if set(raw) & set(FAILED_CODES) and meta_path(self.cfg["base_dir"], prefix, n).exists():
+            update_meta(self.cfg["base_dir"], prefix, n, approved=False)
         level = page_level(codes)
         adv = advice_for(codes, self.rot())
         if level == "ok":
             self._flag(n)
         else:
             self._flag(n, {"level": level, "codes": codes, "advice": adv, "notes": notes})
-            if not settings.get("loose_sheets") and (
-                    (level == "problem" and self.cfg.get("pause_on_problem", True)) or
-                    (level == "check" and self.cfg.get("pause_on_warning", False))):
+            if (level == "problem" and self.cfg.get("pause_on_problem", True)) or (
+                    level == "check" and self.cfg.get("pause_on_warning", False) and not settings.get("loose_sheets")):
                 if self.running and not self.cfg.get("manual_mode"):
                     self.paused = True
                     self.pause_reason = f"page {n} - {adv.split(' - ')[0].lower()}"
@@ -743,9 +763,11 @@ class Engine:
             notes.append("outline not certain: cropped loosely")
         return {"flat": flat, "find": find, "codes": codes, "notes": notes, "src": src, "how": how}
 
-    def process(self, prefix, n, orig, phone_name="", replacing=False, splitting=False, quad=None, crop=None, axis=None):
+    def process(self, prefix, n, orig, phone_name="", replacing=False, splitting=False, quad=None, crop=None, axis=None,
+                only=None):
         """Flatten + check + save one original photo as page n (or n and n+1 for a spread).
-        quad: a hand-adjusted outline (photo pixels) to use instead of detection. crop=False saves the whole photo."""
+        quad: a hand-adjusted outline (photo pixels) to use instead of detection. crop=False saves the whole photo.
+        only: of a spread, write just these page numbers (the other half has been discarded or replaced)."""
         folder = Path(self.cfg["base_dir"]) / prefix
         img = load_upright(orig)
         if img is None:
@@ -754,7 +776,7 @@ class Engine:
             return
         found = self.analyse(prefix, img, quad=quad, crop=crop)
         flat, find, codes, notes = found["flat"], found["find"], found["codes"], found["notes"]
-        if found["how"] == "warp" and quad is None:
+        if quad is None and find.found and find.confident and not find.weak:    # any size: the usual one may change
             self.outlines = (self.outlines + [pd.bounds(find.quad)])[-9:]
         g = work_gray(flat)
         thumb = make_thumb(g)
@@ -777,6 +799,8 @@ class Engine:
         flat_size = (flat.shape[1], flat.shape[0])
         boxes = pd.split_boxes(flat_size, axis, self.cfg.get("spread_overlap", 0.03), at) if splitting else (None, None)
         for page_n, im, side in pieces:
+            if only is not None and page_n not in only:
+                continue
             final = folder / f"{prefix}_{page_n:04d}.jpg"
             tmp = folder / f"{prefix}_{page_n:04d}.part.jpg"
             imwrite(tmp, im, [cv2.IMWRITE_JPEG_QUALITY, 95])
@@ -811,13 +835,13 @@ class Engine:
                 "uid": uid or new_uid(), "colour": [int(v) for v in np.median(colour.reshape(-1, 3), axis=0)],
                 "geom": geometry.make_geom(size, src, flat_size, boxes[0 if side != "second" else 1]),
                 "quad": quad_list, "cropped": found["how"] != "none", "manual_quad": quad is not None,
-                "side": side, "split_at": at, "pages": [n, n + 1] if splitting else None,
+                "side": side, "split_at": at, "how": found["how"], "whole": crop is False, "pages": [n, n + 1] if splitting else None,
                 "axis": axis if splitting else None,
                 # a recrop (no phone photo) keeps the page's rotation; a new photo starts fresh
                 "rotation": old_meta.get("rotation", "none") if not phone_name else "none",
                 "rotation_set": bool(old_meta.get("rotation_set")) if not phone_name else False,
                 "adjust": old_meta.get("adjust") if not phone_name else None,     # brightness / contrast from Review
-                "verdicts": old_meta.get("verdicts") if not phone_name else None,  # accepted / removed matches
+                "verdicts": old_meta.get("verdicts") if same_page else None,       # accepted / removed matches
                 "codes": pcodes, "approved": bool(old_meta.get("approved")) if phone_name is None else False,
                 "sharpness": round(sh, 1)})
             self._backup_quiet(meta_path(self.cfg["base_dir"], prefix, page_n), prefix, "_meta")
@@ -854,12 +878,20 @@ class Engine:
             return False
         first = m["pages"][0] if m.get("pages") else n
         axis = (m.get("axis") or self.cfg.get("spread_axis", "lr")) if m.get("pages") else None
-        self.jobs.put(("__recrop__", self.prefix, first, orig, quad, crop, axis))
+        only = set(self.made_from_same_photo(self.prefix, n, m))
+        self.jobs.put(("__recrop__", self.prefix, first, orig, quad, crop, axis, only))
         return True
 
-    def _do_recrop(self, prefix, first, orig, quad, crop, axis):
+    def made_from_same_photo(self, prefix, n, meta):
+        """Page n and, for a spread, its other half - but only those that still exist and come from the same photo
+        (a number may since have been discarded and used again)."""
+        base = self.cfg["base_dir"]
+        return [k for k in meta.get("pages") or [n] if page_path(base, prefix, k).exists()
+                and load_meta(base, prefix, k).get("original") == meta.get("original")]
+
+    def _do_recrop(self, prefix, first, orig, quad, crop, axis, only=None):
         # the piece is fixed when the recrop is asked for: switching piece meanwhile must not write into the new one
-        self.process(prefix, first, orig, "", True, axis is not None, quad=quad, crop=crop, axis=axis)
+        self.process(prefix, first, orig, "", True, axis is not None, quad=quad, crop=crop, axis=axis, only=only)
         self.log(prefix, first, f"{prefix}_{first:04d}.jpg", "", "RECROPPED", "",
                  "manual outline" if quad is not None else ("uncropped" if not crop else "re-detected"), "", "")
 
@@ -877,14 +909,21 @@ class Engine:
 
     def redetect_candidates(self, numbers):
         """The pages that "re-detect all" would redo: those with an original photo and no hand-set corners.
-        A spread is listed once, by its first page."""
-        out = []
+        A spread is listed once, by its first page still there."""
+        out, seen = [], set()
         for n in sorted(numbers):
             m = load_meta(self.cfg["base_dir"], self.prefix, n)
-            first = m["pages"][0] if m.get("pages") else n
-            if not m.get("manual_quad") and self.original_of(n, m) and first not in out:
-                out.append(first)
+            if not m.get("manual_quad") and self.original_of(n, m) and m["original"] not in seen:
+                out.append(n)
+                seen.add(m["original"])
         return out
+
+    def _state(self, prefix, n):
+        """A fingerprint of a page's picture and settings, to see whether it has changed since."""
+        h = hashlib.sha1()
+        for f in (page_path(self.cfg["base_dir"], prefix, n), meta_path(self.cfg["base_dir"], prefix, n)):
+            h.update(f.read_bytes() if f.exists() else b"-")
+        return h.hexdigest()
 
     def redetect(self, numbers, progress=None):
         """Find the edges again on these pages (see redetect_candidates), keeping notes, tags, pins, rotation,
@@ -894,41 +933,54 @@ class Engine:
         folder = Path(self.cfg["base_dir"]) / prefix
         keep = folder / "_redetect_undo" / f"{datetime.now():%Y%m%d_%H%M%S_%f}"
         keep.mkdir(parents=True, exist_ok=True)
-        done = []
-        for i, first in enumerate(numbers, 1):
-            m = load_meta(self.cfg["base_dir"], prefix, first)
-            orig = self.original_of(first, m, prefix)
-            for n in m.get("pages") or [first]:
-                for src in (page_path(self.cfg["base_dir"], prefix, n), meta_path(self.cfg["base_dir"], prefix, n)):
+        done, after = [], {}
+        for i, n in enumerate(numbers, 1):
+            m = load_meta(self.cfg["base_dir"], prefix, n)
+            orig = self.original_of(n, m, prefix)
+            only = self.made_from_same_photo(prefix, n, m)
+            for k in only:
+                for src in (page_path(self.cfg["base_dir"], prefix, k), meta_path(self.cfg["base_dir"], prefix, k)):
                     if src.exists():
                         shutil.copy2(src, keep / src.name)
             try:
+                first = m["pages"][0] if m.get("pages") else n
                 axis = (m.get("axis") or self.cfg.get("spread_axis", "lr")) if m.get("pages") else None
                 self.process(prefix, first, orig, None, True, axis is not None, axis=axis,
-                             crop=None if m.get("cropped", True) else False)
-                done.append(first)
-                self.log(prefix, first, f"{prefix}_{first:04d}.jpg", "", "RECROPPED", "", "re-detected (whole piece)", "", "")
+                             crop=False if keeps_whole(m) else None, only=set(only))
+                after.update({k: self._state(prefix, k) for k in only})
+                done.append(n)
+                self.log(prefix, n, f"{prefix}_{n:04d}.jpg", "", "RECROPPED", "", "re-detected (whole piece)", "", "")
             except Exception as e:
-                self.info(f"Page {first} could not be re-detected ({e}). It is unchanged.", "problem")
+                self.info(f"Page {n} could not be re-detected ({e}). It is unchanged.", "problem")
             if progress:
                 progress(i, len(numbers))
-        self.redetect_undo = (prefix, keep)
+        self.redetect_undo = (prefix, keep, after)
         return done
 
     def undo_redetect(self):
-        """Put back the pages as they were before the last re-detect. Returns how many pages were restored."""
+        """Put back the pages as they were before the last re-detect, leaving alone any changed since (retaken,
+        turned, decided on, discarded...). Returns how many pages were restored."""
         if not self.redetect_undo:
             return 0
-        prefix, keep = self.redetect_undo
-        folder, count = Path(self.cfg["base_dir"]) / prefix, 0
-        for f in list(keep.glob("*.jpg")):
-            if (folder / f.name).exists():                     # not discarded since
-                shutil.copy2(f, folder / f.name)
-                count += 1
-                sidecar = keep / f"{f.stem}.json"
-                if sidecar.exists():
-                    shutil.copy2(sidecar, folder / "_meta" / sidecar.name)
-                self._backup_quiet(folder / f.name, prefix)
+        prefix, keep, after = self.redetect_undo
+        folder, count, changed = Path(self.cfg["base_dir"]) / prefix, 0, []
+        for n, state in sorted(after.items()):
+            old = keep / page_path(self.cfg["base_dir"], prefix, n).name
+            if not old.exists():
+                continue
+            if self._state(prefix, n) != state:
+                changed.append(n)
+                continue
+            shutil.copy2(old, folder / old.name)
+            sidecar = keep / f"{old.stem}.json"
+            if sidecar.exists():
+                shutil.copy2(sidecar, meta_path(self.cfg["base_dir"], prefix, n))
+                self._backup_quiet(meta_path(self.cfg["base_dir"], prefix, n), prefix, "_meta")
+            self._backup_quiet(folder / old.name, prefix)
+            count += 1
+        if changed:
+            self.info("Left as they are, because they were changed after re-detecting: page(s) "
+                      + ", ".join(map(str, changed)) + ".", "check")
         self.redetect_undo = None
         return count
 

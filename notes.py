@@ -5,7 +5,7 @@ Pages are identified by a "uid" kept in the page's _meta file, not by their numb
 and a new page that reuses the number of a discarded one does not inherit its notes. Pin positions are in pixels of
 the original photo (see geometry.py), so they stay put when a page is re-cropped or turned.
 """
-import copy, csv, json, os, shutil, threading, uuid
+import copy, csv, json, os, shutil, threading, time, uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -15,6 +15,7 @@ STARTER_TAGS = ("cover", "war diary", "nominal roll", "follow up")
 CSV_COLS = ["piece", "number", "kind", "text", "tags", "item"]
 _lock = threading.RLock()
 _cache = {}                     # path -> ((mtime_ns, size), document)
+_blocked = set()                # files that could not be read: never written over
 
 
 def new_uid():
@@ -68,23 +69,40 @@ class NotesStore:
                 return _blank()
             hit = _cache.get(p)
             if hit and hit[0] == stamp:
+                _blocked.discard(p)
                 return hit[1]
             try:
-                d = json.loads(p.read_text(encoding="utf-8"))
+                d = json.loads(self._read(p))
                 if not isinstance(d, dict):
                     raise ValueError("not a notes file")
-            except (OSError, ValueError) as e:
+            except OSError as e:            # e.g. held by a cloud-sync program for a moment: the file is fine
+                _blocked.add(p)
+                self.on_error(f"Your notes for {prefix} cannot be read just now ({e}). Nothing was changed.")
+                return hit[1] if hit else _blank()
+            except ValueError:
                 # never write over notes that cannot be read: set the file aside first
-                bad = p.with_name(p.name + ".unreadable")
+                bad = p.with_name(f"{p.name}.unreadable-{new_uid()[:6]}")
                 try:
                     os.replace(p, bad)
                     self.on_error(f"The notes file for {prefix} could not be read and was kept as {bad.name}.")
                 except OSError:
-                    self.on_error(f"The notes file for {prefix} could not be read ({e}).")
+                    _blocked.add(p)
+                    self.on_error(f"The notes file for {prefix} could not be read. Nothing was changed.")
                 return _blank()
+            _blocked.discard(p)
             d = {**_blank(), **d}
             _cache[p] = (stamp, d)
             return d
+
+    @staticmethod
+    def _read(p):
+        for attempt in range(4):
+            try:
+                return p.read_text(encoding="utf-8")
+            except OSError:
+                if attempt == 3:
+                    raise
+                time.sleep(0.1)
 
     @contextmanager
     def edit(self, prefix):
@@ -95,6 +113,9 @@ class NotesStore:
             if d == self.doc(prefix):
                 return
             p = self.path(prefix)
+            if p in _blocked:
+                self.on_error(f"That change to your notes for {prefix} was NOT saved. Please try again in a moment.")
+                return
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -108,6 +129,8 @@ class NotesStore:
         try:
             dst = Path(self.cfg["backup_dir"]) / "_notes"
             dst.mkdir(parents=True, exist_ok=True)
+            if (dst / p.name).exists():                   # one earlier copy is kept
+                os.replace(dst / p.name, dst / (p.name + ".previous"))
             shutil.copy2(p, dst / p.name)
         except OSError as e:
             self.on_error(f"Backup of your notes failed ({e}).")
@@ -161,11 +184,20 @@ class NotesStore:
             self.update(prefix, uid, e.get("n", 0), needs_review=True)
 
     # ------------------------------------------------------------ discard / undo
-    def discard(self, prefix, uid):
+    def discard(self, prefix, uid, next_uid=None):
+        """Set a discarded page's notes aside. An item that started there now starts on the next page (next_uid),
+        unless that one starts an item of its own."""
         with self.edit(prefix) as d:
-            stash = {"page": d["pages"].pop(uid, None), "items": [i for i in d["items"] if i["start_uid"] == uid]}
-            d["items"] = [i for i in d["items"] if i["start_uid"] != uid]
-            if stash["page"] or stash["items"]:
+            stash = {"page": d["pages"].pop(uid, None), "items": [], "moved": []}
+            taken = any(i["start_uid"] == next_uid for i in d["items"])
+            for item in [i for i in d["items"] if i["start_uid"] == uid]:
+                if next_uid and not taken:
+                    item["start_uid"] = next_uid
+                    stash["moved"].append(item["id"])
+                else:
+                    stash["items"].append(item)
+                    d["items"].remove(item)
+            if stash["page"] or stash["items"] or stash["moved"]:
                 d["discarded"][uid] = stash
 
     def restore(self, prefix, uid):
@@ -175,6 +207,9 @@ class NotesStore:
                 if stash["page"]:
                     d["pages"][uid] = stash["page"]
                 d["items"] += stash["items"]
+                for item in d["items"]:
+                    if item["id"] in stash.get("moved", []):
+                        item["start_uid"] = uid
 
     # ------------------------------------------------------------ items within a piece
     def items(self, prefix):
@@ -250,13 +285,14 @@ class NotesStore:
         return sorted(rows, key=lambda r: (r[1], r[2]))
 
     def write_csv(self, path, prefixes, uid_of_page=None):
-        """Write notes.csv for these pieces. Returns False if it is open elsewhere (e.g. in Excel)."""
+        """Write notes.csv for these pieces. uid_of_page: {n: uid}, or a function giving that for a piece.
+        Returns False if the file is open elsewhere (e.g. in Excel)."""
         tmp = Path(str(path) + ".tmp")
         with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             w.writerow(CSV_COLS)
             for prefix in prefixes:
-                w.writerows(self.csv_rows(prefix, uid_of_page))
+                w.writerows(self.csv_rows(prefix, uid_of_page(prefix) if callable(uid_of_page) else uid_of_page))
         try:
             os.replace(tmp, path)
             return True
