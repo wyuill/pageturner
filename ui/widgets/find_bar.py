@@ -1,7 +1,6 @@
 """The search box above the page text: "3 of 7", previous / next, on this page or the whole piece."""
-from PySide6.QtCore import QTimer, Signal
-from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
 from ui import icons
 
@@ -48,8 +47,6 @@ class FindBar(QWidget):
         if self._t.isActive():
             self.search()
             return
-        from PySide6.QtWidgets import QApplication
-        from PySide6.QtCore import Qt
         self.step(-1 if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier else 1)
 
     def search(self):

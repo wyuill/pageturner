@@ -52,6 +52,10 @@ class PieceDialog(QDialog):
         self.accept()
 
 
+def _words(codes):
+    return ", ".join(codes).replace("_", " ") or "no warnings"
+
+
 def _pixmap(img, side=420):
     s = side / max(img.shape[:2])
     rgb = cv2.cvtColor(cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
@@ -117,6 +121,5 @@ class RedetectDialog(QDialog):
         if current is not None:
             self.before.setPixmap(_pixmap(current))
         self.after.setPixmap(_pixmap(proposed))
-        words = lambda codes: ", ".join(codes).replace("_", " ") or "no warnings"
-        self.before_t.setText(f"<b>Page {self.pages[self.i]} now</b><br>{words(old)}")
-        self.after_t.setText(f"<b>After re-detecting</b><br>{words(new)}")
+        self.before_t.setText(f"<b>Page {self.pages[self.i]} now</b><br>{_words(old)}")
+        self.after_t.setText(f"<b>After re-detecting</b><br>{_words(new)}")

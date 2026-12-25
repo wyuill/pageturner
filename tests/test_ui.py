@@ -1,5 +1,6 @@
 """The real window, offscreen: notes, pins, highlight states, search, items and filters are wired together."""
 import os
+from pathlib import Path
 
 import pytest
 
@@ -66,6 +67,31 @@ def test_notes_pins_items_and_filters(window):
     review.find.search()
     assert review.find.count.text() == "1 of 1"
     review.grid.grab()                              # tiles with markers paint without errors
+
+
+def test_nothing_changes_pages_while_redetecting(window):
+    app, ctl, win = window
+    ctl.redetecting = True
+    ctl.set_book("OTHER")
+    ctl.discard(1)
+    ctl.rotate(1)
+    assert ctl.eng.prefix == "BOOK" and 1 in ctl.pages and ctl.pages[1]["rotation"] == "none"
+    ctl.redetecting = False
+
+
+def test_typed_note_is_saved_when_the_window_closes_and_listed_with_its_item(window):
+    app, ctl, win = window
+    win.show_workspace(1)
+    ctl.select(2)
+    ctl.start_item(2, "March")
+    notes = win.workspace("Review").notes
+    notes.note.setPlainText("just typed")
+    notes._edited()
+    win.close()
+    assert ctl.entry(2)["note"] == "just typed"
+    ctl.write_notes_csv()
+    text = (Path(ctl.cfg["base_dir"]) / "notes.csv").read_text(encoding="utf-8-sig")
+    assert "BOOK,2,note,just typed,,March" in text
 
 
 def test_highlight_states_and_popup(window):

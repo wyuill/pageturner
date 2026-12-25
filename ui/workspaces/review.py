@@ -11,7 +11,7 @@ from ui.widgets.find_bar import FindBar
 from ui.widgets.notes_panel import NotesPanel, text_and_notes
 from ui.widgets.maybe_bar import MaybeBar
 from ui.widgets.image_view import adjusted, load_image, upright_size
-from ui.widgets.page_panel import PagePanel, render_page
+from ui.widgets.page_panel import PagePanel
 from ui.widgets.text_panel import TextPanel
 from ui.workspaces.base import Workspace
 
@@ -380,10 +380,7 @@ class ReviewWorkspace(Workspace):
         if self._adj_base is None:
             self._adj_base = load_image(p["path"], p["rotation"], max_side=1600)
         self.view.set_image(adjusted(self._adj_base, self._adj_values()), keep_zoom=True)
-        render_page(self.ctl, self.view, self.ctl.page_ref(self.ctl.eng.prefix, p["n"]), load=False,
-                    focus=self.page.focus,
-                    extra_boxes=[b["box"] for b in self.page.extra.get((self.ctl.eng.prefix, p["n"]), [])],
-                    find_boxes=self.find.boxes(self.ctl.eng.prefix, p["n"]))
+        self.page.redraw()
 
     def _adj_commit(self):
         self._commit_t.stop()

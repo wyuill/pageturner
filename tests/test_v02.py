@@ -175,6 +175,21 @@ def test_notes_stay_with_the_page_through_retake_discard_and_redetect(cfg, tmp_p
     assert new != uid and e.notes.entry("BOOK", new)["note"] == ""
 
 
+def test_pins_stay_through_recrop_and_retake(cfg, tmp_path):
+    e, ev = engine(cfg, make_photos(tmp_path))
+    shoot(e, 0)
+    uid = page_uid(cfg["base_dir"], "BOOK", 1, create=False)
+    e.notes.add_pin("BOOK", uid, 1, 500, 600)
+    assert e.recrop(1, crop=False)
+    e._do_recrop(*e.jobs.get_nowait()[1:])
+    assert page_uid(cfg["base_dir"], "BOOK", 1, create=False) == uid
+    assert not e.notes.entry("BOOK", uid)["needs_review"]       # same photo: the pins still line up
+    assert e.request_retake(1)
+    shoot(e, 0)
+    entry = e.notes.entry("BOOK", uid)
+    assert entry["pins"][0]["x"] == 500 and entry["needs_review"]
+
+
 def test_loose_sheets_never_pauses(cfg, tmp_path):
     e, ev = engine(cfg, make_photos(tmp_path))
     e.notes.set_setting("BOOK", "loose_sheets", True)

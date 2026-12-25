@@ -423,6 +423,9 @@ class MainWindow(QMainWindow):
             key(f"Ctrl+{i + 1}", lambda i=i: self.show_workspace(i), typing_ok=True)
 
     def closeEvent(self, e):
+        self.workspace("Review").notes.flush()          # anything typed in the last moment
+        if self.page_dlg:
+            self.page_dlg.notes.flush()
         self.ctl.cfg["window_geometry"] = bytes(self.saveGeometry().toBase64()).decode()
         save_cfg(self.ctl.cfg)
         self.ctl.shutdown()

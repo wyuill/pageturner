@@ -864,14 +864,15 @@ class Engine:
                  "manual outline" if quad is not None else ("uncropped" if not crop else "re-detected"), "", "")
 
     # ------------------------------------------------------------ re-detect a whole piece
-    def original_of(self, n, meta=None):
-        """The original photo of page n, or None."""
-        meta = load_meta(self.cfg["base_dir"], self.prefix, n) if meta is None else meta
+    def original_of(self, n, meta=None, prefix=None):
+        """The original photo of page n (of the current piece unless prefix is given), or None."""
+        prefix = prefix or self.prefix
+        meta = load_meta(self.cfg["base_dir"], prefix, n) if meta is None else meta
         if not meta.get("original"):
             return None
         orig = Path(meta["original"])
         if not orig.is_absolute():
-            orig = Path(self.cfg["base_dir"]) / self.prefix / orig
+            orig = Path(self.cfg["base_dir"]) / prefix / orig
         return orig if orig.exists() else None
 
     def redetect_candidates(self, numbers):
@@ -896,7 +897,7 @@ class Engine:
         done = []
         for i, first in enumerate(numbers, 1):
             m = load_meta(self.cfg["base_dir"], prefix, first)
-            orig = self.original_of(first, m)
+            orig = self.original_of(first, m, prefix)
             for n in m.get("pages") or [first]:
                 for src in (page_path(self.cfg["base_dir"], prefix, n), meta_path(self.cfg["base_dir"], prefix, n)):
                     if src.exists():

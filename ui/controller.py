@@ -130,6 +130,12 @@ class Controller(QObject):
         self.hub.flush()
 
     # ------------------------------------------------------------------ book
+    def _wait_for_redetect(self):
+        """True (and says so) while "re-detect all" is rewriting pages: nothing else may change them meanwhile."""
+        if self.redetecting:
+            self._log("Please wait: the page edges are still being found again.", "check")
+        return self.redetecting
+
     def set_book(self, text):
         text = (text or "").strip()
         ref = text.split("   ")[0].lstrip("\u2713 ").strip()          # file-list display strings
@@ -137,6 +143,9 @@ class Controller(QObject):
         if not ref:
             return
         if safe_prefix(ref) == self.eng.prefix:
+            return
+        if self._wait_for_redetect():
+            self.book_changed.emit(self.eng.prefix)     # put the piece box back
             return
         self.eng.editing = False
         self.eng.set_prefix(ref)                 # the engine sends "prefix", which reloads the pages
@@ -863,6 +872,8 @@ class Controller(QObject):
         self._emit_step(force=True)
 
     def start_capture(self):
+        if self._wait_for_redetect():
+            return
         if not self.eng.prefix:
             self._log("Type the piece reference first.", "check")
             return
@@ -895,6 +906,8 @@ class Controller(QObject):
         self.resume() if self.eng.paused else self.pause()
 
     def take_photo(self):
+        if self._wait_for_redetect():
+            return
         if not self.eng.prefix:
             self._log("Type the piece reference first.", "check")
             return
@@ -912,6 +925,8 @@ class Controller(QObject):
         self.eng.capture()
 
     def retake(self, n=None):
+        if self._wait_for_redetect():
+            return
         n = n or self.problem or self.sel
         r = self.eng.request_retake(n)
         if r:
@@ -939,6 +954,8 @@ class Controller(QObject):
         self._emit_step(force=True)
 
     def discard(self, n=None):
+        if self._wait_for_redetect():
+            return
         n = n or self.sel
         if n not in self.pages:
             return
@@ -967,6 +984,8 @@ class Controller(QObject):
         self.toast.emit(f"Page {n} discarded", undo)
 
     def rotate(self, n=None):
+        if self._wait_for_redetect():
+            return
         n = n or self.sel
         p = self.pages.get(n)
         if not p:
@@ -987,7 +1006,7 @@ class Controller(QObject):
         if not p:
             return
         a = None if adj.is_default(adjust) else adj.normalise(adjust)
-        if a == (adj.normalise(p["adjust"]) if p.get("adjust") else None):
+        if a == (adj.normalise(p["adjust"]) if p.get("adjust") else None) or self._wait_for_redetect():
             return
         p["adjust"] = a
         update_meta(self.cfg["base_dir"], self.eng.prefix, n, adjust=a)
@@ -997,7 +1016,7 @@ class Controller(QObject):
 
     def recrop(self, n, quad=None, crop=True):
         """quad: corner points in original-photo pixels (None = detect again). crop=False: use the whole photo."""
-        if self.eng.recrop(n, quad=quad, crop=crop):
+        if not self._wait_for_redetect() and self.eng.recrop(n, quad=quad, crop=crop):
             self._log(f"Page {n}: " + ("using your outline" if quad is not None else "using the whole photo" if not crop else "finding the edges again") + "...")
 
     def select(self, n):
@@ -1144,7 +1163,9 @@ class Controller(QObject):
         """notes.csv next to matches.csv: every piece's notes and pins."""
         root = Path(self.cfg["base_dir"]) / "_notes"
         if root.exists():
-            self.notes.write_csv(Path(self.cfg["base_dir"]) / "notes.csv", sorted(f.stem for f in root.glob("*.json")))
+            # current page numbers and item titles for the open piece; other pieces use the numbers last saved
+            self.notes.write_csv(Path(self.cfg["base_dir"]) / "notes.csv", sorted(f.stem for f in root.glob("*.json")),
+                                 self.uid_map())
 
     def update_notes(self, n, uid=None, **changes):
         """Set a page's note, tags or needs_review. uid: the page it was typed for, in case the number has since
@@ -1414,6 +1435,9 @@ class Controller(QObject):
 
     def undo_redetect(self):
         if self.redetecting:
+            return
+        if self.eng.redetect_undo and self.eng.redetect_undo[0] != self.eng.prefix:
+            self._log(f"Open piece {self.eng.redetect_undo[0]} to undo its re-detect.", "check")
             return
         count = self.eng.undo_redetect()
         if not count:

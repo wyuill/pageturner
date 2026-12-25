@@ -2,7 +2,7 @@
 
 Everything saves by itself a moment after you stop typing. The panel is tied to an ImageView, on which the pins
 are drawn and placed."""
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, QStringListModel, Qt, QTimer
 from PySide6.QtWidgets import (QCompleter, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
@@ -110,11 +110,18 @@ class NotesPanel(QWidget):
         b.addLayout(row)
 
         self._save_t = QTimer(self, singleShot=True, interval=700, timeout=self.flush)
+        for box in (self.note, self.tags):           # save at once on leaving the box, e.g. to switch piece
+            box.installEventFilter(self)
         view.pin_added.connect(self._placed)
         view.pin_moved.connect(self._moved)
         view.pin_clicked.connect(self._clicked)
         ctl.notes_changed.connect(self._changed)
         self.show_page(None, 0)
+
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.Type.FocusOut:
+            self.flush()
+        return False
 
     # ------------------------------------------------------------ showing
     def show_page(self, prefix, n):
@@ -139,7 +146,6 @@ class NotesPanel(QWidget):
             self.note.setPlainText(e["note"])
             self.tags.setText(", ".join(e["tags"]))
         self.completer.setModel(None)
-        from PySide6.QtCore import QStringListModel
         self.completer.setModel(QStringListModel(self.ctl.notes.all_tags(), self.completer))
         current = self._current_pin()
         self.pins.clear()

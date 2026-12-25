@@ -108,17 +108,18 @@ def search_pages(query, pages, fuzzy=True):
         return []
     out = []
     for prefix, n, ocr in pages:
-        best, best_line, best_tag, boxes = 0, "", "", []
+        best, best_line, best_tag, boxes, matched = 0, "", "", [], 0
         for l in ocr.get("lines", []):
             sc, tag = score_line(q, l["text"], fuzzy)
             if sc:
+                matched += 1
                 boxes += [{"box": span_box(l, a, b), "strength": "SEARCH"} for a, b in line_spans(q, l["text"], fuzzy)] \
                     or [{"box": l["box"], "strength": "SEARCH"}]
                 if sc > best:
                     best, best_line, best_tag = sc, l["text"], tag
         if best:
             out.append({"prefix": prefix, "n": n, "score": best, "tag": best_tag, "line": best_line, "boxes": boxes,
-                        "lines": sum(1 for l in ocr.get("lines", []) if score_line(q, l["text"], fuzzy)[0])})
+                        "lines": matched})
     out.sort(key=lambda r: (-r["score"], r["prefix"], r["n"]))
     return out
 
