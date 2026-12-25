@@ -1,12 +1,14 @@
 """Review: look closely at any page, see why it is red / amber / green, fix its crop or rotation,
 keep / retake / discard it, read its text."""
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QSplitter,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSlider,
+                               QSplitter, QVBoxLayout, QWidget)
 
 import adjust as adj
 from ui import icons, theme
 from ui.widgets.filmstrip import Filmstrip
+from ui.widgets.find_bar import FindBar
+from ui.widgets.notes_panel import NotesPanel, text_and_notes
 from ui.widgets.maybe_bar import MaybeBar
 from ui.widgets.image_view import adjusted, load_image, upright_size
 from ui.widgets.page_panel import PagePanel, render_page
@@ -42,7 +44,7 @@ class ReviewWorkspace(Workspace):
         self.next.clicked.connect(lambda: ctl.step_page(1))
         head.insertWidget(0, self.prev)
         head.insertWidget(1, self.next)
-        self.tools = []
+        self.tools, self._tool_text = [], []
 
         def tool(ic, text, tip, cb):
             b = QPushButton(text)
@@ -51,6 +53,7 @@ class ReviewWorkspace(Workspace):
             b.clicked.connect(cb)
             head.addWidget(b)
             self.tools.append(b)
+            self._tool_text.append(text)
             return b
         self.adj_btn = tool("brightness", "Image", "Brightness, contrast and clean background: makes faint or "
                             "stained pages easier to read, on screen, for the text reader and in the PDF. The photo "
@@ -113,24 +116,66 @@ class ReviewWorkspace(Workspace):
             self.fgroup.addButton(b, i)
             fl.addWidget(b)
         gl.addLayout(fl)
+        sl = QHBoxLayout()
+        self.tag_box, self.item_box = QComboBox(), QComboBox()
+        self.tag_box.setToolTip("Show only pages with this tag")
+        self.item_box.setToolTip("Show only the pages of one item")
+        sl.addWidget(self.tag_box)
+        sl.addWidget(self.item_box, 1)
+        self.keep_sel, self.tag_sel = QPushButton(), QPushButton()
+        for b in (self.keep_sel, self.tag_sel):
+            b.setObjectName("chip")
+            b.hide()
+            sl.addWidget(b)
+        self.keep_sel.setToolTip("Clear the warnings on all the selected pages (Ctrl or Shift + click to select)")
+        gl.addLayout(sl)
         self.grid = Filmstrip(ctl, main.thumbs, grid=True)
         self.grid.page_clicked.connect(ctl.select)
         self.fgroup.idClicked.connect(lambda i: self.grid.model_.set_filter(self.fgroup.button(i).property("key")))
+        self.grid.setMinimumHeight(158)        # always room for a whole row of pages
         gl.addWidget(self.grid)
+        self.keep_sel.clicked.connect(self.grid.keep_selected)
+        self.tag_sel.clicked.connect(self.grid.tag_selected)
+        self.grid.selectionModel().selectionChanged.connect(lambda *_: self._selection())
+        self.grid.model_.modelReset.connect(self._selection)
+        self.tag_box.activated.connect(lambda _i: self.grid.model_.set_tag(self.tag_box.currentData()))
+        self.item_box.activated.connect(lambda _i: self.grid.model_.set_item(self.item_box.currentData()))
         tw = QFrame()
         tw.setObjectName("panel")
         tl = QVBoxLayout(tw)
         tl.setContentsMargins(10, 8, 10, 8)
         t2 = QLabel("Page text")
         t2.setObjectName("panelTitle")
-        tl.addWidget(t2)
+        t2.hide()                              # the "Page text" tab below already says so
         self.maybe = MaybeBar(ctl)                         # accept / remove possible matches
         tl.addWidget(self.maybe)
         self.text = TextPanel(ctl, stats=False)            # the % read is in the checks under the photo
         self.text.set_title(t2)
         self.text.hit_focused.connect(self.page.set_focus)
         self.text.hit_focused.connect(self.maybe.focus_hit)
-        tl.addWidget(self.text, 1)
+        # "this looks like a cover": only ever a suggestion
+        self.cover_bar = QWidget()
+        cv = QHBoxLayout(self.cover_bar)
+        cv.setContentsMargins(0, 0, 0, 0)
+        self.cover_lbl = QLabel("Looks like a cover. Start a new item here?")
+        self.cover_lbl.setWordWrap(True)
+        cv.addWidget(self.cover_lbl, 1)
+        for text, fn, name in (("Yes\u2026", lambda: self.notes.start_item(), "primary"),
+                               ("Not a cover", lambda: ctl.reject_cover(ctl.sel), "")):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.clicked.connect(lambda _c=False, fn=fn: fn())
+            cv.addWidget(b)
+        self.cover_bar.hide()
+        tl.addWidget(self.cover_bar)
+        self.find = FindBar(ctl, lambda: (ctl.eng.prefix, ctl.sel))
+        self.find.go_to.connect(ctl.select)
+        self.find.changed.connect(self._found)
+        self.page.find = self.find
+        tl.addWidget(self.find)
+        self.notes = NotesPanel(ctl, self.view)
+        self.page.after_draw = self.notes._draw
+        tl.addWidget(text_and_notes(self.text, self.notes), 1)
         right.addWidget(gw)
         right.addWidget(tw)
         right.setSizes([420, 300])
@@ -139,6 +184,9 @@ class ReviewWorkspace(Workspace):
         split.setStretchFactor(0, 1)
 
         ctl.selected.connect(self._show)
+        ctl.notes_changed.connect(lambda _n: (self._filters(), self._cover()))
+        ctl.pages_reset.connect(self._filters)
+        self._filters()
         ctl.page_updated.connect(lambda n: self._show(n) if n == ctl.sel and not self.cropping else None)
 
     @property
@@ -150,7 +198,61 @@ class ReviewWorkspace(Workspace):
         self.page.extra = v
 
     def activated(self):
+        self._filters()
         self._show(self.ctl.sel)
+        self._fit_tools()
+
+    def deactivated(self):
+        self.notes.flush()
+
+    # ------------------------------------------------------------ filters, selection, search
+    def _filters(self):
+        model = self.grid.model_
+        tags = sorted({t for n in self.ctl.pages for t in self.ctl.entry(n)["tags"]}, key=str.lower)
+        items = [(i["title"], i["start_uid"]) for i, _ns in self.ctl.item_ranges()]
+        for box, every, rows, current, apply in (
+                (self.tag_box, "All tags", [(t, t) for t in tags], model.tag, model.set_tag),
+                (self.item_box, "All items", items, model.item, model.set_item)):
+            box.blockSignals(True)
+            box.clear()
+            box.addItem(every, "")
+            for label, key in rows:
+                box.addItem(label, key)
+            i = box.findData(current) if current else 0
+            box.setCurrentIndex(max(i, 0))
+            box.blockSignals(False)
+            box.setVisible(bool(rows))
+            if current and i < 0:                   # that tag or item has gone: show everything again
+                apply("")
+
+    def _selection(self):
+        k = len(self.grid.selected_pages())
+        for b, label in ((self.keep_sel, "Keep"), (self.tag_sel, "Tag")):
+            b.setText(f"{label} {k}")
+            b.setVisible(k > 1)
+
+    def _cover(self):
+        p = self.ctl.page(self.ctl.sel)
+        s = p.get("suggest") if p else None
+        self.cover_bar.setVisible(bool(s))
+        self.cover_lbl.setToolTip(s["why"] if s and isinstance(s["why"], str) else ", ".join(s["why"]) if s else "")
+
+    def _found(self):
+        self.page.redraw()
+        self.text.set_search(self.find.spans(self.ctl.eng.prefix, self.ctl.sel))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self._fit_tools)
+
+    def _fit_tools(self):
+        """Icons only when the row of buttons over the photo would not fit with their names."""
+        for b, text in zip(self.tools, self._tool_text):
+            b.setText(text)
+        self.page.head.invalidate()
+        if self.page.head.sizeHint().width() > self.page.width() - 24:
+            for b in self.tools:
+                b.setText("")
 
     def _show(self, n):
         if self.cropping:
@@ -168,12 +270,20 @@ class ReviewWorkspace(Workspace):
             self.page.title.setText("No page")
             self.page.show_page(0)
             self.text.show_page(0)
+            self.notes.show_page(None, 0)
+            self._cover()
             return
         ns = sorted(self.ctl.pages)
-        self.page.title.setText(f"Page {n}  ({ns.index(n) + 1} of {len(ns)})")
+        i = ns.index(n) + 1          # short, so it is not cut off: "Page 3 / 40", or "Page 7 (3/40)" after deletions
+        self.page.title.setText(f"Page {n} / {len(ns)}" if i == n else f"Page {n} ({i}/{len(ns)})")
         self.crop_btn.setEnabled(bool(p.get("original")))
         self.page.show_page(n, keep_focus=True)
         self.text.show_page(n)
+        self.find.page_changed()
+        self._found()
+        self.notes.show_page(self.ctl.eng.prefix, n)
+        self._cover()
+        QTimer.singleShot(0, self._fit_tools)
         if self.adj_bar.isVisible():
             self._adj_load(p)
 
@@ -272,7 +382,8 @@ class ReviewWorkspace(Workspace):
         self.view.set_image(adjusted(self._adj_base, self._adj_values()), keep_zoom=True)
         render_page(self.ctl, self.view, self.ctl.page_ref(self.ctl.eng.prefix, p["n"]), load=False,
                     focus=self.page.focus,
-                    extra_boxes=[b["box"] for b in self.page.extra.get((self.ctl.eng.prefix, p["n"]), [])])
+                    extra_boxes=[b["box"] for b in self.page.extra.get((self.ctl.eng.prefix, p["n"]), [])],
+                    find_boxes=self.find.boxes(self.ctl.eng.prefix, p["n"]))
 
     def _adj_commit(self):
         self._commit_t.stop()
@@ -288,6 +399,8 @@ class ReviewWorkspace(Workspace):
             return
         self.toggle_adjust(False)
         self.cropping = True
+        self.notes.add_btn.setChecked(False)
+        self.view.set_pins([])
         img = load_image(p["original"], max_side=2400)
         self.view.set_image(img)
         self.view.set_overlay()

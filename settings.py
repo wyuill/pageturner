@@ -2,7 +2,7 @@
 import json, os, re, threading
 from pathlib import Path
 
-VERSION = "0.1"
+VERSION = "0.2"
 APP_DIR = Path(__file__).resolve().parent
 CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as you change them (not shared)
 SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
@@ -38,7 +38,10 @@ DEFAULTS = {
     "auto_ocr": True,
     "live_ocr": True,              # now and then, read the live picture to check the text will read (when the reader is idle)
     "live_ocr_seconds": 12,
-    "show_text_areas": True,       # outline read (blue) and unread (red) text on page photos
+    "highlight": "",               # on page photos: "all" (read, unread, matches), "matches" or "none"
+    "show_text_areas": True,       # (0.1) used until "highlight" is chosen
+    "suggest_items": True,         # suggest "this looks like a cover: start a new item?"
+    "pdf_notes": False,            # number your pins on the PDF's pages and add a page of notes after each
     "split_spread": False,         # split each shot into Left (n) and Right (n+1) pages
     "spread_axis": "lr",           # "lr" = Left/Right split, "tb" = Top/Bottom split
     "spread_overlap": 0.03,        # 3% center gutter overlap so inner margin text isn't clipped

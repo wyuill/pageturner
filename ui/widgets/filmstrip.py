@@ -4,10 +4,11 @@ import html
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QRect, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QListView, QMenu, QStyle, QStyledItemDelegate
+from PySide6.QtWidgets import QInputDialog, QListView, QMenu, QStyle, QStyledItemDelegate
 
 from ui import theme
 from ui.widgets.image_view import load_image
+from ui.widgets.notes_panel import ask_item, split_tags
 
 PAGE_ROLE = Qt.ItemDataRole.UserRole + 1
 FLAGGED = ("problem", "check", "maybe")      # tiles drawn in their level's colour
@@ -64,12 +65,25 @@ class PageModel(QAbstractListModel):
     def __init__(self, ctl, parent=None):
         super().__init__(parent)
         self.ctl, self.rows, self.filter = ctl, [], None
+        self.tag, self.item = "", ""             # also only pages with this tag / in the item starting at this uid
 
     def set_filter(self, f):
         self.filter = f
         self.reset()
 
+    def set_tag(self, tag):
+        self.tag = tag or ""
+        self.reset()
+
+    def set_item(self, start_uid):
+        self.item = start_uid or ""
+        self.reset()
+
     def _visible(self, n):
+        if self.tag and self.tag not in self.ctl.entry(n)["tags"]:
+            return False
+        if self.item and not any(i["start_uid"] == self.item and n in ns for i, ns in self.ctl.item_ranges()):
+            return False
         if not self.filter:
             return True
         p = self.ctl.pages[n]
@@ -112,6 +126,15 @@ class PageModel(QAbstractListModel):
                 tip += "\u2714 Saved"
             if p["summary"]:
                 tip += f"<br>\u2605 {html.escape(p['summary'])}"
+            item, e = self.ctl.item_of(n), self.ctl.entry(n)
+            if item:
+                tip += f"<br>Item: {html.escape(item['title'])}"
+            if e["tags"]:
+                tip += f"<br>Tags: {html.escape(', '.join(e['tags']))}"
+            if e["note"].strip():
+                tip += f"<br>Note: {html.escape(e['note'].strip()[:200])}"
+            if p.get("suggest"):
+                tip += "<br>Looks like a cover"
             return tip + "<br><i>Click to view · right-click for more</i>"
         return None
 
@@ -165,6 +188,13 @@ class TileDelegate(QStyledItemDelegate):
             p.drawEllipse(b)
             p.setPen(QColor(theme.on("ok")))
             p.drawText(b, Qt.AlignmentFlag.AlignCenter, theme.LEVELS["ok"][2])
+        if self.ctl.has_notes(page["n"]):          # pencil: this page has a note or pins
+            b = QRect(img_r.left() + 4, img_r.top() + 4, 22, 22)
+            p.setPen(QPen(QColor("#0b0c0c"), 1))
+            p.setBrush(QColor("#ffdd00"))
+            p.drawEllipse(b)
+            p.setPen(QColor("#0b0c0c"))
+            p.drawText(b, Qt.AlignmentFlag.AlignCenter, "\u270e")
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(col, 3 if (sel or flagged) else 1))
         p.drawRoundedRect(img_r, theme.RADIUS, theme.RADIUS)
@@ -173,7 +203,16 @@ class TileDelegate(QStyledItemDelegate):
         f.setBold(sel)
         p.setFont(f)
         p.setPen(QColor(theme.TEXT if sel else theme.MUTED))
-        p.drawText(QRect(r.left(), r.bottom() - 20, r.width(), 20), Qt.AlignmentFlag.AlignCenter, self.ctl.tile_caption(page))
+        caption, item = self.ctl.tile_caption(page), self.ctl.item_at(page["n"])
+        if item:                                    # the first page of an item carries its title
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor(theme.TEXT))
+            caption = f"{page['n']} \u25b8 {item['title']}"
+        elif page.get("suggest"):
+            caption += " \u00b7 cover?"
+        p.drawText(QRect(r.left(), r.bottom() - 20, r.width(), 20), Qt.AlignmentFlag.AlignCenter,
+                   p.fontMetrics().elidedText(caption, Qt.TextElideMode.ElideRight, r.width()))
         p.restore()
 
 
@@ -195,7 +234,8 @@ class Filmstrip(QListView):
         self.setMovement(QListView.Movement.Static)
         self.setHorizontalScrollMode(QListView.ScrollMode.ScrollPerPixel)
         self.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
-        self.setSelectionMode(QListView.SelectionMode.SingleSelection)
+        self.setSelectionMode(QListView.SelectionMode.ExtendedSelection if grid else     # Ctrl / Shift + click
+                              QListView.SelectionMode.SingleSelection)
         self.setMouseTracking(True)
         if not grid:
             self.setFixedHeight(size.height() + 16)
@@ -209,6 +249,7 @@ class Filmstrip(QListView):
         ctl.page_updated.connect(self._updated)
         ctl.page_removed.connect(lambda _n: self.model_.reset())
         ctl.selected.connect(self._show)
+        ctl.notes_changed.connect(self._notes_changed)
 
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -226,6 +267,27 @@ class Filmstrip(QListView):
             return
         super().wheelEvent(e)
 
+    def _notes_changed(self, _n):
+        if self.model_.tag or self.model_.item:
+            self.model_.reset()
+        else:
+            self.viewport().update()
+
+    def selected_pages(self):
+        return sorted(self.model_.rows[i.row()] for i in self.selectionModel().selectedIndexes())
+
+    def keep_selected(self):
+        self.ctl.keep_many(self.selected_pages())
+
+    def tag_selected(self):
+        pages = self.selected_pages()
+        if not pages:
+            return
+        tags = self.ctl.notes.all_tags()
+        text, ok = QInputDialog.getItem(self, "Tag pages", f"Tag for {len(pages)} page(s):", tags, 0, True)
+        if ok and text.strip():
+            self.ctl.tag_pages(pages, split_tags(text))
+
     def _updated(self, n):
         new = n not in self.model_.rows
         self.model_.update_page(n)
@@ -242,15 +304,26 @@ class Filmstrip(QListView):
         if not i.isValid():
             return
         n = self.model_.rows[i.row()]
-        self.ctl.select(n)
+        many = self.selected_pages()
         m = QMenu(self)
         from ui import icons
+        if len(many) > 1 and n in many:
+            m.addAction(icons.icon("keep"), f"Keep all {len(many)} selected", self.keep_selected)
+            m.addAction(f"Tag {len(many)} selected\u2026", self.tag_selected)
+            m.exec(self.viewport().mapToGlobal(pos))
+            return
+        self.ctl.select(n)
         m.addAction(icons.icon("retake"), "Retake this page", lambda: self.ctl.retake(n))
         m.addAction(icons.icon("keep"), "Keep as it is", lambda: self.ctl.keep(n))
         m.addAction(icons.icon("rotate"), "Rotate 90\u00b0", lambda: self.ctl.rotate(n))
         m.addAction(icons.icon("sync"), "Find the edges again", lambda: self.ctl.recrop(n))
         m.addAction(icons.icon("photo"), "Use the whole photo (no crop)", lambda: self.ctl.recrop(n, crop=False))
         m.addAction(icons.icon("text"), "Read the text again", lambda: self.ctl.reread(n))
+        m.addSeparator()
+        m.addAction("Rename item\u2026" if self.ctl.item_at(n) else "Start item here\u2026",
+                    lambda: ask_item(self.ctl, n, self))
+        if self.ctl.item_at(n):
+            m.addAction("Remove item", lambda: self.ctl.remove_item(n))
         m.addSeparator()
         m.addAction(icons.icon("delete"), "Discard page", lambda: self.ctl.discard(n))
         m.addAction(icons.icon("folder"), "Open folder", self.ctl.open_folder)

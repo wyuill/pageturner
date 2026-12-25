@@ -87,6 +87,9 @@ class Handle(QGraphicsEllipseItem):
 
 class ImageView(QGraphicsView):
     clicked = Signal()
+    pin_added = Signal(float, float)             # fractions of the picture
+    pin_moved = Signal(str, float, float)        # id, new position
+    pin_clicked = Signal(str)
 
     def __init__(self, placeholder="", interactive=True, parent=None):
         super().__init__(parent)
@@ -112,6 +115,9 @@ class ImageView(QGraphicsView):
         self.arrow = ""            # "left"/"right"/"up"/"down"
         self.band = None           # ("lr"|"tb", overlap) spread split guide
         self.handles = []
+        self.pins = []             # [(id, number, x, y, selected)] x, y as fractions
+        self.pin_mode = False      # the next click places a pin
+        self._drag = None          # [id, x, y, moved] of the pin being dragged
         self._press = None
 
     # ---------------------------------------------------------------- content
@@ -135,7 +141,7 @@ class ImageView(QGraphicsView):
     def clear(self):
         self.cancel_crop()
         self.set_image(None)
-        self.boxes, self.quad, self.status, self.cut, self.arrow = [], None, None, [], ""
+        self.boxes, self.quad, self.status, self.cut, self.arrow, self.pins = [], None, None, [], "", []
 
     def set_overlay(self, boxes=None, quad=None, quad_color=None, status=None, cut=None, arrow=None, band=None):
         self.boxes = boxes or []
@@ -178,7 +184,7 @@ class ImageView(QGraphicsView):
         return min(self.viewport().width() / r.width(), self.viewport().height() / r.height())
 
     def mouseDoubleClickEvent(self, e):
-        if self.interactive and not self.handles:
+        if self.interactive and not self.handles and not self.pin_mode and not self._pin_at(e.position()):
             if self.zoomed:
                 self.fit()
                 self.setDragMode(QGraphicsView.DragMode.NoDrag)
@@ -189,12 +195,60 @@ class ImageView(QGraphicsView):
                 self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         super().mouseDoubleClickEvent(e)
 
+    # ---------------------------------------------------------------- pins
+    def set_pins(self, pins):
+        self.pins = list(pins)
+        self.viewport().update()
+
+    def set_pin_mode(self, on):
+        self.pin_mode = bool(on)
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.ArrowCursor)
+
+    def _fraction(self, pos):
+        r = QRectF(self._img_rect())
+        return (pos.x() - r.left()) / max(r.width(), 1), (pos.y() - r.top()) / max(r.height(), 1)
+
+    def _pin_at(self, pos):
+        r = QRectF(self._img_rect())
+        for pin_id, _k, x, y, _sel in reversed(self.pins):
+            if (QPointF(r.left() + x * r.width(), r.top() + y * r.height()) - pos).manhattanLength() <= 18:
+                return pin_id
+        return None
+
     def mousePressEvent(self, e):
         self._press = e.position()
+        if e.button() == Qt.MouseButton.LeftButton and self.has_image() and not self.handles:
+            hit = self._pin_at(e.position())
+            if hit:                                  # drag the pin, not the picture
+                self._drag = [hit, *self._fraction(e.position()), False]
+                self.pin_clicked.emit(hit)
+                e.accept()
+                return
         super().mousePressEvent(e)
 
+    def mouseMoveEvent(self, e):
+        if self._drag is None:
+            return super().mouseMoveEvent(e)
+        if self._drag[3] or (e.position() - self._press).manhattanLength() >= 5:
+            x, y = (min(max(v, 0.0), 1.0) for v in self._fraction(e.position()))
+            self._drag[1:] = [x, y, True]
+            self.pins = [(i, k, x, y, s) if i == self._drag[0] else (i, k, px, py, s) for i, k, px, py, s in self.pins]
+            self.viewport().update()
+
     def mouseReleaseEvent(self, e):
+        if self._drag is not None:
+            pin_id, x, y, moved = self._drag
+            self._drag, self._press = None, None
+            if moved:
+                self.pin_moved.emit(pin_id, x, y)
+            return
         super().mouseReleaseEvent(e)
+        if self.pin_mode and self._press is not None and (e.position() - self._press).manhattanLength() < 5:
+            x, y = self._fraction(e.position())      # a drag still pans: only a click places the pin
+            self._press = None
+            if 0 <= x <= 1 and 0 <= y <= 1:
+                self.pin_added.emit(x, y)
+            return
         if self._press is not None and (e.position() - self._press).manhattanLength() < 5 and not self.handles:
             self.clicked.emit()
         self._press = None
@@ -323,6 +377,18 @@ class ImageView(QGraphicsView):
             p.setPen(QPen(QColor(theme.GOLD), 2, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPolygon(poly)
+        # numbered pins
+        for _id, k, x, y, selected in self.pins:
+            c = QPointF(ir.left() + x * W, ir.top() + y * H)
+            p.setPen(QPen(QColor("#0b0c0c"), 4 if selected else 2))
+            p.setBrush(QColor("#ffffff" if selected else "#ffdd00"))
+            p.drawEllipse(c, 13 if selected else 11, 13 if selected else 11)
+            f = QFont(self.font())
+            f.setPointSize(9)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor("#0b0c0c"))
+            p.drawText(QRectF(c.x() - 13, c.y() - 13, 26, 26), Qt.AlignmentFlag.AlignCenter, str(k))
         # big "move the page" arrow
         if self.arrow:
             self._draw_arrow(p, ir, self.arrow)

@@ -11,14 +11,18 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QImage
 
+import covers
 import deep_read
 import export_pdf
 import file_list
+import geometry
 import ocr
 import phone_banner
 import results
+import search
 import wordlist
-from engine import Engine, advice_for, page_level
+from engine import Engine, advice_for, page_level, piece_rules
+from notes import page_uid
 from pages import load_meta, next_rotation, page_path, update_meta
 from phone import PhoneError
 from settings import safe_prefix, save_cfg
@@ -43,6 +47,10 @@ class Controller(QObject):
     live_text = Signal(dict)             # text test on the live picture: lines, readable, unread, match (or error)
     deep_queue = Signal(int, str)        # deep read: areas waiting, state ("" = fine, else why it is not running)
     deep_found = Signal(str, int, list)  # prefix, page, word-list terms the deep read found that the fast reader missed
+    notes_changed = Signal(int)          # a page's notes, tags or pins, or the items (0 = several pages)
+    highlight_changed = Signal(str)      # "all" / "matches" / "none"
+    words_changed = Signal()             # the piece's own highlighted words
+    redetect_done = Signal(int)          # pages redone by "re-detect all"
 
     def __init__(self, cfg, phone, demo=False):
         super().__init__()
@@ -52,7 +60,8 @@ class Controller(QObject):
         # the banner on the phone too (shown by Tasker over the camera app); not in the demo
         self.phone_banner = None if demo else phone_banner.PhoneBanner(
             phone, cfg, on_error=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))
-        self.hub = results.Results(cfg)
+        self.notes = self.eng.notes
+        self.hub = results.Results(cfg, words_for=self.notes.words)
         self.svc = ocr.OcrService(cfg, self._on_ocr)
         # the slower, better reader for handwriting: only when the fast reader is idle, at idle priority
         self.deep = deep_read.DeepReader(cfg, self._on_deep, can_run=self._deep_can_run,
@@ -83,6 +92,8 @@ class Controller(QObject):
         self._tick = QTimer(self)
         self._tick.timeout.connect(self._second)
         self._last_step = None
+        self.redetecting = False
+        self._notes_csv = QTimer(self, singleShot=True, interval=1500, timeout=self.write_notes_csv)
 
     # ------------------------------------------------------------------ lifecycle
     def start(self):
@@ -113,6 +124,9 @@ class Controller(QObject):
             self.eng.phone.restore_stay_awake()
         except Exception:
             pass
+        if self._notes_csv.isActive():
+            self._notes_csv.stop()
+            self.write_notes_csv()
         self.hub.flush()
 
     # ------------------------------------------------------------------ book
@@ -137,7 +151,8 @@ class Controller(QObject):
         return {"n": n, "path": str(page_path(self.cfg["base_dir"], self.eng.prefix, n)), "original": None,
                 "level": "ok", "codes": [], "advice": "", "notes": "", "approved": False, "rotation": "none",
                 "rotation_set": False, "adjust": None, "ocr_status": None, "summary": "", "readable": None, "cropped": False,
-                "quad": None, "mtime": 0, "sharpness": None}
+                "quad": None, "mtime": 0, "sharpness": None, "raw_codes": [], "uid": None, "colour": None,
+                "suggest": None}
 
     def _load_pages(self):
         """Build page states from the files on disk, their sidecars and (for older pages) the capture log."""
@@ -168,7 +183,8 @@ class Controller(QObject):
             p["path"], p["mtime"] = str(f), f.stat().st_mtime
             m = load_meta(self.cfg["base_dir"], prefix, n)
             if m:
-                p["codes"] = list(m.get("codes") or [])
+                p["raw_codes"] = list(m.get("codes") or [])
+                p["uid"], p["colour"] = m.get("uid"), m.get("colour")
                 p["approved"] = bool(m.get("approved"))
                 p["rotation"] = m.get("rotation", "none")
                 p["rotation_set"] = bool(m.get("rotation_set"))
@@ -181,7 +197,7 @@ class Controller(QObject):
             else:
                 verdict, notes = logged.get(n, ("OK", ""))
                 if verdict in ("RETAKE", "ERROR", "PULL_FAILED"):
-                    p["codes"], p["notes"] = ["processing"] if not notes else ["legacy"], notes
+                    p["raw_codes"], p["notes"] = ["processing"] if not notes else ["legacy"], notes
                 elif verdict == "APPROVED":
                     p["approved"] = True
             if logged.get(n, ("",))[0] == "APPROVED":
@@ -192,11 +208,15 @@ class Controller(QObject):
             self.pages[n] = p
             self._apply_ocr(p, self.hub.get(prefix, n))
         self.eng.restore_flags(flags)
+        for n in self.pages:
+            self._suggest_cover(n)
         if self.pages:
             self.sel = max(self.pages)
 
     def _derive(self, p):
-        """Level + advice from codes (approved pages are always 'ok')."""
+        """Level + advice from codes (approved pages are always 'ok'). The piece's settings decide which of the
+        page's warnings count."""
+        p["codes"] = piece_rules(p["raw_codes"], self.eng.settings())
         if p["approved"]:
             p["level"], p["advice"] = "ok", ""
             return
@@ -229,6 +249,8 @@ class Controller(QObject):
         return red, amber
 
     def hard_to_read(self, p):
+        if p.get("suggest") or self.item_at(p["n"]):        # a cover with little to read is not a bad page
+            return False
         return p["readable"] is not None and p["readable"] < float(self.cfg.get("min_readable", 0.5))
 
     def tile_level(self, p):
@@ -249,11 +271,14 @@ class Controller(QObject):
             return "Cut off" if any(x.startswith("cut_") for x in c) else "Covered" if "covered" in c else "Retake"
         if lv == "check":
             return "Blurry" if "blurry" in c else "Duplicate?" if "duplicate" in c else \
-                   "No edges" if "not_found" in c else "Hard to read"
+                   "No edges" if "not_found" in c else "At edge" if any(x.startswith("edge_") for x in c) else \
+                   "Ragged" if "uneven" in c else "Hard to read"
         if lv == "maybe":
             return "Maybe match"
         if lv == "hit":
             return "Match"
+        if any(x.startswith("edge_") for x in c):
+            return "At edge"
         return ""
 
     def tile_caption(self, p):
@@ -454,11 +479,13 @@ class Controller(QObject):
                 pass
         if e.get("original"):
             p["original"] = e["original"]
-        p.update(codes=list(e["codes"]), notes=e["notes"], approved=False, ocr_status=None, summary="", readable=None)
+        p.update(raw_codes=list(e.get("raw_codes", e["codes"])), notes=e["notes"], ocr_status=None, summary="",
+                 readable=None, suggest=None)
         m = load_meta(self.cfg["base_dir"], self.eng.prefix, n)
         p["rotation"], p["rotation_set"] = m.get("rotation", "none"), bool(m.get("rotation_set"))
         p["adjust"] = m.get("adjust")
         p["cropped"], p["quad"], p["sharpness"] = bool(m.get("cropped")), m.get("quad"), m.get("sharpness")
+        p["uid"], p["colour"], p["approved"] = m.get("uid"), m.get("colour"), bool(m.get("approved"))
         self._derive(p)
         self.pages[n] = p
         self.hub.discard(self.eng.prefix, n)
@@ -561,6 +588,7 @@ class Controller(QObject):
         p = self.pages[n]
         pg = self.hub.get(e["prefix"], n)
         self._apply_ocr(p, pg)
+        self._suggest_cover(n)
         if e.get("fresh") and pg:
             self.deep_submit(n, pg)
             st = pg["match"]["status"]
@@ -920,6 +948,7 @@ class Controller(QObject):
         self.hub.discard(self.eng.prefix, n)
         self.deep.cancel(self.eng.prefix, n)
         old = self.pages.pop(n)
+        self.notes_changed.emit(0)
         if self.problem == n:
             self.problem = 0
         self.page_removed.emit(n)
@@ -929,7 +958,9 @@ class Controller(QObject):
 
         def undo():
             if self.eng.undo_discard(n, moved):
+                old["uid"] = load_meta(self.cfg["base_dir"], self.eng.prefix, n).get("uid") or old["uid"]
                 self.pages[n] = old
+                self.notes_changed.emit(n)
                 self.submit_ocr(self.eng.prefix, n, old["path"], force=True)
                 self.page_updated.emit(n)
                 self.select(n)
@@ -1057,15 +1088,23 @@ class Controller(QObject):
             return
         self.exporting = True
         pages = [{"n": p["n"], "path": p["path"], "rotation": p["rotation"], "adjust": p.get("adjust"), "level": p["level"],
-                  "advice": p["advice"]} for p in items]
+                  "advice": p["advice"], "uid": p.get("uid")} for p in items]
+        for page in pages:
+            if page["uid"]:
+                e = self.notes.entry(prefix, page["uid"])
+                page["note"], page["tags"] = e["note"], e["tags"]
+                page["pins"] = [(x, y, note) for _id, _k, x, y, note in self.pins_on_page(page["n"])]
+        bookmarks = [(item["title"], ns[0]) for item, ns in self.item_ranges()]
         ocr_pages = self.hub.for_prefix(prefix)
+        uid_map = self.uid_map()
         meta = self.file_meta()
         self.busy.emit("Exporting PDF", 0, len(pages))
 
         def go():
             try:
-                pdfs, summary = export_pdf.export_book(self.cfg, prefix, pages, ocr_pages, meta,
+                pdfs, summary = export_pdf.export_book(self.cfg, prefix, pages, ocr_pages, meta, bookmarks=bookmarks,
                                                        progress=lambda d, t: self.ev.put({"type": "busy", "text": "Exporting PDF", "done": d, "total": t}))
+                self.notes.write_csv(summary.parent / "notes.csv", [prefix], uid_map)
                 self.ev.put({"type": "export_done", "pdfs": [str(p) for p in pdfs], "dir": str(summary.parent)})
             except Exception as e:
                 self.ev.put({"type": "export_done", "error": str(e)})
@@ -1076,6 +1115,319 @@ class Controller(QObject):
         d.mkdir(parents=True, exist_ok=True)
         if hasattr(os, "startfile"):
             os.startfile(str(d))
+
+    # ------------------------------------------------------------------ notes, tags and pins
+    def uid(self, n, create=False):
+        """The permanent id of page n of this piece (create=True gives one to a page saved by an older version)."""
+        p = self.pages.get(n)
+        if not p:
+            return None
+        if not p.get("uid") and create:
+            p["uid"] = page_uid(self.cfg["base_dir"], self.eng.prefix, n)
+        return p.get("uid")
+
+    def uid_map(self):
+        return {n: p["uid"] for n, p in self.pages.items() if p.get("uid")}
+
+    def entry(self, n):
+        return self.notes.entry(self.eng.prefix, self.uid(n))
+
+    def has_notes(self, n):
+        e = self.entry(n)
+        return bool(e["note"].strip() or e["pins"])
+
+    def _notes_saved(self, n):
+        self.notes_changed.emit(n)
+        self._notes_csv.start()
+
+    def write_notes_csv(self):
+        """notes.csv next to matches.csv: every piece's notes and pins."""
+        root = Path(self.cfg["base_dir"]) / "_notes"
+        if root.exists():
+            self.notes.write_csv(Path(self.cfg["base_dir"]) / "notes.csv", sorted(f.stem for f in root.glob("*.json")))
+
+    def update_notes(self, n, uid=None, **changes):
+        """Set a page's note, tags or needs_review. uid: the page it was typed for, in case the number has since
+        been reused."""
+        uid = uid or self.uid(n, create=True)
+        if uid:
+            self.notes.update(self.eng.prefix, uid, n, **changes)
+            self._notes_saved(n)
+
+    def tag_pages(self, numbers, tags):
+        self.notes.add_tags(self.eng.prefix, [(self.uid(n, create=True), n) for n in numbers if n in self.pages], tags)
+        self._notes_saved(0)
+
+    def page_geom(self, n):
+        """How page n was made from its original photo, or None if there is no original to place pins on."""
+        p = self.pages.get(n)
+        if not p or not p.get("original") or not Path(p["original"]).exists():
+            return None
+        meta = load_meta(self.cfg["base_dir"], self.eng.prefix, n)
+        if meta.get("geom"):
+            return meta["geom"]
+        from ui.widgets.image_view import upright_size
+        return geometry.from_meta(meta, upright_size(p["original"]), self.cfg.get("crop_margin", 0.015),
+                                  self.cfg.get("spread_overlap", 0.03))
+
+    def pins_on_page(self, n):
+        """[(id, number, x, y, note)] with x, y as fractions of the page as shown."""
+        pins = self.entry(n)["pins"]
+        geom = self.page_geom(n) if pins else None
+        if not geom:
+            return []
+        rot = self.pages[n]["rotation"]
+        return [(p["id"], k, *geometry.to_page(p["x"], p["y"], geom, rot), p.get("note", "")) for k, p in enumerate(pins, 1)]
+
+    def add_pin(self, n, fx, fy):
+        """A pin at (fx, fy), fractions of the page as shown. Returns its id, or None."""
+        geom = self.page_geom(n)
+        if not geom:
+            self._log(f"Page {n} has no original photo, so pins can't be placed on it.", "check")
+            return None
+        x, y = geometry.to_original(fx, fy, geom, self.pages[n]["rotation"])
+        pin = self.notes.add_pin(self.eng.prefix, self.uid(n, create=True), n, x, y)
+        self._notes_saved(n)
+        return pin
+
+    def move_pin(self, n, pin_id, fx, fy):
+        geom = self.page_geom(n)
+        if geom:
+            x, y = geometry.to_original(fx, fy, geom, self.pages[n]["rotation"])
+            self.notes.change_pin(self.eng.prefix, self.uid(n), n, pin_id, x=round(x, 1), y=round(y, 1))
+            self._notes_saved(n)
+
+    def set_pin_note(self, n, pin_id, text, uid=None):
+        self.notes.change_pin(self.eng.prefix, uid or self.uid(n), n, pin_id, note=text)
+        self._notes_saved(n)
+
+    def delete_pin(self, n, pin_id):
+        self.notes.delete_pin(self.eng.prefix, self.uid(n), n, pin_id)
+        self._notes_saved(n)
+
+    # ------------------------------------------------------------------ highlighting, search and words
+    HIGHLIGHTS = ("all", "matches", "none")
+
+    def highlight(self):
+        h = self.cfg.get("highlight")
+        if h not in self.HIGHLIGHTS:                      # settings from before there were three states
+            h = "all" if self.cfg.get("show_text_areas", True) else "matches"
+        return h
+
+    def set_highlight(self, state):
+        self.cfg["highlight"] = state
+        save_cfg(self.cfg)
+        self.highlight_changed.emit(state)
+
+    def cycle_highlight(self):
+        self.set_highlight(self.HIGHLIGHTS[(self.HIGHLIGHTS.index(self.highlight()) + 1) % 3])
+
+    def find(self, query, prefix, n=None):
+        """Hits for the search box: on page (prefix, n), or on the whole piece if n is None. Covers the fast
+        reader's text, the deep read and your notes and tags."""
+        with self.hub.lock:
+            pages = {k: {"ocr": pg["ocr"]["lines"], "deep": (pg.get("deep") or {}).get("lines", [])}
+                     for k, pg in self.hub.pages.items() if k[0] == prefix and n in (None, k[1])}
+        for num, texts in self.note_texts(prefix).items():
+            if n in (None, num):
+                pages.setdefault((prefix, num), {})["notes"] = texts
+        return search.find_hits(query, [(p, k, parts) for (p, k), parts in pages.items()])
+
+    def note_texts(self, prefix):
+        """{page number: [note, tags, pin notes]} for searching."""
+        doc = self.notes.doc(prefix)["pages"]
+        numbers = {u: n for n, u in self.uid_map().items()} if prefix == self.eng.prefix else {}
+        out = {}
+        for uid, e in doc.items():
+            n = numbers.get(uid, None if prefix == self.eng.prefix else e.get("n"))
+            if n is not None:
+                out[n] = [t for t in [e.get("note", ""), " ".join(e.get("tags", []))]
+                          + [p.get("note", "") for p in e.get("pins", [])] if t]
+        return out
+
+    def _rematch_piece(self):
+        prefix = self.eng.prefix
+
+        def go():
+            self.hub.rematch_piece(prefix, notify=lambda pg: self.ev.put(
+                {"type": "match", "prefix": pg["prefix"], "n": pg["n"], "fresh": False}))
+        threading.Thread(target=go, daemon=True).start()
+        self.words_changed.emit()
+
+    def add_word(self, word):
+        """Highlight a word on every page of this piece (without changing the word list)."""
+        word = " ".join(word.split())[:80]
+        if not self.eng.prefix or not wordlist.word_term(word):
+            return False
+        self.notes.add_word(self.eng.prefix, word)
+        self._log(f'Highlighting "{word}" on this piece.', "ok")
+        self._rematch_piece()
+        return True
+
+    def remove_word(self, word):
+        self.notes.remove_word(self.eng.prefix, word)
+        self._rematch_piece()
+
+    def save_word_to_list(self, word):
+        """Add a word to the CSV word list for good."""
+        word = " ".join(word.split())[:80]
+        path = self.cfg.get("word_list")
+        if not path or not Path(path).exists():
+            self._log("Load a word list first (from the settings menu), then save words to it.", "check")
+            return False
+        try:
+            added = wordlist.append_term(path, word)
+        except PermissionError:
+            self._log(f"{Path(path).name} is open in another program (Excel?). Close it and try again.", "problem")
+            return False
+        except (OSError, ValueError, UnicodeError) as e:
+            self._log(f"The word list could not be changed: {e}", "problem")
+            return False
+        self._log(f'"{word}" {"added to" if added else "is already in"} {Path(path).name}.', "ok")
+        self.load_word_list(path, quiet=True)
+        return True
+
+    # ------------------------------------------------------------------ items within a piece
+    def item_at(self, n):
+        """The item that starts on page n, or None."""
+        uid = self.uid(n)
+        return next((i for i in self.notes.items(self.eng.prefix) if i["start_uid"] == uid), None) if uid else None
+
+    def item_ranges(self):
+        return self.notes.item_ranges(self.eng.prefix, self.uid_map()) if self.eng.prefix else []
+
+    def item_of(self, n):
+        return next((item for item, ns in self.item_ranges() if n in ns), None)
+
+    def start_item(self, n, title):
+        uid = self.uid(n, create=True)
+        if not uid:
+            return
+        self.notes.start_item(self.eng.prefix, uid, title.strip() or "Untitled item")
+        self.pages[n]["suggest"] = None
+        self._log(f"Page {n} starts a new item: {title.strip()}", "ok")
+        self.notes_changed.emit(0)
+
+    def remove_item(self, n):
+        self.notes.remove_item(self.eng.prefix, self.uid(n))
+        self.notes_changed.emit(0)
+
+    def suggested_title(self, n):
+        pg = self.hub.get(self.eng.prefix, n)
+        return covers.title_for(pg["ocr"]["lines"]) if pg else f"Item starting on page {n}"
+
+    def reject_cover(self, n):
+        self.notes.reject_cover(self.eng.prefix, self.uid(n, create=True))
+        self.pages[n]["suggest"] = None
+        self.notes_changed.emit(n)
+
+    def _suggest_cover(self, n):
+        """Note on the page whether it looks like a cover (only a suggestion: the user decides)."""
+        p, pg = self.pages.get(n), self.hub.get(self.eng.prefix, n)
+        if not p:
+            return
+        p["suggest"] = None
+        if not pg or not self.cfg.get("suggest_items", True) or self.item_at(n):
+            return
+        if p.get("uid") and p["uid"] in self.notes.doc(self.eng.prefix)["rejected_covers"]:
+            return
+        near = [self.pages[k]["colour"] for k in range(n - 3, n + 4) if k != n and k in self.pages]
+        p["suggest"] = covers.suggest(pg["ocr"]["lines"], p.get("colour"), near)
+
+    # ------------------------------------------------------------------ whole-piece actions
+    def keep_many(self, numbers):
+        done = 0
+        for n in list(numbers):
+            p = self.pages.get(n)
+            if p and self.tile_level(p) in ("problem", "check") and self.eng.approve_page(n):
+                p["approved"] = True
+                self._derive(p)
+                done += 1
+                if self.problem == n:
+                    self.problem = 0
+                if self.recent_check == n:
+                    self.recent_check = 0
+                self.page_updated.emit(n)
+        if self.sel in numbers:
+            self.selected.emit(self.sel)
+        self._log(f"Kept {done} page(s) as they are.", "ok")
+        self._emit_step(force=True)
+
+    def piece_settings(self):
+        return self.eng.settings()
+
+    def set_piece_setting(self, key, value):
+        """Loose sheets mode, crop mode, or the warnings that are fine for this piece."""
+        if not self.eng.prefix:
+            return
+        self.notes.set_setting(self.eng.prefix, key, value)
+        flags = {}
+        for n, p in self.pages.items():
+            self._derive(p)
+            if p["level"] != "ok":
+                flags[n] = {"level": p["level"], "codes": p["codes"], "advice": p["advice"], "notes": p["notes"]}
+        self.eng.restore_flags(flags)
+        if key == "loose_sheets" and value and self.eng.pause_reason:
+            self.eng.resume()
+        self.problem = 0 if self.problem not in flags else self.problem
+        self.pages_reset.emit()
+        self.selected.emit(self.sel)
+        self._emit_step(force=True)
+
+    def redetect_preview(self, n):
+        """(current page path, proposed picture, current warnings, proposed warnings) for page n."""
+        from image_checks import load_upright
+        meta = load_meta(self.cfg["base_dir"], self.eng.prefix, n)
+        orig = self.eng.original_of(n, meta)
+        img = load_upright(orig) if orig else None
+        if img is None:
+            return None
+        found = self.eng.analyse(self.eng.prefix, img, crop=None if meta.get("cropped", True) else False)
+        rules = self.eng.settings()
+        return (str(page_path(self.cfg["base_dir"], self.eng.prefix, n)), found["flat"],
+                piece_rules(meta.get("codes") or [], rules), piece_rules(found["codes"], rules))
+
+    def redetect_all(self):
+        """Find the edges again on every page of the piece, in the background."""
+        pages = self.eng.redetect_candidates(self.pages)
+        if not pages or self.redetecting:
+            return
+        if self.eng.running:
+            self.stop_capture()
+        self.redetecting = True
+        self.busy.emit("Re-detecting", 0, len(pages))
+
+        def go():
+            done = []
+            try:
+                done = self.eng.redetect(pages, progress=lambda d, t: self.ev.put(
+                    {"type": "busy", "text": "Re-detecting", "done": d, "total": t}))
+            finally:
+                self.ev.put({"type": "call", "fn": lambda: self._redetected(len(done))})
+        threading.Thread(target=go, daemon=True).start()
+
+    def _redetected(self, count):
+        self.redetecting = False
+        self.busy.emit("", 0, 0)
+        self._log(f"Edges found again on {count} photo(s). Undo is in the settings menu.", "ok")
+        self.redetect_done.emit(count)
+
+    def undo_redetect(self):
+        if self.redetecting:
+            return
+        count = self.eng.undo_redetect()
+        if not count:
+            self._log("Nothing to undo.", "info")
+            return
+        prefix = self.eng.prefix
+        for n in list(self.pages):
+            self.hub.discard(prefix, n)
+        self._load_pages()
+        for n, p in self.pages.items():
+            self.submit_ocr(prefix, n, p["path"], force_rot=p["rotation"] if p["rotation_set"] else None, force=True)
+        self.pages_reset.emit()
+        self.selected.emit(self.sel)
+        self._log(f"Put back {count} page(s) as they were before re-detecting.", "ok")
 
     # ------------------------------------------------------------------ misc
     def _log(self, text, level="info"):

@@ -27,7 +27,8 @@ p, li {{ font-size: 11.5pt; line-height: 140%; }}
 <h1>PageTurner help <span style="font-size:small; font-weight:normal">version {VERSION}</span></h1>
 <p><a href='#start'>Getting started</a> &middot; <a href='#capture'>The Capture screen</a> &middot;
 <a href='#bar'>The buttons under the pictures</a> &middot; <a href='#colours'>Colours and warnings</a> &middot;
-<a href='#text'>Reading the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#analysis'>Analysis</a> &middot;
+<a href='#text'>Reading the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
+<a href='#find'>Find and highlight</a> &middot; <a href='#items'>Items and covers</a> &middot; <a href='#loose'>Loose sheets and cropping</a> &middot; <a href='#analysis'>Analysis</a> &middot;
 <a href='#lists'>Word list and file list</a> &middot; <a href='#phonebanner'>Phone banner</a> &middot; <a href='#keys'>Keys</a> &middot; <a href='#touch'>Tablets and touch screens</a> &middot;
 <a href='#files'>Where things are saved</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
 
@@ -56,7 +57,7 @@ good ({_tag('check', 'TOO DARK')}, {_tag('check', 'GLARE')}), and a quick <b>tex
 reader is not busy, the live picture is read to check the text will come out ({_tag('ok', 'TEXT READS 90%')}) and to spot
 word-list words before you take the photo ({_tag('hit', 'FOUND')}). The test uses the phone's screen, so the real photo reads better.</td></tr>
 <tr><td><b>Last page</b></td><td>The page just saved, flattened and cropped. The tags underneath show each check, so you can see
-<b>why</b> a page is red, amber or green (hover over or tap them for details). Buttons: &#8801; outline read and unread text,
+<b>why</b> a page is red, amber or green (hover over or tap them for details). Buttons: <b>Highlight</b> (what is outlined, key H),
 <b>Original</b> the photo as taken, &#8635; rotate, &#10530; bigger. Click the page to open it big next to its text.</td></tr>
 <tr><td><b>Page text</b></td><td>The words read from the page. The pills at the top are the word-list terms found, with how many
 times, e.g. <span style='background:{L['hit'][0]}; color:{theme.on('hit')}'>&nbsp;&#9733; Smith (3)&nbsp;</span>. Click a pill to
@@ -89,7 +90,9 @@ pages stacked (split into top and bottom).</td></tr>
 Colour is always shown with a sign and a word.</p>
 <table>
 <tr><td>{_tag('problem', 'Cut off')}</td><td>Part of the page runs off the photo. Move the page the way the arrow shows and retake.</td></tr>
-<tr><td>{_tag('problem', 'Something on the page')}</td><td>A hand or object is in the way. Move it and retake.</td></tr>
+<tr><td>{_tag('problem', 'Something on the page')}</td><td>A hand is over the page. Move it away and retake.</td></tr>
+<tr><td>{_tag('check', 'At edge')}</td><td>The page reaches the edge of the photo there. Often fine; check nothing is missing.</td></tr>
+<tr><td>{_tag('check', 'Ragged')}</td><td>The page outline is very uneven. Check nothing is lying over it.</td></tr>
 <tr><td>{_tag('problem', 'Copy failed')}</td><td>The photo couldn't be copied from the phone. Check the cable and retake.</td></tr>
 <tr><td>{_tag('check', 'Blurry')}</td><td>The text looks soft. Hold still (or check the focus) and retake &mdash; or keep it if it reads fine.</td></tr>
 <tr><td>{_tag('check', 'Same as the page before?')}</td><td>Did the page turn? Retake, or keep it if it really is a new page.</td></tr>
@@ -103,7 +106,7 @@ it's blurry or in shadow. Old handwriting often reads poorly however good the ph
 <a name='text'></a><h2>Reading the text</h2>
 <p><b>% read</b>: of the parts of the page that look like writing, how much was read confidently. Drawings, ruled lines, photos
 and the edge of the book are not counted. Below 50% the page is marked amber to check.</p>
-<p>On the photo, with the &#8801; button on: {blue} outlines are text that was read, {redt} outlines are text that couldn't be read,
+<p>On the photo, with <b>Highlight: all</b>: {blue} outlines are text that was read, {redt} outlines are text that couldn't be read,
 and <b style='color:{L['hit'][0]}'>green</b> boxes (always shown, drawn strongest) are word-list matches. The match you jumped to
 from a pill is outlined in yellow.</p>
 <p>Text is read in the background, a page at a time, without slowing the camera. If the reader ever stops, it is restarted and
@@ -134,11 +137,42 @@ can guess plausibly but wrongly (e.g. a place name), so always check a deep-read
 <a name='review'></a><h2>Review</h2>
 <p>Look at any page closely: scroll to zoom, drag to move, double-click to zoom in and out. The tags under the photo show every
 check and why the page has its colour. <b>Crop</b> lets you drag the four corners onto the page; <b>Original</b> shows the
-photo as taken. The filters above the pages show only pages to retake, to check, or with matches.</p>
+photo as taken. The filters above the pages show only pages to retake, to check, or with matches; below them you can show
+one tag or one item. <b>Ctrl</b> or <b>Shift</b> + click selects several pages, to <b>Keep</b> or <b>Tag</b> them together.</p>
 <p><b>Image</b> shows sliders for <b>Brightness</b> and <b>Contrast</b>, and a <b>Clean background</b> switch that turns
 yellowed, stained or shadowed paper white so the writing stands out. The page changes as you move them; a moment after you stop,
 the text is read again with the new settings (watch the % read). They are also used in the PDF. The photo file itself is never
 changed: <b>Normal</b> puts the page back as it was taken. Turning a page with <b>Rotate</b> also reads it again, the right way up.</p>
+
+<a name='notes'></a><h2>Notes, tags and pins</h2>
+<p>Beside <b>Page text</b> (in Review and the big page viewer) is a <b>Notes</b> tab. Type a note and tags (separated by commas);
+they save by themselves. A &#9998; on the page's picture shows it has a note or pins.</p>
+<p><b>Pins:</b> press <b>Add pin</b>, then click the photo. Write what it marks in the list; drag the marker to move it. Pins stay
+on the same spot of the photo when the page is re-cropped or rotated. After a retake you are asked to check them.</p>
+<p>Notes stay with the page through retake, rotate, re-crop and re-detect. Discarding a page takes them with it, and Undo brings
+them back. They are searched by Analysis and listed in <b>notes.csv</b>. To put them in the PDF, turn that on in Settings.</p>
+
+<a name='find'></a><h2>Find and highlight</h2>
+<p><b>Highlight</b> (key <b>H</b>) has three settings: <b>all</b> (text read, not read, and matches), <b>matches</b> only, and
+<b>none</b> (just the photo).</p>
+<p><b>Find</b> (Ctrl+F in Review and the big viewer) outlines every hit on the photo and in the text, shows &ldquo;3 of 7&rdquo;,
+and steps through them with the arrows or Enter, across the whole piece or one page.</p>
+<p><b>New words:</b> select a word in the page text and right-click. <i>Highlight on this piece</i> marks it on every page of the
+piece; <i>Add to the word list</i> also writes it into your CSV (close it in Excel first).</p>
+
+<a name='items'></a><h2>Items and covers</h2>
+<p>A piece often holds several items, such as monthly diaries. On an item's first page press <b>Start item here</b> (Notes tab,
+right-click on the page, or key <b>I</b>). The title then shows on that page, you can filter the pages by item, and the PDF gets
+a bookmark for each. When a page <i>looks</i> like a cover, Review asks &ldquo;Looks like a cover. Start a new item here?&rdquo;
+It is only a guess: answer <b>Yes</b> or <b>Not a cover</b>.</p>
+
+<a name='loose'></a><h2>Loose sheets and cropping</h2>
+<p>A page is only straightened (perspective corrected) when its edges are clearly found. Otherwise it is cropped loosely or left
+whole, so nothing is lost. From the &#9881; menu, <b>This piece&hellip;</b> sets, for the current piece only: <b>Loose
+sheets</b> (no cut-off or ragged warnings, never pauses), how to crop, and warnings that are fine for the whole piece.</p>
+<p><b>Re-detect all pages&hellip;</b> (&#9881; menu) finds the edges again from the original photos, showing before and after
+first. Notes, tags, pins, rotation, picture settings, match decisions and hand-set crops are kept, and <b>Undo re-detect</b>
+puts the pages back (until PageTurner is closed).</p>
 
 <a name='analysis'></a><h2>Analysis</h2>
 <table>
@@ -206,7 +240,9 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 <tr><td><b>N</b></td><td>Go to the next page that needs attention</td></tr>
 <tr><td><b>&larr; &rarr;</b></td><td>Previous / next page</td></tr>
 <tr><td><b>Ctrl+1, 2, 3</b></td><td>Capture, Review, Analysis</td></tr>
-<tr><td><b>Ctrl+F</b></td><td>Search the text</td></tr>
+<tr><td><b>Ctrl+F</b></td><td>Find in Review or the big viewer; otherwise search in Analysis</td></tr>
+<tr><td><b>H</b></td><td>Highlight: all / matches / none</td></tr>
+<tr><td><b>I</b></td><td>Start an item on this page</td></tr>
 <tr><td><b>Ctrl+E</b></td><td>Export PDF</td></tr>
 <tr><td><b>F1</b></td><td>This help</td></tr>
 </table>
@@ -228,6 +264,7 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 <tr><td><b>_ocr</b>, <b>ocr_pages.csv</b>, <b>matches.csv</b></td><td>the text read from each page, and every word-list match (open in Excel)</td></tr>
 <tr><td><b>_deep</b></td><td>the deep read of each page's hard parts (matches.csv marks its finds "deep read")</td></tr>
 <tr><td><b>capture_log.csv</b></td><td>a line for every photo taken</td></tr>
+<tr><td><b>_notes</b>, <b>notes.csv</b></td><td>your notes, tags, pins and items (also copied to the backup)</td></tr>
 </table>
 
 <a name='trouble'></a><h2>If something goes wrong</h2>

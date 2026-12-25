@@ -1,6 +1,6 @@
 # PageTurner
 
-Version 0.1
+Version 0.2
 
 PageTurner is a Windows desktop app for photographing archive documents and books with an Android phone. It checks
 each page as you go and reads the text. It was built for work in an archive reading room: you order a *piece* (for
@@ -23,7 +23,15 @@ pages mention the names, numbers or units you are looking for.
   a rough time left, e.g. *◆ Deep reading now (area 2 of 4) · about 3 min left*. Its text can be wrong, so always
   check what it reads against the photo.
 - **Review and analysis.** You can go through the pages, accept or reject possible matches, and see every match
-  across a piece.
+  across a piece. Find (Ctrl+F) steps through hits on the photo and in the text, and **H** switches the outlines
+  between all, matches only and none.
+- **Notes.** Notes, tags and numbered pins on any page. They stay with the page through retake, re-crop, rotate and
+  re-detect, and are exported to `notes.csv` (and, if you wish, into the PDF).
+- **New words as you go.** Select a word in the page text to highlight it across the piece or add it to your word list.
+- **Items.** Mark where each item (e.g. a monthly diary) starts, by hand or by accepting a "looks like a cover"
+  suggestion. Items can be filtered and become PDF bookmarks.
+- **Awkward documents.** A per-piece "loose sheets" mode, per-piece crop setting and warnings to ignore, and
+  "Re-detect all pages" with a before-and-after look and undo.
 - **Export.** It makes a PDF of the piece, plus CSV files of the text and matches that open in Excel.
 
 Everything runs on your own computer. No page images or text are sent anywhere.
@@ -85,6 +93,22 @@ Press **F1** in the app for the full help.
 | `python app.py --version` | Print the version. |
 | `python app.py --size 1366x768` | Open the window at a set size, for checking layouts. |
 | `python tools\process_examples.py [photos] [out]` | Run page detection on a folder of photos and save a contact sheet to check by eye. |
+| `python tools\mark_corners.py [photos]` | Mark the true page corners (and covers, hands, cut-offs) in a folder of photos. |
+
+## How page edges are found
+
+The page is separated from the desk by colour (OpenCV GrabCut), so coloured paper is not penalised. A page is only
+perspective-corrected when its outline is confident and shaped like a page; otherwise it is cropped loosely or kept
+whole. "Cut off" (red) needs the page to actually touch the photo's edge along a good part of a side, and "hand over
+the page" needs skin colour reaching in from the frame. A page merely near the edge or with a ragged outline is amber.
+
+To judge a change to the detector, mark a folder of photos once, then compare scores:
+
+```bat
+.venv\Scripts\python tools\process_examples.py .examples examples_out --save before.json
+rem change the detector, then:
+.venv\Scripts\python tools\process_examples.py .examples examples_out --compare before.json
+```
 
 ## Word list and file list
 
@@ -124,6 +148,7 @@ Photos go to the save folder (default
 | `_originals\` | the photos as taken, so a crop can always be redone |
 | `_replaced\` | photos replaced by a retake |
 | `_export\` | the PDF and its summary |
+| `_notes\`, `notes.csv` | notes, tags, pins and items (in the save folder, not the piece's folder) |
 | `_ocr\`, `ocr_pages.csv`, `matches.csv` | the text read from each page, and every word-list match |
 | `_deep\` | the deep read of each page's hard parts |
 | `capture_log.csv` | one line for every photo taken |
@@ -146,8 +171,10 @@ Some tests use the example photos in `.examples\` and are skipped if that folder
 | `page_detect.py`, `adjust.py`, `image_checks.py` | finding page edges, flattening, and photo quality checks |
 | `ocr.py`, `deep_read.py` | the fast reader and the background deep reader |
 | `wordlist.py`, `search.py`, `results.py` | word-list matching, search, and stored results |
+| `notes.py`, `geometry.py` | notes, tags, pins and items; mapping pins between the original photo and the page |
+| `covers.py` | suggesting which pages start a new item |
 | `export_pdf.py` | PDF export |
 | `settings.py` | default settings and the app version |
 | `ui/` | the Qt (PySide6) interface |
-| `tools/` | deep-reader installer and page-detection check script |
+| `tools/` | deep-reader installer, page-detection scoring and corner marking |
 | `tests/` | pytest tests |

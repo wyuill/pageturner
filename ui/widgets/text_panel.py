@@ -48,6 +48,7 @@ class TextPanel(QWidget):
         self.key = None                  # (prefix, n) shown
         self.hits, self.groups, self.cursor, self.focus = [], [], {}, -1
         self.title_lbl, self.title_base = None, ""
+        self.search = {}                 # {(source, line): [(a, b, current)]} from the search box
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
@@ -71,7 +72,67 @@ class TextPanel(QWidget):
         self.browser.setOpenLinks(False)
         self.browser.anchorClicked.connect(self._link)
         self.browser.setPlaceholderText("The text of the selected page appears here once it has been read.")
+        self.browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.browser.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.browser, 1)
+        self.words_lbl = QLabel()        # words highlighted while working, with remove / save links
+        self.words_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self.words_lbl.setWordWrap(True)
+        self.words_lbl.setStyleSheet(f"color: {theme.MUTED}; font-size: 10pt;")
+        self.words_lbl.linkActivated.connect(self._word_link)
+        self.words_lbl.hide()
+        lay.addWidget(self.words_lbl)
+        for name in ("words_changed", "pages_reset"):
+            if hasattr(ctl, name):
+                getattr(ctl, name).connect(self._words)
+
+    # ------------------------------------------------------------ search and words
+    def set_search(self, spans):
+        """Highlight the search box's hits (see FindBar.spans) and scroll to the current one."""
+        if spans == self.search:
+            return
+        self.search = spans
+        self._render()
+        if any(cur for marks in spans.values() for _a, _b, cur in marks):
+            self.browser.scrollToAnchor("find")
+
+    def selected_word(self):
+        return " ".join(self.browser.textCursor().selectedText().split())
+
+    def _menu(self, pos):
+        menu = self.browser.createStandardContextMenu()
+        cur = self.browser.textCursor()
+        if not cur.hasSelection():
+            cur = self.browser.cursorForPosition(pos)
+            cur.select(cur.SelectionType.WordUnderCursor)
+            self.browser.setTextCursor(cur)
+        word = self.selected_word()
+        if word and self.key and self.key[0] == self.ctl.eng.prefix:
+            short = word if len(word) <= 30 else word[:29] + "\u2026"
+            first = menu.actions()[0] if menu.actions() else None
+            for label, fn in ((f'Highlight "{short}" on this piece', self.ctl.add_word),
+                              (f'Add "{short}" to the word list', self.ctl.save_word_to_list)):
+                a = menu.addAction(label)
+                a.triggered.connect(lambda _c=False, fn=fn: fn(word))
+                menu.insertAction(first, a)
+            menu.insertSeparator(first)
+        menu.exec(self.browser.viewport().mapToGlobal(pos))
+
+    def _words(self):
+        words = self.ctl.notes.words(self.ctl.eng.prefix) if self.ctl.eng.prefix else []
+        parts = [f"<b>{html.escape(w)}</b> <a href='save:{i}'>save to word list</a> <a href='drop:{i}'>remove</a>"
+                 for i, w in enumerate(words)]
+        self.words_lbl.setText("Also highlighting: " + " \u00b7 ".join(parts) if parts else "")
+        self.words_lbl.setVisible(bool(parts))
+
+    def _word_link(self, link):
+        kind, _, i = link.partition(":")
+        words = self.ctl.notes.words(self.ctl.eng.prefix)
+        if i.isdigit() and int(i) < len(words):
+            if kind == "drop":
+                self.ctl.remove_word(words[int(i)])
+            elif self.ctl.save_word_to_list(words[int(i)]):
+                self.ctl.remove_word(words[int(i)])
 
     # ------------------------------------------------------------ title
     def set_title(self, label):
@@ -260,7 +321,8 @@ class TextPanel(QWidget):
         if not pg:
             return
         lines = pg["ocr"]["lines"]
-        out = self._lines_html(lines, [(i, h) for i, h in enumerate(self.hits) if not h.get("deep")])
+        out = self._lines_html(lines, [(i, h) for i, h in enumerate(self.hits) if not h.get("deep")],
+                               {li: self.search[("ocr", li)] for li in range(len(lines)) if ("ocr", li) in self.search})
         if not lines:
             out.append(f"<p style='color:{theme.MUTED}'>No text was found on this page.</p>")
         out += self._deep_html(pg)
@@ -268,8 +330,9 @@ class TextPanel(QWidget):
         self.browser.setHtml("".join(out))
         self.browser.verticalScrollBar().setValue(sb)
 
-    def _lines_html(self, lines, hits):
-        """Lines as HTML with the given (index, hit) pairs highlighted as clickable links."""
+    def _lines_html(self, lines, hits, found=None):
+        """Lines as HTML with the given (index, hit) pairs highlighted as clickable links, and the search box's
+        hits (found: {line: [(a, b, current)]}) on top of them."""
         by_line = {}
         for i, h in hits:
             by_line.setdefault(h["line"], []).append((i, h))
@@ -277,18 +340,28 @@ class TextPanel(QWidget):
         out = []
         for li, l in enumerate(lines):
             t = l["text"]
-            if li not in by_line:
-                out.append(f"<div>{html.escape(t)}</div>")
-                continue
+            marks = (found or {}).get(li, [])
+            spans = [(a, b, None, cur) for a, b, cur in marks]
+            spans += [(h["a"], h["b"], (i, h), False) for i, h in by_line.get(li, [])
+                      if not any(h["a"] < b and h["b"] > a for a, b, _ in marks)]
             parts, pos = [], 0
-            for i, h in sorted(by_line[li], key=lambda x: x[1]["a"]):
-                parts.append(html.escape(t[pos:h["a"]]))
-                bg, fg = theme.HIT_HL if h["strength"] == "HIT" else theme.MAYBE_HL
-                if i == self.focus:
-                    bg, fg = fbg, ffg
-                parts.append(f"<a name='h{i}' href='hit:{i}' style='text-decoration:none; background:{bg}; color:{fg}; "
-                             f"font-weight:700'>&nbsp;{html.escape(t[h['a']:h['b']])}&nbsp;</a>")
-                pos = h["b"]
+            for a, b, hit, current in sorted(spans, key=lambda x: x[:2]):
+                if a < pos:
+                    continue
+                parts.append(html.escape(t[pos:a]))
+                word = html.escape(t[a:b])
+                if hit is None:
+                    bg, fg = (fbg, ffg) if current else (theme.SEARCH_C, "#ffffff")
+                    anchor = "<a name='find'></a>" if current else ""
+                    parts.append(f"{anchor}<span style='background:{bg}; color:{fg}'>{word}</span>")
+                else:
+                    i, h = hit
+                    bg, fg = theme.HIT_HL if h["strength"] == "HIT" else theme.MAYBE_HL
+                    if i == self.focus:
+                        bg, fg = fbg, ffg
+                    parts.append(f"<a name='h{i}' href='hit:{i}' style='text-decoration:none; background:{bg}; "
+                                 f"color:{fg}; font-weight:700'>&nbsp;{word}&nbsp;</a>")
+                pos = b
             parts.append(html.escape(t[pos:]))
             out.append("<div>" + "".join(parts) + "</div>")
         return out
@@ -320,5 +393,6 @@ class TextPanel(QWidget):
             remap = {li: j for j, li in enumerate(idx)}
             sub_hits = [(i, {**h, "line": remap[h["line"]]}) for i, h in hits if h["line"] in remap]
             out.append(f"<div style='margin-top:6px; color:{muted}; font-size:9pt'>Area {k + 1}</div>")
-            out += self._lines_html(sub_lines, sub_hits)
+            out += self._lines_html(sub_lines, sub_hits, {j: self.search[("deep", li)] for li, j in remap.items()
+                                                          if ("deep", li) in self.search})
         return out

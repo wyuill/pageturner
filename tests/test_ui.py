@@ -1,0 +1,90 @@
+"""The real window, offscreen: notes, pins, highlight states, search, items and filters are wired together."""
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+
+from test_engine import Phone2, make_photos      # noqa: E402
+
+
+@pytest.fixture
+def window(cfg, tmp_path):
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from ui.controller import Controller
+    from ui.main_window import MainWindow
+    cfg.update(auto_ocr=False, live_ocr=False, deep_read=False)
+    ctl = Controller(cfg, Phone2(cfg, make_photos(tmp_path)), demo=True)
+    win = MainWindow(ctl)
+    ctl.set_book("BOOK")
+    originals = tmp_path / "out" / "BOOK" / "_originals"
+    originals.mkdir(parents=True, exist_ok=True)
+    for n, photo in enumerate(sorted(tmp_path.glob("*.jpg")), 1):
+        orig = originals / f"BOOK_{n:04d}_orig.jpg"
+        orig.write_bytes(photo.read_bytes())
+        ctl.eng.process("BOOK", n, str(orig), phone_name=photo.name)
+    ctl._pump()
+    win.resize(1280, 720)
+    win.show()
+    app.processEvents()
+    yield app, ctl, win
+    win.close()
+
+
+def test_notes_pins_items_and_filters(window):
+    app, ctl, win = window
+    assert sorted(ctl.pages) == [1, 2, 3]
+    win.show_workspace(1)
+    ctl.select(1)
+    review = win.workspace("Review")
+    review.notes.note.setPlainText("hello")
+    review.notes.tags.setText("war diary, x")
+    review.notes._edited()
+    ctl.select(2)                                   # moving on saves what was typed
+    assert ctl.entry(1)["note"] == "hello" and ctl.entry(1)["tags"] == ["war diary", "x"]
+    assert ctl.entry(2)["note"] == ""
+
+    ctl.select(1)
+    review.notes._placed(0.25, 0.5)
+    (pin, k, x, y, _), = ctl.pins_on_page(1)
+    assert k == 1 and (x, y) == pytest.approx((0.25, 0.5), abs=0.01)
+    ctl.move_pin(1, pin, 0.6, 0.4)
+    assert ctl.pins_on_page(1)[0][2:4] == pytest.approx((0.6, 0.4), abs=0.01)
+    assert [p[0] for p in review.view.pins] == [pin]
+
+    ctl.start_item(2, "March")
+    model = review.grid.model_
+    model.set_item(ctl.item_ranges()[0][0]["start_uid"])
+    assert model.rows == [2, 3]
+    model.set_item("")
+    model.set_tag("x")
+    assert model.rows == [1]
+    model.set_tag("")
+
+    review.find.q.setText("hello")
+    review.find.search()
+    assert review.find.count.text() == "1 of 1"
+    review.grid.grab()                              # tiles with markers paint without errors
+
+
+def test_highlight_states_and_popup(window):
+    app, ctl, win = window
+    seen = []
+    for _ in range(3):
+        seen.append(ctl.highlight())
+        ctl.cycle_highlight()
+    assert sorted(seen) == ["all", "matches", "none"]
+    win.open_page([("BOOK", 1), ("BOOK", 2)], 0)
+    win.page_dlg.step(1)
+    win.page_dlg.close()
+
+
+def test_phone_banner_shrinks_to_a_chip_outside_capture(window):
+    app, ctl, win = window
+    step = {"key": "phone", "level": "check", "banner": "The phone is not connected"}
+    win._step(step)
+    assert not win.banner.isHidden() and win.phone_hdr.isHidden()
+    win.show_workspace(1)
+    win._step(step)
+    assert win.banner.isHidden() and not win.phone_hdr.isHidden()

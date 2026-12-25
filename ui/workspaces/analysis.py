@@ -172,6 +172,12 @@ class SearchTab(_Tab):
             # the deep read's text is searched too (it reads handwriting the fast reader could not)
             pages = [(pfx, n, {"lines": pg["ocr"]["lines"] + (pg.get("deep") or {}).get("lines", [])})
                      for (pfx, n), pg in self.ctl.hub.pages.items() if self.all.isChecked() or pfx == self.ctl.eng.prefix]
+        found = {(pfx, n): o for pfx, n, o in pages}
+        for pfx in ({p for p, _n in found} | {self.ctl.eng.prefix}) - {""}:
+            for n, texts in self.ctl.note_texts(pfx).items():       # your notes, tags and pin notes
+                o = found.setdefault((pfx, n), {"lines": []})
+                o["lines"] = o["lines"] + [{"text": t, "box": [0, 0, 0, 0]} for t in texts]
+        pages = [(pfx, n, o) for (pfx, n), o in found.items()]
         res = search_pages(q, pages, self.fuzzy.isChecked())
         self.info.setText(f"{len(res)} page{'s' if len(res) != 1 else ''} found in {len(pages)} read page{'s' if len(pages) != 1 else ''}."
                           + (f" Showing the first {MAX_ROWS}." if len(res) > MAX_ROWS else ""))
@@ -179,7 +185,7 @@ class SearchTab(_Tab):
         for r in res[:MAX_ROWS]:
             key = (r["prefix"], r["n"])
             self.keys.append(key)
-            self.extra[key] = r["boxes"]
+            self.extra[key] = [b for b in r["boxes"] if any(b["box"])]        # notes have no place on the photo
             i = len(self.links)
             self.links.append((key, -1))
             ref = self.ctl.page_ref(*key)
@@ -187,7 +193,7 @@ class SearchTab(_Tab):
             k = line.lower().find(q.lower())
             text = mark(line, k, k + len(q)) if k >= 0 else html.escape(line)
             tag = "" if r["tag"] == "exact" else f" <span style='color:{theme.MUTED}'>(similar: {html.escape(r['tag'])})</span>"
-            more = f" <span style='color:{theme.MUTED}'>\u00b7 {len(r['boxes'])} lines</span>" if len(r["boxes"]) > 1 else ""
+            more = f" <span style='color:{theme.MUTED}'>\u00b7 {r['lines']} lines</span>" if r["lines"] > 1 else ""
             out.append(row(self.list.thumb(ref, f"open:{i}"),
                            f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, r['prefix'])}Page {r['n']}</b></a>"
                            f"{tag}{more}<br>{text}"))
@@ -411,6 +417,7 @@ class AnalysisWorkspace(Workspace):
         self._dirty = QTimer(self, singleShot=True, interval=800, timeout=self._refresh_lists)
         ctl.pages_reset.connect(self._refresh_lists)
         ctl.page_updated.connect(lambda _n: self._dirty.start())
+        ctl.notes_changed.connect(lambda _n: self._dirty.start())
         ctl.page_removed.connect(lambda _n: self._dirty.start())
 
     def _refresh_lists(self):

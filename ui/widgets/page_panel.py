@@ -19,6 +19,8 @@ from ocr import READ_CONF
 from results import all_hits
 from ui import icons, theme
 from ui.widgets.aspect_box import AspectBox
+from ui.widgets.find_bar import FindBar
+from ui.widgets.notes_panel import NotesPanel, text_and_notes
 from ui.widgets.common import badge, eta_text, icon_button, info_icon, ordinal, set_status, status_label
 from ui.widgets.image_view import ROT_DEG, ImageView, load_image, rot_box, upright_size
 from ui.widgets.text_panel import TextPanel, focus_colours
@@ -49,6 +51,12 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None):
                 bad.append(("problem", PROBLEM_TEXT[code].split(" - ")[0], PROBLEM_TEXT[code]))
         if "legacy" in c:
             bad.append(("problem", "Flagged", p.get("notes") or "Flagged for a retake"))
+        edges = [x[5:] for x in c if x.startswith("edge_")]
+        if edges:
+            bad.append(("check", "Reaches the edge: " + " and ".join(edges),
+                        "The page reaches the edge of the photo there. Check nothing is missing."))
+        if "uneven" in c:
+            bad.append(("check", "Ragged outline", "The page outline is very uneven. Check nothing is over it."))
         if "not_found" in c:
             bad.append(("check", "Edges not found", "The page edges could not be found, so the whole photo was kept."))
         sh, need = p.get("sharpness"), float(cfg.get("min_sharpness", 60))
@@ -120,17 +128,36 @@ def checks_tip(items):
 
 
 # ---------------------------------------------------------------- drawing a page
-def text_boxes(cfg, pg, rot, focus=-1, areas=True):
+HIGHLIGHT_LABELS = {"all": "Highlight: all", "matches": "Highlight: matches", "none": "Highlight: none"}
+
+
+def highlight_button(ctl):
+    """One button, three states: all (read, unread, matches), matches only, none. Key: H."""
+    b = QPushButton()
+    b.setObjectName("chip")
+    b.setToolTip("What is outlined on the photo (H):<br><b>all</b>: text read (<span style='color:%s'>blue</span>), "
+                 "not read (<span style='color:%s'>red</span>) and word-list matches<br><b>matches</b>: matches only"
+                 "<br><b>none</b>: nothing. The page text stays highlighted." % (theme.READ_C, theme.UNREAD_C))
+    b.clicked.connect(lambda _c=False: ctl.cycle_highlight())
+
+    def show(state=None):
+        b.setText(HIGHLIGHT_LABELS[ctl.highlight()])
+    ctl.highlight_changed.connect(show)
+    show()
+    return b
+
+
+def text_boxes(cfg, pg, rot, focus=-1, state="all"):
     """Overlay boxes for a page's text: read lines (blue), unread text (red), matches (green / amber) and the
     match being looked at (focus yellow)."""
     boxes = []
     if not pg:
         return boxes
     o = pg["ocr"]
-    if areas and cfg.get("show_text_areas", True):
+    if state == "all":
         boxes += [(rot_box(l["box"], rot), theme.READ_C, "read") for l in o.get("lines", []) if l["conf"] >= READ_CONF]
         boxes += [(rot_box(b, rot), theme.UNREAD_C, "unread") for b in o.get("unread", [])]
-    for i, h in enumerate(all_hits(pg)):
+    for i, h in enumerate(all_hits(pg) if state != "none" else []):
         col = theme.LEVELS["hit"][0] if h["strength"] == "HIT" else theme.LEVELS["maybe"][0]
         boxes.append((rot_box(h["box"], rot), col, "hit"))
         if i == focus:
@@ -138,9 +165,13 @@ def text_boxes(cfg, pg, rot, focus=-1, areas=True):
     return boxes
 
 
-def render_page(ctl, view, ref, original=False, focus=-1, load=True, extra_boxes=(), keep_zoom=False):
+def render_page(ctl, view, ref, original=False, focus=-1, load=True, extra_boxes=(), keep_zoom=False,
+                find_boxes=()):
     """Draw a saved page (ref from ctl.page_ref) into an ImageView. load=False only redraws the overlays."""
     p = ref["state"]
+    view.showing_original = bool(original)
+    if load:
+        view.set_pins([])                       # the notes panel draws them again for its own page
     pg = ctl.hub.get(ref["prefix"], ref["n"])
     if original and p and p.get("original"):
         if load:
@@ -154,7 +185,12 @@ def render_page(ctl, view, ref, original=False, focus=-1, load=True, extra_boxes
     rot = ref["rotation"]
     if load:
         view.set_image(load_image(ref["path"], rot, max_side=2400, adjust=ref.get("adjust")), keep_zoom=keep_zoom)
-    boxes = text_boxes(ctl.cfg, pg, rot, focus) + [(rot_box(b, rot), theme.SEARCH_C, "search") for b in extra_boxes]
+    boxes = text_boxes(ctl.cfg, pg, rot, focus, ctl.highlight()) \
+        + [(rot_box(b, rot), theme.SEARCH_C, "search") for b in extra_boxes]
+    for b, current in find_boxes:
+        boxes.append((rot_box(b, rot), theme.SEARCH_C, "search"))
+        if current:
+            boxes.append((rot_box(b, rot), focus_colours()[0], "focus"))
     if not p:
         view.set_overlay(boxes=boxes)
         return
@@ -197,6 +233,8 @@ class PagePanel(QFrame):
         self.show_original = False
         self.n, self.focus = 0, -1
         self.extra = {}                  # (prefix, n) -> extra boxes (Search results)
+        self.find = None                 # a FindBar searching this panel's pages (Review)
+        self.after_draw = lambda: None   # e.g. put the pins back
         self.setObjectName("panel")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 8)
@@ -208,10 +246,8 @@ class PagePanel(QFrame):
         self.head.addWidget(self.title)
         self.head.addWidget(info_icon(tip or self._tip()))
         self.head.addStretch()
-        self.areas_btn = icon_button("lines", "Outline the text: <b style='color:%s'>blue</b> = read, <b style='color:%s'>red</b> = "
-                                     "could not be read. Word-list matches are always shown in green." % (theme.READ_C, theme.UNREAD_C),
-                                     self._toggle_areas, checkable=True)
-        self.areas_btn.setChecked(bool(ctl.cfg.get("show_text_areas", True)))
+        self.areas_btn = highlight_button(ctl)
+        ctl.highlight_changed.connect(lambda _s: self.redraw())
         self.head.addWidget(self.areas_btn)
         self.orig_btn = QPushButton("Original")
         self.orig_btn.setObjectName("chip")
@@ -236,14 +272,15 @@ class PagePanel(QFrame):
         srow = QHBoxLayout()
         srow.setSpacing(8)
         self.status = status_label()
-        srow.addWidget(self.status)
+        self.status.setWordWrap(True)              # a long sentence wraps rather than being cut off
+        srow.addWidget(self.status, 3)
         self.queue_lbl = QLabel()
         self.queue_lbl.setObjectName("muted")
         self.queue_lbl.setStyleSheet("font-size: 10pt;")
         # takes only the room left over (clipped, full text in the tooltip): it must never push the panel wider
         self.queue_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.queue_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        srow.addWidget(self.queue_lbl, 1)
+        srow.addWidget(self.queue_lbl, 2)
         self.next_btn = QPushButton("Priority read")
         self.next_btn.setObjectName("chip")
         self.next_btn.setIcon(icons.icon("next"))
@@ -264,8 +301,8 @@ class PagePanel(QFrame):
 
     def _tip(self):
         return ("<b>The page photo</b>, flattened and cropped to its edges.<br>"
-                f"<b style='color:{theme.LEVELS['hit'][0]}'>Green boxes</b> are word-list matches. With the "
-                f"\u2261 button on: <b style='color:{theme.READ_C}'>blue</b> = text read, "
+                f"<b style='color:{theme.LEVELS['hit'][0]}'>Green boxes</b> are word-list matches. With "
+                f"Highlight: all, <b style='color:{theme.READ_C}'>blue</b> = text read, "
                 f"<b style='color:{theme.UNREAD_C}'>red</b> = text that could not be read.<br>"
                 "The coloured tags underneath say what each check found, so you can see why a page is red or amber.<br>"
                 "Click the page (or \u2922) to see it bigger next to its text.")
@@ -325,7 +362,14 @@ class PagePanel(QFrame):
     def _draw(self, load=False):
         ref = self.ctl.page_ref(self.ctl.eng.prefix, self.n)
         render_page(self.ctl, self.view, ref, original=self.show_original, focus=self.focus, load=load,
-                    extra_boxes=[b["box"] for b in self.extra.get((self.ctl.eng.prefix, self.n), [])])
+                    extra_boxes=[b["box"] for b in self.extra.get((self.ctl.eng.prefix, self.n), [])],
+                    find_boxes=self.find.boxes(self.ctl.eng.prefix, self.n) if self.find else ())
+        self.after_draw()
+
+    def redraw(self):
+        """Redraw the outlines (not the picture)."""
+        if self.ctl.page(self.n):
+            self._draw(load=False)
 
     def set_focus(self, i):
         """Outline match i (from the text panel) on the photo."""
@@ -337,13 +381,6 @@ class PagePanel(QFrame):
         self.show_original = on
         if self.ctl.page(self.n):
             self._draw(load=True)
-
-    def _toggle_areas(self, on):
-        self.ctl.cfg["show_text_areas"] = bool(on)
-        if self.ctl.page(self.n):
-            self._draw(load=False)
-        if self.main.page_dlg and self.main.page_dlg.isVisible():
-            self.main.page_dlg.redraw()
 
     def open_dialog(self):
         if not self.ctl.page(self.n):
@@ -380,6 +417,8 @@ class PageDialog(QDialog):
         top.addSpacing(8)
         top.addWidget(self.title)
         top.addStretch()
+        top.addWidget(highlight_button(ctl))
+        ctl.highlight_changed.connect(lambda _s: self.redraw() if self.isVisible() else None)
         self.review_btn = QPushButton("Open in Review")
         self.review_btn.setIcon(icons.icon("search"))
         self.review_btn.setToolTip("Fix this page's crop or rotation, keep or retake it")
@@ -408,13 +447,18 @@ class PageDialog(QDialog):
         right.setObjectName("panel")
         rl = QVBoxLayout(right)
         rl.setContentsMargins(10, 8, 10, 8)
+        self.find = FindBar(ctl, lambda: self.keys[self.i] if self.keys else (ctl.eng.prefix, 0))
+        self.find.go_to.connect(self._go_to)
+        self.find.changed.connect(self._found)
+        rl.addWidget(self.find)
         t = QLabel("Page text")
         t.setObjectName("panelTitle")
         rl.addWidget(t)
         self.text = TextPanel(ctl, stats=True)
         self.text.set_title(t)
         self.text.hit_focused.connect(self._focus)
-        rl.addWidget(self.text, 1)
+        self.notes = NotesPanel(ctl, self.view)
+        rl.addWidget(text_and_notes(self.text, self.notes), 1)
         split.addWidget(right)
         split.setSizes([700, 420])
         split.setStretchFactor(0, 3)
@@ -423,6 +467,9 @@ class PageDialog(QDialog):
         for seq, d in (("Left", -1), ("Right", 1)):
             sc = QShortcut(QKeySequence(seq), self)
             sc.activated.connect(lambda d=d: self.step(d))
+        QShortcut(QKeySequence("Ctrl+F"), self).activated.connect(self.find.focus)
+        QShortcut(QKeySequence("H"), self).activated.connect(ctl.cycle_highlight)
+        QShortcut(QKeySequence("I"), self).activated.connect(self.notes.start_item)
         ctl.page_updated.connect(self._updated)
         self.resize(1200, 820)
 
@@ -461,6 +508,9 @@ class PageDialog(QDialog):
         self.text.show(prefix, n)
         if focus >= 0:
             self.text.focus_hit(focus)
+        self.find.page_changed()
+        self._found()
+        self.notes.show_page(prefix, n)
         if self.follow and prefix == self.ctl.eng.prefix and ref["state"] is not None and self.ctl.sel != n:
             self.ctl.select(n)
 
@@ -468,7 +518,25 @@ class PageDialog(QDialog):
         if self.keys:
             prefix, n = self.keys[self.i]
             render_page(self.ctl, self.view, self.ctl.page_ref(prefix, n), focus=self.focus, load=False,
-                        extra_boxes=[b["box"] for b in self.extra.get((prefix, n), [])])
+                        extra_boxes=[b["box"] for b in self.extra.get((prefix, n), [])],
+                        find_boxes=self.find.boxes(prefix, n))
+
+    def _found(self):
+        if self.keys:
+            self.redraw()
+            self.text.set_search(self.find.spans(*self.keys[self.i]))
+
+    def _go_to(self, n):
+        """The search moved to another page of the same piece."""
+        prefix = self.keys[self.i][0]
+        if (prefix, n) not in self.keys:
+            self.keys = sorted(set(self.keys) | {(prefix, n)})
+        self.i = self.keys.index((prefix, n))
+        self._show()
+
+    def closeEvent(self, e):
+        self.notes.flush()
+        super().closeEvent(e)
 
     def _focus(self, i):
         self.focus = i

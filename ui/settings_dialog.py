@@ -98,6 +98,10 @@ class SettingsDialog(QDialog):
         add(f, "theme", "Look:", look, "Light follows the GOV.UK Design System: high contrast, plain type. "
             "Dark is easier on the eyes in a dim room. Takes effect when PageTurner is next started.")
         check(f, "audio_cues", "Play a sound for problems and word-list matches", "Keep off in quiet reading rooms.")
+        check(f, "suggest_items", "Suggest when a page looks like the cover of a new item",
+              "Only a suggestion: you choose whether to start an item there.")
+        check(f, "pdf_notes", "Put my notes and pins in the exported PDF",
+              "Adds numbered markers to the pages and a page of notes. The photos are not changed.")
         tabs.addTab(page, "General")
 
         # ---- Phone
@@ -280,7 +284,8 @@ class SettingsDialog(QDialog):
         old_base, old_dir = c.get("base_dir"), c.get("camera_dir")
         c["base_dir"], c["backup_dir"] = base, self.backup.text().strip()
         for k in ("auto_crop", "audio_cues", "check_framing", "check_obstruction", "check_blur", "check_duplicate",
-                  "pause_on_problem", "pause_on_warning", "wait_for_whole_page", "wait_for_turn", "phone_banner", "deep_read"):
+                  "pause_on_problem", "pause_on_warning", "wait_for_whole_page", "wait_for_turn", "phone_banner", "deep_read",
+                  "suggest_items", "pdf_notes"):
             c[k] = w[k].isChecked()
         c["deep_read_threads"] = int(w["deep_read_threads"].value())
         for k in ("crop_margin", "ocr_rot180_conf", "motion_threshold", "still_threshold", "still_seconds", "cooldown",

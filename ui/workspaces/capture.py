@@ -91,6 +91,7 @@ class CaptureWorkspace(Workspace):
         self.live_box = AspectBox(self.live)
         ll.addWidget(self.live_box, 1)
         self.live_status = status_label()
+        self.live_status.setWordWrap(True)
         ll.addWidget(self.live_status)
         self.live_line = line_label()
         self.live_line.setWordWrap(True)
@@ -256,9 +257,11 @@ class CaptureWorkspace(Workspace):
             self.page.box.set_ratio(ratio)
             if self.live_dlg:
                 self.live_dlg.box.set_ratio(ratio)
+        state = self.ctl.highlight()
+        boxes = [b for b in self.live_boxes if state == "all" or (state == "matches" and b[2] == "hit")]
         for v in [self.live] + ([self.live_dlg.view] if self.live_dlg and self.live_dlg.isVisible() else []):
             v.set_image(img)
-            v.set_overlay(boxes=self.live_boxes, quad=quad, quad_color=col, arrow=arrow, band=band)
+            v.set_overlay(boxes=boxes, quad=quad, quad_color=col, arrow=arrow, band=band)
         if quad is None:
             set_status(self.live_status, "idle", "Looking for the page...")
         elif covered:

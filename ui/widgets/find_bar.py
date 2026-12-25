@@ -1,0 +1,105 @@
+"""The search box above the page text: "3 of 7", previous / next, on this page or the whole piece."""
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+
+from ui import icons
+
+
+class FindBar(QWidget):
+    changed = Signal()              # the hits or the current hit changed: redraw
+    go_to = Signal(int)             # the current hit is on another page: show it
+
+    def __init__(self, ctl, current, parent=None):
+        """current() -> (prefix, n) of the page being shown."""
+        super().__init__(parent)
+        self.ctl, self.current = ctl, current
+        self.hits, self.i = [], -1
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.q = QLineEdit()
+        self.q.setPlaceholderText("Find (Ctrl+F)\u2026")
+        self.q.setClearButtonEnabled(True)
+        lay.addWidget(self.q, 1)
+        self.count = QLabel()
+        self.count.setObjectName("muted")
+        lay.addWidget(self.count)
+        for icon, tip, d in (("back", "Previous match (Shift+Enter)", -1), ("next", "Next match (Enter)", 1)):
+            b = QPushButton()
+            b.setIcon(icons.icon(icon))
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _c=False, d=d: self.step(d))
+            lay.addWidget(b)
+        self.scope = QComboBox()
+        self.scope.addItem("This piece", "piece")
+        self.scope.addItem("This page", "page")
+        lay.addWidget(self.scope)
+        self._t = QTimer(self, singleShot=True, interval=250, timeout=self.search)
+        self.q.textChanged.connect(lambda _t: self._t.start())
+        self.q.returnPressed.connect(self._enter)
+        self.scope.currentIndexChanged.connect(lambda _i: self.search())
+
+    def focus(self):
+        self.q.setFocus()
+        self.q.selectAll()
+
+    def _enter(self):
+        if self._t.isActive():
+            self.search()
+            return
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import Qt
+        self.step(-1 if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier else 1)
+
+    def search(self):
+        """Run the search again, starting from the first hit at or after the page shown."""
+        self._t.stop()
+        prefix, n = self.current()
+        q = self.q.text().strip()
+        self.hits = self.ctl.find(q, prefix, n if self.scope.currentData() == "page" else None) if q and n else []
+        self.i = next((i for i, h in enumerate(self.hits) if h["n"] >= n), 0) if self.hits else -1
+        self._show_count()
+        self.changed.emit()
+        if self.i >= 0 and self.hits[self.i]["n"] != n:
+            self.go_to.emit(self.hits[self.i]["n"])
+
+    def step(self, d):
+        if not self.hits:
+            return
+        self.i = (self.i + d) % len(self.hits)
+        self._show_count()
+        if self.hits[self.i]["n"] != self.current()[1]:
+            self.go_to.emit(self.hits[self.i]["n"])
+        self.changed.emit()
+
+    def page_changed(self):
+        """Another page was shown by other means: a one-page search follows it, a piece search moves along."""
+        if not self.q.text().strip():
+            return
+        prefix, n = self.current()
+        if self.scope.currentData() == "page" or (self.hits and self.hits[0]["prefix"] != prefix):
+            self.search()
+        elif self.i < 0 or self.hits[self.i]["n"] != n:
+            here = next((i for i, h in enumerate(self.hits) if h["n"] == n), None)
+            if here is not None:
+                self.i = here
+                self._show_count()
+
+    def _show_count(self):
+        self.count.setText("" if not self.q.text().strip() else
+                           f"{self.i + 1} of {len(self.hits)}" if self.hits else "none")
+
+    # ------------------------------------------------------------ what to draw
+    def boxes(self, prefix, n):
+        """[(box, is the current one)] on a page."""
+        return [(h["box"], i == self.i) for i, h in enumerate(self.hits)
+                if (h["prefix"], h["n"]) == (prefix, n) and h["box"]]
+
+    def spans(self, prefix, n):
+        """{(source, line): [(a, b, is the current one)]} in a page's text."""
+        out = {}
+        for i, h in enumerate(self.hits):
+            if (h["prefix"], h["n"]) == (prefix, n) and h["source"] != "note":
+                out.setdefault((h["source"], h["line"]), []).append((h["a"], h["b"], i == self.i))
+        return out

@@ -11,6 +11,7 @@ from ui.help import help_html
 from ui.settings_dialog import SettingsDialog
 from ui.widgets.banner import Banner
 from ui.widgets.filmstrip import ThumbCache
+from ui.widgets.notes_panel import ask_item
 from ui.widgets.toast import Toast
 from ui.workspaces import WORKSPACES
 
@@ -79,6 +80,14 @@ class MainWindow(QMainWindow):
             hl.addWidget(b)
         self.tabs.idClicked.connect(self.show_workspace)
         hl.addStretch()
+        # outside Capture, "the phone is not connected" is only a small chip here, not a banner over the pages
+        self.phone_hdr = QPushButton()
+        self.phone_hdr.setObjectName("chip")
+        self.phone_hdr.setToolTip("Click to check the phone again")
+        self.phone_hdr.clicked.connect(self._phone_clicked)
+        self.phone_hdr.hide()
+        hl.addWidget(self.phone_hdr)
+        self._last_step = None
         self.busy_lbl = QLabel()
         self.busy_lbl.setObjectName("muted")
         self.busy_bar = QProgressBar()
@@ -102,6 +111,11 @@ class MainWindow(QMainWindow):
         menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         m = QMenu(menu_btn)
         m.addAction("Settings\u2026", self.open_settings)
+        self.piece_action = m.addAction("This piece\u2026", self._piece_settings)
+        self.redetect_action = m.addAction("Re-detect all pages\u2026", self._redetect)
+        self.undo_redetect_action = m.addAction("Undo re-detect", ctl.undo_redetect)
+        m.aboutToShow.connect(lambda: [a.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting) for a in
+                                       (self.piece_action, self.redetect_action, self.undo_redetect_action)])
         m.addSeparator()
         m.addAction("Load word list (CSV)\u2026", self._load_words)
         m.addAction("Load file list (Excel)\u2026", self._load_files)
@@ -166,6 +180,8 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(i)
         self.tabs.button(i).setChecked(True)
         self.workspaces[i].activated()
+        if self._last_step:
+            self._step(self._last_step)
 
     def open_page(self, keys, index, focus=-1, follow=False, extra=None):
         """The big page viewer: photo and text side by side, moving through `keys` [(piece, page)]."""
@@ -237,7 +253,12 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------ banner
     def _step(self, s):
         ctl = self.ctl
+        self._last_step = s
         k, level = s["key"], s["level"]
+        small = k in ("phone", "camera") and self.current != 0
+        self.phone_hdr.setText("Phone not connected" if k == "phone" else "Camera app closed")
+        self.phone_hdr.setVisible(small)
+        self.banner.setVisible(not small)
         acts = []
         if k == "problem":
             n = s["page"]
@@ -339,6 +360,28 @@ class MainWindow(QMainWindow):
         l.addWidget(b)
         d.exec()
 
+    # ------------------------------------------------------------ this piece
+    def _piece_settings(self):
+        from ui.piece_dialog import PieceDialog
+        PieceDialog(self.ctl, self).exec()
+
+    def _redetect(self):
+        from ui.piece_dialog import RedetectDialog
+        RedetectDialog(self.ctl, self).exec()
+
+    def _find(self):
+        if self.current == 1:
+            self.workspace("Review").find.focus()
+        else:
+            self.show_workspace(2)
+            self.workspace("Analysis").find()
+
+    def _start_item(self):
+        if self.current == 1:
+            self.workspace("Review").notes.start_item()
+        elif self.ctl.page(self.ctl.sel):
+            ask_item(self.ctl, self.ctl.sel, self)
+
     # ------------------------------------------------------------ keys
     def _typing(self):
         w = QApplication.focusWidget()
@@ -370,7 +413,9 @@ class MainWindow(QMainWindow):
         key("N", lambda: ctl.next_issue())
         key("Left", lambda: ctl.step_page(-1))
         key("Right", lambda: ctl.step_page(1))
-        key("Ctrl+F", lambda: (self.show_workspace(2), self.workspace("Analysis").find()), typing_ok=True)
+        key("Ctrl+F", self._find, typing_ok=True)
+        key("H", ctl.cycle_highlight)
+        key("I", self._start_item)
         key("Ctrl+E", ctl.export, typing_ok=True)
         key("F1", self.quick_start, typing_ok=True)
         key("Escape", lambda: (self.setFocus(), self.workspace("Review").cancel_crop() if self.workspace("Review").cropping else None), typing_ok=True)
