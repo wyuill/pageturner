@@ -161,3 +161,17 @@ def test_delete_key_removes_the_pin_not_the_page_and_pin_text_is_kept_whole(wind
     app.processEvents()
     win._delete()
     assert 1 in ctl.pages and ctl.pins_on_page(1) == []
+
+
+def test_dates_tab_lists_and_opens(window):
+    app, ctl, win = window
+    photo = ctl.pages[1]["path"]
+    ctl.hub.add("BOOK", 1, photo, {"lines": [{"text": "Moved on 6 June 1944.", "box": [0.1, 0.1, 0.9, 0.2], "conf": 0.9}]})
+    win.show_workspace(2)
+    analysis = win.workspace("Analysis")
+    analysis.tabs.setCurrentWidget(analysis.dates)
+    analysis.dates.refresh()
+    assert "6 June 1944" in analysis.dates.list.toPlainText() and analysis.dates.keys == [("BOOK", 1)]
+    analysis.dates._open("open:0")
+    assert win.page_dlg.isVisible() and win.page_dlg.keys == [("BOOK", 1)]
+    win.page_dlg.close()
