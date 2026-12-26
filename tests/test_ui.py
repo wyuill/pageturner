@@ -161,3 +161,22 @@ def test_delete_key_removes_the_pin_not_the_page_and_pin_text_is_kept_whole(wind
     app.processEvents()
     win._delete()
     assert 1 in ctl.pages and ctl.pins_on_page(1) == []
+
+
+def test_before_you_leave_repairs_the_backup(window, tmp_path):
+    app, ctl, win = window
+    from ui.leaving_dialog import LeavingDialog
+
+    def wait(d):
+        deadline = time.time() + 20
+        while not d.again.isEnabled() and time.time() < deadline:
+            app.processEvents()
+            time.sleep(0.02)
+        return " ".join(t for _l, t in d.results)
+
+    (tmp_path / "bak").mkdir()
+    ctl.cfg["backup_dir"] = str(tmp_path / "bak")
+    d = LeavingDialog(ctl, win)
+    assert "missing from the backup" in wait(d) and d.fix.isEnabled()
+    d.run(repair=True)
+    assert "are in the backup and identical" in wait(d) and not d.fix.isEnabled()

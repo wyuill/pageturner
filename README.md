@@ -32,6 +32,8 @@ pages mention the names, numbers or units you are looking for.
   suggestion. Items can be filtered and become PDF bookmarks.
 - **Awkward documents.** A per-piece "loose sheets" mode, per-piece crop setting and warnings to ignore, and
   "Re-detect all pages" with a before-and-after look and undo.
+- **Before you leave.** One check (settings menu) that the backup of every piece is complete and identical, and that
+  nothing in the open piece is still to retake, skipped, missing or unread.
 - **Export.** It makes a PDF of the piece, plus CSV files of the text and matches that open in Excel.
 
 Everything runs on your own computer. No page images or text are sent anywhere.
@@ -175,6 +177,7 @@ Some tests use the example photos in `.examples\` and are skipped if that folder
 | `wordlist.py`, `search.py`, `results.py` | word-list matching, search, and stored results |
 | `notes.py`, `geometry.py` | notes, tags, pins and items; mapping pins between the original photo and the page |
 | `covers.py` | suggesting which pages start a new item |
+| `leaving_check.py` | the "before you leave" check of the backup and unresolved pages |
 | `export_pdf.py` | PDF export |
 | `settings.py` | default settings and the app version |
 | `ui/` | the Qt (PySide6) interface |
