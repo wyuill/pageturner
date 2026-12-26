@@ -43,6 +43,8 @@ THEMES = {
         BANNER={"problem": ("#E5484D", "white"), "check": ("#F5A524", "#111"), "info": ("#13263f", "#ECEDEF"),
                 "ok": ("#1f6b46", "white"), "idle": ("#25282d", "#ECEDEF"),
                 "taking": ("#4a4e56", "white")},
+        # names, by kind (checked for colour-blind readers against VIEW_BG; each kind also has its own shape)
+        KIND_C={"person": "#338ced", "place": "#00a888", "org": "#d28e05", "date": "#c04fb8"},
         RADIUS=8,
     ),
     "govuk": dict(
@@ -67,6 +69,7 @@ THEMES = {
         BANNER={"problem": ("#d4351c", "white"), "check": ("#ffdd00", "#0b0c0c"), "info": ("#1d70b8", "white"),
                 "ok": ("#00703c", "white"), "idle": ("#ffffff", "#0b0c0c"),
                 "taking": ("#505a5f", "white")},
+        KIND_C={"person": "#257de0", "place": "#00a383", "org": "#e8590c", "date": "#7b2d8b"},
         RADIUS=0,
     ),
 }
@@ -76,7 +79,7 @@ NAME = "govuk"
 FONT = DARK = BG = PANEL = PANEL2 = BORDER = TEXT = MUTED = GOLD = GOLD_HI = GOLD_DK = INPUT_BG = VIEW_BG = None
 HEADER_BG = HEADER_TEXT = HEADER_MUTED = HEADER_RULE = TAB_ON = PRIMARY = PRIMARY_HI = PRIMARY_SHADOW = ON_PRIMARY = None
 BTN = BTN_HI = BTN_SHADOW = BTN_BORDER = CHECKED_BG = CHECKED_TEXT = TOAST_BG = TOAST_TEXT = TIP_BG = TIP_TEXT = None
-HIT_HL = MAYBE_HL = SEARCH_C = READ_C = UNREAD_C = LEVELS = BANNER = RADIUS = DISABLED = None
+HIT_HL = MAYBE_HL = SEARCH_C = READ_C = UNREAD_C = LEVELS = BANNER = RADIUS = DISABLED = KIND_C = None
 
 
 def use(name):

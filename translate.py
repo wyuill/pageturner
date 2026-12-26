@@ -1,0 +1,158 @@
+"""Translating page text into English: French and German on this computer, other languages with DeepL if you set it up.
+
+On this computer: the OPUS-MT models of the University of Helsinki (installed by language_models.py), about half a second a
+sentence. DeepL: only when you press its button, only the text of that page, with your own key.
+"""
+import hashlib
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+from pages import replace_file
+from search import page_text
+
+LANGUAGES = {"en": "English", "fr": "French", "de": "German", "it": "Italian"}
+LOCAL = ("fr", "de")
+MAX_TOKENS = 220
+_COMMON = {
+    "en": "the of and to in is was were that for with on at by be are from this not have has will it as which been",
+    "fr": "le la les des du et est dans que qui une un pour par sur avec au aux ce cette sont été nous vous ne pas il elle",
+    "de": "der die das und ist nicht mit den dem des ein eine von zu auf für im sich wurde werden sind auch bei nach als wird am",
+    "it": "il lo gli della di che e è un una per con del dei sono nel alla da non si al le ha questo stato delle",
+}
+_COMMON = {k: set(v.split()) for k, v in _COMMON.items()}
+
+
+def detect(text):
+    """"en", "fr", "de", "it", or "" when there is too little to go on."""
+    words = re.findall(r"[^\W\d_]+", text.lower())
+    counts = {k: sum(w in v for w in words) for k, v in _COMMON.items()}
+    best = max(counts, key=counts.get)
+    rest = max(v for k, v in counts.items() if k != best)
+    return best if counts[best] >= 4 and counts[best] >= 0.08 * len(words) and counts[best] > 1.2 * rest else ""
+
+
+def segments(lines):
+    """The page's text as paragraphs of sentences: [[sentence, ...], ...]."""
+    out = []
+    for para in page_text(lines)[0].split("\n"):
+        # not after an abbreviation or a number ("Lt. Smith", "am 13. Dezember")
+        parts = re.split(r"(?<=[^\W\d_]{3}[.!?])\s+(?=[A-ZÀ-Ž0-9])|(?<=[;])\s+", para.strip())
+        parts = [p.strip() for p in parts if p.strip()]
+        if parts:
+            out.append(parts)
+    return out
+
+
+# ---------------------------------------------------------------- on this computer
+class LocalTranslator:
+    def __init__(self, folder, threads=0):
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+        folder = Path(folder)
+        c = json.loads((folder / "config.json").read_text(encoding="utf-8"))
+        self.start, self.end = c["decoder_start_token_id"], c["eos_token_id"]
+        self.shape = (1, c["decoder_attention_heads"], 0, c["d_model"] // c["decoder_attention_heads"])
+        t = json.loads((folder / "tokenizer.json").read_text(encoding="utf-8"))
+        t["normalizer"] = {"type": "NFKC"}                   # the file's own one is empty and does not load
+        self.tok = Tokenizer.from_str(json.dumps(t))
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = threads or max(1, min(4, (os.cpu_count() or 4) // 2))
+        self.enc = ort.InferenceSession(str(folder / "encoder_model_quantized.onnx"), opts, providers=["CPUExecutionProvider"])
+        self.dec = ort.InferenceSession(str(folder / "decoder_model_merged_quantized.onnx"), opts, providers=["CPUExecutionProvider"])
+        self.kept = [o.name for o in self.dec.get_outputs()][1:]
+
+    def translate(self, text):
+        ids = self.tok.encode(text).ids
+        if len(ids) > MAX_TOKENS:                            # a very long run without a full stop: in halves
+            words = text.split()
+            if len(words) > 1:
+                k = len(words) // 2
+                return self.translate(" ".join(words[:k])) + " " + self.translate(" ".join(words[k:]))
+            ids = ids[:MAX_TOKENS - 1] + [self.end]
+        ids = np.array([ids], np.int64)
+        mask = np.ones_like(ids)
+        hidden = self.enc.run(None, {"input_ids": ids, "attention_mask": mask})[0]
+        past = {n.replace("present", "past_key_values"): np.zeros(self.shape, np.float32) for n in self.kept}
+        token, out = self.start, []
+        for step in range(int(ids.shape[1] * 2 + 20)):
+            r = self.dec.run(None, {"input_ids": np.array([[token]], np.int64), "encoder_attention_mask": mask,
+                                    "encoder_hidden_states": hidden, "use_cache_branch": np.array([step > 0]), **past})
+            score = r[0][0, -1]
+            score[self.start] = -np.inf
+            token = int(score.argmax())
+            if token == self.end or (len(out) >= 12 and out[-6:] == out[-12:-6]):        # done, or stuck repeating
+                break
+            out.append(token)
+            for name, value in zip(self.kept, r[1:]):
+                if step == 0 or ".decoder." in name:         # the encoder's part does not change after the first step
+                    past[name.replace("present", "past_key_values")] = value
+        return self.tok.decode(out, skip_special_tokens=True).strip()
+
+
+# ---------------------------------------------------------------- DeepL
+class DeepLError(Exception):
+    pass
+
+
+def deepl(texts, key, url=None):
+    """(translations, language found, e.g. "it"). Raises DeepLError with a reason to show."""
+    url = url or ("https://api-free.deepl.com" if key.endswith(":fx") else "https://api.deepl.com") + "/v2/translate"
+    out, found = [], ""
+    for k in range(0, len(texts), 50):                       # the most DeepL takes at once
+        body = json.dumps({"text": texts[k:k + 50], "target_lang": "EN-GB"}).encode("utf-8")
+        req = urllib.request.Request(url, data=body, headers={"Authorization": f"DeepL-Auth-Key {key}",
+                                                              "Content-Type": "application/json", "User-Agent": "PageTurner"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                got = json.load(r)["translations"]
+        except urllib.error.HTTPError as e:
+            raise DeepLError({403: "DeepL did not accept the key. Check it in Settings, Names and translation.",
+                              456: "This month's free DeepL allowance is used up.",
+                              429: "DeepL is busy. Try again in a minute."}.get(e.code, f"DeepL answered with an error ({e.code}).")) from e
+        except (OSError, ValueError, KeyError) as e:
+            raise DeepLError(f"DeepL could not be reached ({e}).") from e
+        out += [t["text"] for t in got]
+        found = found or got[0].get("detected_source_language", "").lower()
+    if len(out) != len(texts):
+        raise DeepLError("DeepL sent back an incomplete answer.")
+    return out, found
+
+
+# ---------------------------------------------------------------- kept on disk
+def _file(cfg, prefix, pg):
+    return Path(cfg["base_dir"]) / "_translations" / prefix / f"{Path(pg['file']).stem}.json"
+
+
+def _key(pg):
+    return hashlib.sha1("\n".join(l["text"] for l in pg["ocr"]["lines"]).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def saved(cfg, prefix, pg):
+    """{"by", "language", "paragraphs": [[[original, English], ...], ...]}, or None if the page has not been translated
+    or has been read again since."""
+    try:
+        d = json.loads(_file(cfg, prefix, pg).read_text(encoding="utf-8"))
+        return d if d["key"] == _key(pg) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def save(cfg, prefix, pg, by, language, paragraphs):
+    p = _file(cfg, prefix, pg)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    d = {"key": _key(pg), "by": by, "language": language, "paragraphs": paragraphs}
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    replace_file(tmp, p)
+    return d
+
+
+def translate_page(pg, one):
+    """[[[original, English], ...], ...] with one(sentence) -> English."""
+    return [[[s, one(s)] for s in para] for para in segments(pg["ocr"]["lines"])]

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QWidget)
 
 import deep_read
+import secret
 from phone import PhoneError
 from settings import PRIVATE_KEYS, SHARED_PATH, export_cfg, save_cfg
 
@@ -210,6 +211,25 @@ class SettingsDialog(QDialog):
         self.files.setToolTip("Optional spreadsheet with a 'Reference' column; its entries appear in the Piece box.")
         tabs.addTab(page, "Text reading")
 
+        # ---- Names and translation
+        page, f = form()
+        fn = check(f, "find_names", "Find people, places, organisations and dates in the background",
+                   "For Analysis: Names, Network and searching by meaning. Runs on this computer, when it has nothing else to read.")
+        fn.setChecked(bool(c.get("find_names", True)))
+        note = QLabel("French and German are translated on this computer. For other languages you can add a <b>DeepL</b> key (a free one is "
+                      "called DeepL API Free). A page's text is sent to DeepL only when you press <b>Send to DeepL</b>.")
+        note.setWordWrap(True)
+        f.addRow(note)
+        self.deepl = QLineEdit()
+        self.deepl.setEchoMode(QLineEdit.EchoMode.Password)
+        self.had_key = bool(secret.load("deepl"))
+        self.deepl.setPlaceholderText("A key is saved. Type a new one to replace it" if self.had_key else "Paste your key here")
+        add(f, "deepl_key", "DeepL key:", self.deepl, "Kept on this computer, encrypted for your Windows account. It is not in the settings files.")
+        self.forget = QCheckBox("Forget the saved key")
+        self.forget.setVisible(self.had_key)
+        f.addRow("", self.forget)
+        tabs.addTab(page, "Names and translation")
+
         # ---- Advanced
         page, f = form()
         note = QLabel("These control automatic photos. Change them only if photos are taken too early, too late or not at all.")
@@ -292,8 +312,13 @@ class SettingsDialog(QDialog):
         c["base_dir"], c["backup_dir"] = base, self.backup.text().strip()
         for k in ("auto_crop", "audio_cues", "check_framing", "check_obstruction", "check_blur", "check_duplicate",
                   "pause_on_problem", "pause_on_warning", "wait_for_whole_page", "wait_for_turn", "phone_banner", "deep_read", "deep_read_other",
-                  "suggest_items", "pdf_notes"):
+                  "suggest_items", "pdf_notes", "find_names"):
             c[k] = w[k].isChecked()
+        try:
+            if self.deepl.text().strip() or self.forget.isChecked():
+                secret.save("deepl", self.deepl.text().strip())
+        except (OSError, AttributeError) as e:
+            QMessageBox.warning(self, "Settings", f"The DeepL key could not be saved ({e}).")
         c["deep_read_threads"] = int(w["deep_read_threads"].value())
         c["archive_name"], c["citation_format"] = w["archive_name"].text().strip(), w["citation_format"].text().strip()
         for k in ("crop_margin", "ocr_rot180_conf", "motion_threshold", "still_threshold", "still_seconds", "cooldown",
@@ -317,6 +342,7 @@ class SettingsDialog(QDialog):
         c["adb_path"] = w["adb_path"].text().strip() or "adb"
         c["serial"] = w["serial"].text().strip()
         save_cfg(c)
+        self.ctl.names.changed()
         self.ctl.eng.vf = None
         if self.words.text().strip() and self.words.text().strip() != (c.get("word_list") or "") or \
            (self.words.text().strip() and not self.ctl.hub.terms):

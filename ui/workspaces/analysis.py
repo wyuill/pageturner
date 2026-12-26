@@ -1,7 +1,7 @@
 """Analysis: tools that work on the text of the pages that have been read.
 
-Tabs: Search · Matches (every word-list match in its sentence) · Full text · Names and places (coming soon) ·
-Translation (coming soon). Every list shows a thumbnail beside each page; click it (or the page name) to open the
+Tabs: Search · Matches (every word-list match in its sentence) · Full text · Dates · Names and Network
+(names_tabs.py) · Translation (translation_tab.py). Every list shows a thumbnail beside each page; click it (or the page name) to open the
 page big with its text, and move to the pages before and after.
 
 To add a tool: write a QWidget with an optional refresh() and add it in AnalysisWorkspace.__init__."""
@@ -10,14 +10,16 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QPixmap, QTextDocument
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 import dates
+import entities
 from results import all_hits
 from search import page_text, search_pages, sentence_context, span_box
 from ui import icons, theme
 from ui.widgets.filmstrip import ThumbCache
+from ui.widgets.granularity import Granularity
 from ui.workspaces.base import Workspace
 
 THUMB_W = 78
@@ -150,11 +152,26 @@ class SearchTab(_Tab):
         self.all.setToolTip("Search every piece in the save folder, not just the current one")
         self.top.addWidget(self.fuzzy)
         self.top.addWidget(self.all)
+        near = QHBoxLayout()
+        self.meaning = QCheckBox("Also search by meaning")
+        self.meaning.setChecked(True)
+        self.meaning.setToolTip("Uses the names and dates found on the pages:<br><b>Apulia</b> also finds Bari; <b>March 1945</b> also finds 12.3.45; "
+                                "<b>XIII Corps</b> also finds 13 Corps.<br>The sliders widen it: with Places at Region, <b>Bari</b> finds "
+                                "everywhere in Apulia.")
+        near.addWidget(self.meaning)
+        self.place, self.date = Granularity("place", "town"), Granularity("date", "day")
+        for w in (self.place, self.date):
+            near.addWidget(w)
+            w.changed.connect(lambda _v: self.timer.start())
+            self.meaning.toggled.connect(w.setEnabled)
+        near.addStretch()
+        self.lay.insertLayout(1, near)
         self.info.setText("Only pages whose text has been read can be searched. Click a page to see it with its text.")
         self.timer = QTimer(self, singleShot=True, interval=250, timeout=self.refresh)
         self.q.textChanged.connect(lambda _t: self.timer.start())
         self.q.returnPressed.connect(self.refresh)
         self.fuzzy.toggled.connect(lambda _b: self.refresh())
+        self.meaning.toggled.connect(lambda _b: self.refresh())
         self.all.toggled.connect(lambda _b: self.refresh())
 
     def focus_box(self):
@@ -180,7 +197,9 @@ class SearchTab(_Tab):
                 o["lines"] = o["lines"] + [{"text": t, "box": [0, 0, 0, 0]} for t in texts]
         pages = [(pfx, n, o) for (pfx, n), o in found.items()]
         res = search_pages(q, pages, self.fuzzy.isChecked())
-        self.info.setText(f"{len(res)} page{'s' if len(res) != 1 else ''} found in {len(pages)} read page{'s' if len(pages) != 1 else ''}."
+        meant, more_pages = self._by_meaning(q, res, {(p, n) for p, n, _o in pages})
+        self.info.setText((f"\u201c{q}\u201d taken as {meant}, which adds {more_pages} page{'s' if more_pages != 1 else ''}. " if more_pages else "")
+                          + f"{len(res)} page{'s' if len(res) != 1 else ''} found in {len(pages)} read page{'s' if len(pages) != 1 else ''}."
                           + (f" Showing the first {MAX_ROWS}." if len(res) > MAX_ROWS else ""))
         out = []
         for r in res[:MAX_ROWS]:
@@ -193,12 +212,44 @@ class SearchTab(_Tab):
             line = r["line"]
             k = line.lower().find(q.lower())
             text = mark(line, k, k + len(q)) if k >= 0 else html.escape(line)
-            tag = "" if r["tag"] == "exact" else f" <span style='color:{theme.MUTED}'>(similar: {html.escape(r['tag'])})</span>"
+            tag = "" if r["tag"] == "exact" else f" <span style='color:{theme.MUTED}'>({'mentions' if r.get('meant') else 'similar'}: {html.escape(r['tag'])})</span>"
+            if r.get("meant"):
+                a, b = r["meant"]
+                text = mark(line, a, b)
             more = f" <span style='color:{theme.MUTED}'>\u00b7 {r['lines']} lines</span>" if r["lines"] > 1 else ""
             out.append(row(self.list.thumb(ref, f"open:{i}"),
                            f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, r['prefix'])}Page {r['n']}</b></a>"
                            f"{tag}{more}<br>{text}"))
         self.list.set_rows("".join(out))
+
+
+    def _by_meaning(self, q, res, allowed):
+        """Add to the results the pages that mention the same place, date or name in other words. Exact finds stay first, then
+        these, then similar spellings. Returns (what the search was taken to mean, pages added)."""
+        if not self.meaning.isChecked():
+            return "", 0
+        ix = self.ctl.names
+        meant, mentions = entities.related(q, ix.names, ix.gaz, self.place.value(), self.date.value())
+        exact = {(r["prefix"], r["n"]) for r in res if r["tag"] == "exact"}
+        by = {}
+        for m in mentions:
+            if (m[0], m[1]) in allowed - exact:
+                by.setdefault((m[0], m[1]), []).append(m)
+        new = []
+        for (prefix, n), ms in sorted(by.items()):
+            pg = self.ctl.hub.get(prefix, n)
+            boxes, first = [], None
+            for _p, _n, where, li, a, b, text in ms:
+                lines = (pg.get("deep") or {}).get("lines", []) if where == "deep" else pg["ocr"]["lines"]
+                if li < len(lines) and lines[li]["text"][a:b] == text:
+                    boxes.append({"box": span_box(lines[li], a, b), "strength": "SEARCH"})
+                    first = first or (lines[li]["text"], a, b, text)
+            if first:
+                new.append({"prefix": prefix, "n": n, "score": 95, "tag": first[3], "line": first[0], "meant": first[1:3], "boxes": boxes,
+                            "lines": len(boxes)})
+        added = {(r["prefix"], r["n"]) for r in new}
+        res[:] = [r for r in res if r["tag"] == "exact"] + new + [r for r in res if r["tag"] != "exact" and (r["prefix"], r["n"]) not in added]
+        return meant, len(new)
 
 
 class MatchesTab(_Tab):
@@ -416,34 +467,6 @@ class FullTextTab(_Tab):
         self.main.toast.show_message(f"Saved {Path(p).name}")
 
 
-class ComingSoon(QWidget):
-    def __init__(self, title, text, icon):
-        super().__init__()
-        lay = QVBoxLayout(self)
-        lay.addStretch()
-        f = QFrame()
-        f.setObjectName("panel")
-        f.setMaximumWidth(620)
-        fl = QVBoxLayout(f)
-        fl.setContentsMargins(28, 24, 28, 24)
-        ic = QLabel()
-        ic.setPixmap(icons.pixmap(icon, theme.MUTED, 40))
-        fl.addWidget(ic)
-        t = QLabel(f"{title} <span style='background:{theme.level_tint('info')}; font-size:10pt'>&nbsp;COMING SOON&nbsp;</span>")
-        t.setStyleSheet("font-size: 16pt; font-weight: 700;")
-        fl.addWidget(t)
-        d = QLabel(text)
-        d.setWordWrap(True)
-        d.setStyleSheet("font-size: 12pt;")
-        fl.addWidget(d)
-        h = QHBoxLayout()
-        h.addStretch()
-        h.addWidget(f)
-        h.addStretch()
-        lay.addLayout(h)
-        lay.addStretch()
-
-
 class AnalysisWorkspace(Workspace):
     title = "Analysis"
     tooltip = "Search the text, see every word-list match in context, read the full text (Ctrl+F)"
@@ -458,20 +481,22 @@ class AnalysisWorkspace(Workspace):
         self.matches = MatchesTab(ctl, main)
         self.full = FullTextTab(ctl, main)
         self.dates = DatesTab(ctl, main)
-        self.tabs.addTab(self.search, icons.icon("search"), "Search")
-        self.tabs.addTab(self.matches, icons.icon("star"), "Matches")
-        self.tabs.addTab(self.full, icons.icon("text"), "Full text")
-        self.tabs.addTab(self.dates, icons.icon("text"), "Dates")
-        self.tabs.addTab(ComingSoon("Names and places",
-                                    "Find the people, places, organisations and dates mentioned in the text automatically "
-                                    "(named entity recognition), and list every page each one appears on.", "phone"),
-                         "Names and places")
-        self.tabs.addTab(ComingSoon("Translation",
-                                    "Translate the text of a page (for example old French, German or Latin) into English, "
-                                    "shown beside the original.", "sync"), "Translation")
+        self.tabs.addTab(self.search, icons.icon("search", checked_color=theme.TEXT), "Search")
+        self.tabs.addTab(self.matches, icons.icon("star", checked_color=theme.TEXT), "Matches")
+        self.tabs.addTab(self.full, icons.icon("text", checked_color=theme.TEXT), "Full text")
+        self.tabs.addTab(self.dates, icons.icon("calendar", checked_color=theme.TEXT), "Dates")
+        from ui.workspaces.names_tabs import NamesTab, NetworkTab       # here, as they build on _Tab above
+        from ui.workspaces.translation_tab import TranslationTab
+        self.names = NamesTab(ctl, main)
+        self.network = NetworkTab(ctl, main)
+        self.translation = TranslationTab(ctl, main)
+        self.tabs.addTab(self.names, icons.icon("lines", checked_color=theme.TEXT), "Names")
+        self.tabs.addTab(self.network, icons.icon("network", checked_color=theme.TEXT), "Network")
+        self.tabs.addTab(self.translation, icons.icon("sync", checked_color=theme.TEXT), "Translation")
         self.tabs.setTabToolTip(3, "Every date written on the pages, in date order")
-        for i in (4, 5):
-            self.tabs.setTabToolTip(i, "Coming soon")
+        self.tabs.setTabToolTip(4, "People, places, organisations and dates found on the pages, with their different spellings together")
+        self.tabs.setTabToolTip(5, "Which names join which documents, as a picture")
+        self.tabs.setTabToolTip(6, "A page's text beside its English translation")
         self.tabs.setTabToolTip(0, "Find words in the text of the pages")
         self.tabs.setTabToolTip(1, "Every word-list match, in the sentence it was found in")
         self.tabs.setTabToolTip(2, "All the text of this piece, page by page")
@@ -484,7 +509,7 @@ class AnalysisWorkspace(Workspace):
         ctl.page_removed.connect(lambda _n: self._dirty.start())
 
     def _refresh_lists(self):
-        for t in (self.matches, self.full, self.dates):
+        for t in (self.matches, self.full, self.dates, self.translation):
             t.mark_dirty()
         if self.search.q.text().strip():
             self.search.mark_dirty()

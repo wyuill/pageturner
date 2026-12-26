@@ -7,4 +7,5 @@ onnxruntime>=1.17
 rapidfuzz>=3.0
 openpyxl>=3.1
 img2pdf>=0.5
+tokenizers>=0.22,<1
 pytest>=8.0

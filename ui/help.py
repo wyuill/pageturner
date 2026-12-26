@@ -182,16 +182,51 @@ puts the pages back (until PageTurner is closed; pages you have changed since ar
 <a name='analysis'></a><h2>Analysis</h2>
 <table>
 <tr><td><b>Search</b></td><td>Find a name, number or word in the text (Ctrl+F). <i>Similar spellings</i> also finds words read with
-small mistakes or that sound alike (Smith / Smyth). <i>All pieces</i> searches everything in the save folder.</td></tr>
+small mistakes or that sound alike (Smith / Smyth). <i>All pieces</i> searches everything in the save folder.
+<i>Also search by meaning</i> uses the names and dates found on the pages, so you need not think of every way of writing something:
+<b>Apulia</b> also finds Bari, <b>March 1945</b> also finds 12.3.45, <b>Leghorn</b> also finds Livorno. The two sliders widen it:
+with <i>Places</i> at Region, <b>Bari</b> finds everywhere in Apulia; with <i>Dates</i> at Quarter, <b>12 March 1945</b> finds
+January to March.</td></tr>
 <tr><td><b>Matches</b></td><td>Every word-list match, shown in the sentence it was found in, with a picture of the page.</td></tr>
 <tr><td><b>Full text</b></td><td>All the text of the piece, page by page. <i>Save as text file</i> writes it to one file.</td></tr>
 <tr><td><b>Dates</b></td><td>Every date written on the pages, in date order, so you can go straight to (say) 6 June 1944.
 Day before month. A date without a year (12 Mar) is listed
 only where the page gives exactly one year elsewhere, and is marked as assumed; so a date missing here may still be in the diary. Read errors happen, so check against the photo.</td></tr>
-<tr><td><b>Names and places, Translation</b></td><td>Coming soon.</td></tr>
+<tr><td><b>Names</b></td><td>The people, places, organisations and dates found on the pages, with their different spellings put
+together. Click one to see every mention.</td></tr>
+<tr><td><b>Network</b></td><td>Which names join which documents, as a picture.</td></tr>
+<tr><td><b>Translation</b></td><td>A page's text beside its English translation.</td></tr>
 </table>
 <p>Click a page picture or name to open it big, with its text beside it. Use <b>Previous</b> / <b>Next</b> (or &larr; &rarr;) to move
 through the list, and <b>Open in Review</b> to fix it.</p>
+
+<h3>Names</h3>
+<p>Names are looked for in the background when nothing is waiting to be read, about a second a page. A small language model finds
+them, helped by ranks (<i>Lt. Col. Smith</i>), unit numbers and your word list, and places are looked up in a list of the world's
+towns. For this, press <b>Download</b> at the top of the tab once (about 130 MB); it all runs on this computer. Without it, only
+ranks, unit numbers and your word list are used.</p>
+<p>It works from text that is often misread, so <b>names are missed, and some are wrong</b>. Use it to find pages, then check the
+photo. <b>Right-click a name</b> to say it is the same as another, is really a place (or person, or organisation), or is not a name
+at all. <b>Corrections&hellip;</b> lists what you have changed, and any of it can be taken back.</p>
+<p>The deep read makes up names and dates where it cannot read a page. Names that only it has seen are left out unless you tick
+<b>Include deep-read only</b>.</p>
+<h3>Network</h3>
+<p>White pages are documents. Each kind of name has its own colour and shape: people are circles, places diamonds, organisations
+squares, dates triangles. A <b>bigger</b> shape is mentioned more often, and a <b>thicker</b> line means more mentions in that
+document. Click a shape to see what it joins and every mention of it. Scroll to zoom, drag to move.</p>
+<ul>
+<li><b>Places</b> and <b>Dates</b> sliders: how near two must be to count as the same. At <i>Region</i>, Bari and Brindisi are
+both Apulia; at <i>Wider region</i>, both are Southern Europe. Today's borders are used, so Split is in Croatia, and meets
+Yugoslavia at <i>Wider region</i>. Dates go from day to week, month, quarter and year.</li>
+<li><b>Documents</b>: pieces, the items you marked in Review, or single pages.</li>
+<li><b>Names joined to each other</b>: a thicker line means more pages with both names on them.</li>
+<li><b>Only names in 2 or more documents</b>: untick it to see names that join nothing.</li>
+</ul>
+<h3>Translation</h3>
+<p>French and German are translated <b>on this computer</b>, after one download (about 225 MB). For other languages, add a <b>DeepL</b>
+key in Settings, Names and translation. DeepL is a website with a free allowance: when you press <b>Send to DeepL</b>, <b>the
+text of that page is sent to them</b>, and with a free key they may keep it. Nothing is sent unless you press that button, and photos never are.
+Misread words give odd translations, so check anything you rely on.</p>
 
 <a name='lists'></a><h2>Word list and file list</h2>
 <p>From the &#9881; menu: <b>Save blank word list and file list templates</b>, fill them in, then <b>Load</b> them.</p>
@@ -275,6 +310,8 @@ archive name and layout in Settings.</td></tr>
 <tr><td><b>_export</b></td><td>the PDF and its summary</td></tr>
 <tr><td><b>_ocr</b>, <b>ocr_pages.csv</b>, <b>matches.csv</b></td><td>the text read from each page, and every word-list match (open in Excel)</td></tr>
 <tr><td><b>_deep</b></td><td>the deep read of each page's hard parts (matches.csv marks its finds "deep read")</td></tr>
+<tr><td><b>_names</b></td><td>the names found on each page, and your corrections to them (corrections are also copied to the backup)</td></tr>
+<tr><td><b>_translations</b></td><td>the translations you have made</td></tr>
 <tr><td><b>capture_log.csv</b></td><td>a line for every photo taken</td></tr>
 <tr><td><b>_notes</b>, <b>notes.csv</b></td><td>your notes, tags, pins and items (also copied to the backup)</td></tr>
 </table>

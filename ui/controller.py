@@ -17,6 +17,8 @@ import deep_read
 import export_pdf
 import file_list
 import geometry
+import language_models
+import name_index
 import ocr
 import phone_banner
 import results
@@ -53,6 +55,8 @@ class Controller(QObject):
     highlight_changed = Signal(str)      # "all" / "matches" / "none"
     words_changed = Signal()             # the piece's own highlighted words
     redetect_done = Signal(int)          # pages redone by "re-detect all"
+    names_changed = Signal()             # the people, places, organisations and dates found, or how far finding them has got
+    models_changed = Signal(str)         # language models were installed ("" = fine, else what went wrong)
 
     def __init__(self, cfg, phone, demo=False):
         super().__init__()
@@ -68,6 +72,10 @@ class Controller(QObject):
         # the slower, better reader for handwriting: only when the fast reader is idle, at idle priority
         self.deep = deep_read.DeepReader(cfg, self._on_deep, can_run=self._deep_can_run,
                                          on_state=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))
+        self.names = name_index.NameIndex(cfg, self.hub, can_run=self._deep_can_run,
+                                          on_change=lambda: self.ev.put({"type": "call", "fn": self.names_changed.emit}),
+                                          on_error=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))
+        self.installing = False
         self.queued, self.seen_errors = set(), set()
         self.ocr_avg = 5.0               # seconds per page for the fast reader, learnt as it goes (time estimates)
         self.ocr_failed = set()          # (prefix, n) the reader gave up on: not retried by catch-up, only by hand
@@ -96,12 +104,16 @@ class Controller(QObject):
         self._last_step = None
         self.redetecting = False
         self.deep_tried = set()           # other pieces' pages already handed to the deep read
+        for s in (self.page_updated, self.page_removed, self.pages_reset, self.text_changed):
+            s.connect(self._names_soon)
+        self._names_timer = QTimer(self, singleShot=True, interval=3000, timeout=self.names.changed)
         self._notes_csv = QTimer(self, singleShot=True, interval=1500, timeout=self.write_notes_csv)
 
     # ------------------------------------------------------------------ lifecycle
     def start(self):
         self.svc.start()
         self.hub.load_saved()
+        self.names.start()
         self.eng.start()
         if self.phone_banner and self.phone_banner.enabled():
             self.phone_banner.hide()             # clear one left over from last time, until the camera picture is found
@@ -123,6 +135,7 @@ class Controller(QObject):
         self.eng.stop = True
         self.svc.stop()
         self.deep.stop()
+        self.names.stop()
         try:
             self.eng.phone.restore_stay_awake()
         except Exception:
@@ -131,6 +144,46 @@ class Controller(QObject):
             self._notes_csv.stop()
             self.write_notes_csv()
         self.hub.flush()
+
+    # ------------------------------------------------------------------ names (see name_index.py)
+    def _names_soon(self, *_):
+        """Text or matches changed: look for names again once things have settled (not after every page of a batch)."""
+        self.names.first = self.eng.prefix
+        if not self._names_timer.isActive():
+            self._names_timer.start()
+
+    def correct_names(self, changes):
+        """Your corrections to the names found. Returns the changes that would undo them, or None if they were not saved."""
+        try:
+            before = self.names.store.corrections()
+            self.names.correct(changes)
+        except OSError as e:
+            self._log(f"Your correction was not saved ({e}).", "check")
+            return None
+        return {k: before.get(k) for k in changes}
+
+    def install_models(self, parts):
+        """Download language models in the background."""
+        if self.installing:
+            return
+        self.installing = True
+
+        def go():
+            error = ""
+            try:
+                language_models.install(self.cfg, parts, lambda text, done, total: self.ev.put(
+                    {"type": "busy", "text": text, "done": done, "total": total}))
+            except Exception as e:
+                error = str(e)
+
+            def finished():
+                self.installing = False
+                self.busy.emit("", 0, 0)
+                self._log(f"The download did not finish: {error}" if error else "Language models installed.", "check" if error else "ok")
+                self.names.reload_tools()
+                self.models_changed.emit(error)
+            self.ev.put({"type": "call", "fn": finished})
+        threading.Thread(target=go, daemon=True).start()
 
     # ------------------------------------------------------------------ book
     def _wait_for_redetect(self):

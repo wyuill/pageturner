@@ -8,7 +8,7 @@ CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as yo
 SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
-                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split")
+                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "deepl_agreed")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device
@@ -56,6 +56,10 @@ DEFAULTS = {
     "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
     "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again
     "deep_read_dir": "",           # where llama/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)
+    "find_names": True,            # find people, places, organisations and dates in the background (see name_index.py)
+    "names_place_level": "town",   # Network and Search: how near two places must be to count as one (see places.LEVELS)
+    "names_date_size": "month",    # Network: how near two dates must be ("day", "week", "month", "quarter", "year")
+    "deepl_agreed": False,         # you have been told that DeepL is sent the text of the page
     "word_list": "",
     "file_list": "",
     "check_blur": True,

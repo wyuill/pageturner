@@ -35,10 +35,16 @@ pages mention the names, numbers or units you are looking for.
 - **Before you leave.** One check (settings menu) that the backup of every piece is complete and identical, and that
   nothing in the open piece is still to retake, skipped, missing or unread.
 - **Date index.** Analysis → Dates lists every dated entry in date order, e.g. to find a day in a war diary.
+- **Names and network.** People, places, organisations and dates are found on the pages, with their different spellings
+  put together. Analysis → Network draws how they join your documents: bigger means mentioned more often. Sliders set how
+  near two places (town, county, region, country, wider region) or dates (day to year) must be to count as the same.
+- **Search by meaning.** *Apulia* also finds Bari, *March 1945* also finds 12.3.45 and *XIII Corps* also finds 13 Corps.
+- **Translation.** French and German into English on your own computer; other languages through DeepL, with your own key.
 - **Copy citation** (Ctrl+Shift+C). A reference for the page or selected pages, ready to paste into your notes.
 - **Export.** It makes a PDF of the piece, plus CSV files of the text and matches that open in Excel.
 
-Everything runs on your own computer. No page images or text are sent anywhere.
+Everything runs on your own computer, and no page images or text are sent anywhere, with one exception that is off until
+you set it up: if you add a DeepL key and press **Send to DeepL**, the text of that page is sent to DeepL.
 
 ## What you need
 
@@ -69,6 +75,13 @@ To use the deep read, install it as well. This downloads llama.cpp and the Qwen3
 The files go to `%LOCALAPPDATA%\PageTurner\engines`, not the project folder, so a OneDrive-synced folder doesn't
 have to sync 2 GB. If you already have the `.gguf` files, run `--models-from DIR` to copy them instead of
 downloading. To install somewhere else, run `--dest DIR` and set `deep_read_dir` to that folder.
+
+To use names, places and translation, press **Download** at the top of Analysis → Names and Analysis → Translation, or run
+this, which downloads all of it (about 350 MB):
+
+```bat
+.venv\Scripts\python tools\get_language_models.py
+```
 
 ## Running
 
@@ -157,6 +170,8 @@ Photos go to the save folder (default
 | `_notes\`, `notes.csv` | notes, tags, pins and items (in the save folder, not the piece's folder) |
 | `_ocr\`, `ocr_pages.csv`, `matches.csv` | the text read from each page, and every word-list match |
 | `_deep\` | the deep read of each page's hard parts |
+| `_names\` | the names found on each page, and your corrections to them (in the save folder) |
+| `_translations\` | the translations you have made (in the save folder) |
 | `capture_log.csv` | one line for every photo taken |
 
 ## Running the tests
@@ -181,9 +196,20 @@ Some tests use the example photos in `.examples\` and are skipped if that folder
 | `covers.py` | suggesting which pages start a new item |
 | `leaving_check.py` | the "before you leave" check of the backup and unresolved pages |
 | `dates.py` | finding dates on pages for the date index |
+| `ner.py`, `places.py`, `entities.py`, `name_index.py` | finding names, where places are, putting spellings together and the network, and doing it in the background |
+| `translate.py`, `secret.py` | translation on this computer or by DeepL, and keeping the DeepL key encrypted |
+| `language_models.py` | what the name finder and translation need, and downloading it |
 | `citation.py` | the reference copied for the pages you are looking at |
 | `export_pdf.py` | PDF export |
 | `settings.py` | default settings and the app version |
 | `ui/` | the Qt (PySide6) interface |
-| `tools/` | deep-reader installer, page-detection scoring and corner marking |
+| `tools/` | deep-reader and language-model installers, page-detection scoring and corner marking |
 | `tests/` | pytest tests |
+
+## Credits for downloaded parts
+
+- Name finder: [bert-base-NER](https://huggingface.co/dslim/bert-base-NER) by David S. Lim, as converted by Xenova.
+- French and German to English: [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) by the University of Helsinki, as
+  converted by Xenova.
+- List of places: [GeoNames](https://www.geonames.org/), licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
