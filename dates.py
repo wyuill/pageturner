@@ -5,8 +5,9 @@ is listed only if the page gives exactly one year elsewhere, and is marked as as
 1914-19 or 1937-49; other figures there are usually not years at all. French, German and Italian months are known, and so
 are the date-time groups of signals ("121900A DEC 44") and common misreadings of a month between a day and a year ("3 hug 45").
 """
+import heapq
 import re
-from datetime import date, timedelta
+from datetime import date
 
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -85,24 +86,74 @@ def find_without_year(text, taken=()):
     return out
 
 
-PERIODS = ("day", "week", "month", "quarter", "year")
+# How near two dates must be to count together, in days. Not calendar weeks or years: 28 December 1944 is a week from
+# 3 January 1945, and nearly a year from 3 January 1944.
+WITHIN = {"day": 0, "week": 7, "month": 31, "quarter": 92, "year": 366}
+PERIODS = tuple(WITHIN)
 
 
-def period(key, size):
-    """(sortable key, label) of the day, week, month, quarter or year a date falls in. "March 1944" cannot be placed in
-    a day or week, so it stays March 1944 there."""
+def span(key):
+    """(first, last) day a date can mean, as day numbers: "March 1944" is any day of that March."""
     y, m, d = key
-    if size == "year":
-        return (y, 0, 0), str(y)
-    if size == "quarter":
-        q = (m - 1) // 3
-        return (y, 3 * q + 1, 0), f"{NAMES[3 * q][:3]}\u2013{NAMES[3 * q + 2][:3]} {y}"
-    if size == "month" or not d:
-        return (y, m, 0), f"{NAMES[m - 1]} {y}"
-    if size == "week":
-        monday = date(y, m, d) - timedelta(days=date(y, m, d).weekday())
-        return (monday.year, monday.month, monday.day), f"Week of {label((monday.year, monday.month, monday.day))}"
-    return key, label(key)
+    first = date(y, m, d or 1).toordinal()
+    return first, first if d else date(y + m // 12, m % 12 + 1, 1).toordinal() - 1
+
+
+def near(key, first, last):
+    """Whether a date certainly falls in these days: for "March 1944", all of March must."""
+    a, b = span(key)
+    return first <= a and b <= last
+
+
+def _span_label(first, last):
+    a, b = date.fromordinal(first), date.fromordinal(last)
+    if a.day == 1 and date.fromordinal(last + 1).day == 1:                      # whole months
+        if (a.year, a.month) == (b.year, b.month):
+            return f"{NAMES[a.month - 1]} {a.year}"
+        return f"{NAMES[a.month - 1][:3]}{f' {a.year}' if a.year != b.year else ''} \u2013 {NAMES[b.month - 1][:3]} {b.year}"
+    if a == b:
+        return label((a.year, a.month, a.day))
+    if (a.year, a.month) == (b.year, b.month):
+        return f"{a.day}\u2013{b.day} {NAMES[a.month - 1]} {a.year}"
+    return (f"{a.day} {NAMES[a.month - 1][:3]}{f' {a.year}' if a.year != b.year else ''} \u2013 "
+            f"{b.day} {NAMES[b.month - 1][:3]} {b.year}")
+
+
+def groups(keys, size):
+    """{date: (group id, label)}. The nearest dates are put together first, and no group is longer than the size, so any
+    two dates in one are within it of each other. A date without a day stays by itself below "month"."""
+    limit, keys = WITHIN[size], sorted(set(keys))
+    runs = {}                                    # number -> [first, last, dates], in order of time
+    for i, (ends, key) in enumerate(sorted((span(k), k) for k in keys)):
+        runs[i] = [*ends, [key]]
+    order = [i for i in runs if limit and (runs[i][2][0][2] or limit >= WITHIN["month"])]
+    after, before = dict(zip(order, order[1:])), dict(zip(order[1:], order))
+
+    def together(i, j):
+        return max(runs[i][1], runs[j][1]) - runs[i][0]
+    heap = [(together(i, j), i, j) for i, j in after.items()]
+    heapq.heapify(heap)
+    while heap:
+        length, i, j = heapq.heappop(heap)
+        if length > limit:
+            break
+        if i not in runs or after.get(i) != j or together(i, j) != length:
+            continue                             # one of them has been joined to another since
+        _first, last, more = runs.pop(j)
+        runs[i] = [runs[i][0], max(runs[i][1], last), runs[i][2] + more]
+        k = after.pop(j, None)
+        after.pop(i)
+        if k is not None:
+            after[i], before[k] = k, i
+            heapq.heappush(heap, (together(i, k), i, k))
+        if i in before:
+            heapq.heappush(heap, (together(before[i], i), before[i], i))
+    out = {}
+    for first, last, ks in runs.values():
+        name = label(ks[0]) if len(ks) == 1 else _span_label(first, last)
+        for k in ks:
+            out[k] = (f"{first}-{last}", name)
+    return out
 
 
 def label(key):

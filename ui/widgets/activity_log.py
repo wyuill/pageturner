@@ -75,11 +75,10 @@ class RowDelegate(QStyledItemDelegate):
         top = QRect(r.left(), r.top(), r.width(), min(r.height(), 30))     # time + badge sit on the first line
         strong = QColor(theme.level_color(lv) if lv != "info" else theme.BORDER)
         # only what needs a look is tinted; ordinary events are plain rows with a rule between them
-        if lv in ("problem", "check", "maybe", "hit") or (lv == "ok" and theme.DARK):
+        if lv in ("problem", "check", "maybe", "hit"):
             p.fillRect(r, QColor(theme.level_tint(lv)))
             p.fillRect(QRect(r.left(), r.top(), 4, r.height()), strong)
-        if not theme.DARK:
-            p.fillRect(QRect(r.left(), r.bottom(), r.width(), 1), QColor(theme.PANEL2))
+        p.fillRect(QRect(r.left(), r.bottom(), r.width(), 1), QColor(theme.PANEL2))
         if opt.state & QStyle.StateFlag.State_MouseOver:
             hl = QColor(theme.GOLD)
             hl.setAlpha(40)

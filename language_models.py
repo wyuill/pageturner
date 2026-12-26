@@ -3,14 +3,17 @@
 They live beside the deep reader's files (%LOCALAPPDATA%/PageTurner/engines/language), outside the app folder. Every
 download is a plain file from a fixed version on Hugging Face or from GeoNames; nothing about you or your pages is sent.
 """
+import hashlib
 import io
+import os
 import shutil
+import subprocess
 import urllib.request
 import zipfile
 from pathlib import Path
 
 import places
-from deep_read import engine_dir
+from deep_read import FILES, NO_WINDOW, engine_dir
 
 _HF = "https://huggingface.co/Xenova/{repo}/resolve/{rev}/{file}"
 _GEO = "https://download.geonames.org/export/dump/"
@@ -90,6 +93,50 @@ def install(cfg, parts, progress=lambda text, done, total: None):
                     _fetch(_HF.format(repo=repo, rev=rev, file=file), target, step)
         done += PARTS[p][1]
     progress("", total, total)
+
+
+# llama.cpp for the graphics chip: a fixed version, checked against its published fingerprint
+GRAPHICS_URL = "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-vulkan-x64.zip"
+GRAPHICS_SHA = "70f13a8bc7fe9cc9372e919aa3dbbe65597384378066acbbb4ccd37a044ade74"
+GRAPHICS_MB = 31
+
+
+def install_graphics(cfg, progress=lambda text, done, total: None):
+    """Download the deep reader's program for the graphics chip. The model is the one already here. Raises OSError with a
+    plain reason, also when there is no graphics chip it can use."""
+    root, got = engine_dir(cfg), 0
+    target, new, z = root / "llama-graphics", root / "llama-graphics.new", root / "llama-graphics.zip"
+    root.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(root).free < 300_000_000:
+        raise OSError(f"not enough free disk space: 300 MB is needed in {root}")
+
+    def step(n):
+        nonlocal got
+        got += n
+        progress("Downloading: deep read on the graphics chip", min(got // 1_000_000, GRAPHICS_MB), GRAPHICS_MB)
+    try:
+        _fetch(GRAPHICS_URL, z, step)
+        if hashlib.sha256(z.read_bytes()).hexdigest() != GRAPHICS_SHA:
+            raise OSError("the downloaded file is not the one expected, so it was not used")
+        shutil.rmtree(new, ignore_errors=True)
+        with zipfile.ZipFile(z) as f:
+            f.extractall(new)
+        if not _has_graphics(new / FILES["server"][1]):
+            raise OSError("no graphics chip that it can use was found")
+        shutil.rmtree(target, ignore_errors=True)
+        new.replace(target)
+    finally:
+        z.unlink(missing_ok=True)
+        shutil.rmtree(new, ignore_errors=True)
+
+
+def _has_graphics(server):
+    try:
+        r = subprocess.run([str(server), "--list-devices"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                           creationflags=NO_WINDOW if os.name == "nt" else 0)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "Vulkan0" in r.stdout + r.stderr
 
 
 def _install_places(root, step, building):

@@ -1,7 +1,8 @@
-"""The search box above the page text: "3 of 7", previous / next, on this page or the whole piece."""
+"""The search box above the page text: "3 of 7", previous / next, similar spellings or exact, on this page or the whole piece."""
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
+from settings import save_cfg
 from ui import icons
 
 
@@ -9,8 +10,8 @@ class FindBar(QWidget):
     changed = Signal()              # the hits or the current hit changed: redraw
     go_to = Signal(int)             # the current hit is on another page: show it
 
-    def __init__(self, ctl, current, parent=None):
-        """current() -> (prefix, n) of the page being shown."""
+    def __init__(self, ctl, current, scope="piece", parent=None):
+        """current() -> (prefix, n) of the page being shown. scope: "piece" or "page", what is searched to begin with."""
         super().__init__(parent)
         self.ctl, self.current = ctl, current
         self.hits, self.i = [], -1
@@ -28,11 +29,21 @@ class FindBar(QWidget):
             b = QPushButton()
             b.setIcon(icons.icon(icon))
             b.setToolTip(tip)
+            b.setStyleSheet("QPushButton { padding: 3px 8px; }")
             b.clicked.connect(lambda _c=False, d=d: self.step(d))
             lay.addWidget(b)
+        self.similar = QPushButton("Fuzzy")
+        self.similar.setObjectName("chip")
+        self.similar.setCheckable(True)
+        self.similar.setChecked(bool(ctl.cfg.get("find_similar", True)))
+        self.similar.setToolTip("<b>On</b>: also find words spelled a little differently or that sound alike (Smith / Smyth), as old "
+                                "writing is often misread.<br><b>Off</b>: only exactly what you type.")
+        self.similar.toggled.connect(self._similar)
+        lay.addWidget(self.similar)
         self.scope = QComboBox()
         self.scope.addItem("This piece", "piece")
         self.scope.addItem("This page", "page")
+        self.set_scope(scope)
         lay.addWidget(self.scope)
         self._t = QTimer(self, singleShot=True, interval=250, timeout=self.search)
         self.q.textChanged.connect(lambda _t: self._t.start())
@@ -40,6 +51,18 @@ class FindBar(QWidget):
         self.scope.currentIndexChanged.connect(lambda _i: self.search())
         self._re = QTimer(self, singleShot=True, interval=600, timeout=self.refresh)
         ctl.page_updated.connect(lambda _n: self._re.start() if self.q.text().strip() else None)
+        ctl.pages_changed.connect(lambda: self._re.start() if self.q.text().strip() else None)
+
+    def set_scope(self, scope):
+        self.scope.setCurrentIndex(self.scope.findData(scope))
+
+    def _similar(self, on):
+        self.ctl.cfg["find_similar"] = on
+        save_cfg(self.ctl.cfg)
+        self.search()
+
+    def _hits(self, q, prefix, n):
+        return self.ctl.find(q, prefix, n if self.scope.currentData() == "page" else None, self.similar.isChecked())
 
     def focus(self):
         self.q.setFocus()
@@ -56,7 +79,7 @@ class FindBar(QWidget):
         self._t.stop()
         prefix, n = self.current()
         q = self.q.text().strip()
-        self.hits = self.ctl.find(q, prefix, n if self.scope.currentData() == "page" else None) if q and n else []
+        self.hits = self._hits(q, prefix, n) if q and n else []
         self.i = next((i for i, h in enumerate(self.hits) if h["n"] >= n), 0) if self.hits else -1
         self._show_count()
         self.changed.emit()
@@ -69,7 +92,7 @@ class FindBar(QWidget):
         q = self.q.text().strip()
         if not q or not n:
             return
-        hits = self.ctl.find(q, prefix, n if self.scope.currentData() == "page" else None)
+        hits = self._hits(q, prefix, n)
         if hits != self.hits:
             self.hits = hits
             self.i = min(self.i, len(hits) - 1) if self.i >= 0 else (0 if hits else -1)

@@ -50,7 +50,7 @@ class Phone:
         if self._adb is None or self._adb_for != setting:      # look again if the setting was changed
             self._adb, self._adb_for = find_adb(setting), setting
         if not self._adb:
-            raise PhoneError("adb not found: install Android platform-tools, or set where adb.exe is in Settings > Phone")
+            raise PhoneError("adb not found: install Android platform-tools, or set where adb.exe is in Settings, Phone and camera")
         return self._adb
 
     def adb(self, *args, timeout=20):
@@ -60,7 +60,7 @@ class Phone:
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except FileNotFoundError:
             self._adb = None                                    # moved or deleted: look again next time
-            raise PhoneError("adb not found: install Android platform-tools, or set where adb.exe is in Settings > Phone")
+            raise PhoneError("adb not found: install Android platform-tools, or set where adb.exe is in Settings, Phone and camera")
         except subprocess.TimeoutExpired:
             raise PhoneError("adb timed out")
         if r.returncode:

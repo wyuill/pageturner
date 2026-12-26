@@ -60,6 +60,41 @@ def default_threads():
     return max(1, min(4, (os.cpu_count() or 4) // 4))
 
 
+GRAPHICS = "graphics"
+
+
+def graphics_server(cfg):
+    """llama.cpp built for the graphics chip (language_models.install_graphics), or None when it is not installed."""
+    p = engine_dir(cfg) / "llama-graphics" / FILES["server"][1]
+    return p if p.exists() else None
+
+
+def setup_for(cfg):
+    """What reads: "graphics" (the graphics chip), or the number of processor threads as text."""
+    if cfg.get("deep_read_graphics") and graphics_server(cfg):
+        return GRAPHICS
+    return str(int(cfg.get("deep_read_threads") or default_threads()))
+
+
+def learnt(cfg):
+    """How fast this computer has read so far: {setup: actual / usual time per area}."""
+    out = {}
+    try:
+        for k, v in dict(cfg.get("deep_read_speeds") or {}).items():
+            if k == GRAPHICS or str(k).isdigit():
+                out[str(k)] = min(4.0, max(0.25, float(v)))
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
+def measured(cfg):
+    """What has been learnt, for Settings: "2 threads: about 22 seconds; graphics chip: about 15 seconds"."""
+    name = lambda k: "graphics chip" if k == GRAPHICS else f"{k} thread{'s' if k != '1' else ''}"
+    return "; ".join(f"{name(k)}: about {v * usual_seconds([0, 0, 1, 0.08], 0.02):.0f} seconds"
+                     for k, v in sorted(learnt(cfg).items(), key=lambda t: (t[0] == GRAPHICS, len(t[0]), t[0])))
+
+
 # ---------------------------------------------------------------- which parts of a page to read again
 def to_upright(b, rot):
     """A box in the photo's own coordinates (0-1) -> the same box on the page turned the right way up.
@@ -88,10 +123,10 @@ def token_budget(band, line_h):
 
 
 def usual_seconds(band, line_h):
-    """Typical time to read a band: a fixed part plus a part for each line of writing it could hold. Measured on the
-    example photos (3 threads); single areas vary a lot, so the reader also learns how fast this computer is."""
+    """Typical time to read a band: a part for each line of writing it could hold, and a little more. Measured on 713 areas
+    of real pages; single areas vary a lot, so the reader also learns how fast this computer is."""
     lines = (band[3] - band[1]) / max(line_h, 0.005)
-    return 40 + 9 * min(lines, 16)
+    return 3 + 8 * min(lines, 16)
 
 
 def plan_chunks(ocr, poor_conf=POOR_CONF, max_chunks=MAX_CHUNKS, must=(), poor_lines=True):
@@ -168,6 +203,22 @@ def text_lines(text):
     return out
 
 
+def stuck(text, least=120, times=3):
+    """Whether the end of the text is the same thing over and over (the model is stuck, and would go on until it runs out
+    of tokens): the length of the text up to the end of the first copy, else None. On 717 areas of real pages, 51 got stuck
+    like this and none of them went on to anything new."""
+    for p in range(1, len(text) // times + 1):
+        need = max(times * p, least)
+        if need > len(text):
+            continue
+        if text[-p:] == text[-2 * p:-p] and text[-(need - p):] == text[-need:-p]:
+            i = len(text) - need
+            while i > 0 and text[i - 1] == text[i - 1 + p]:
+                i -= 1
+            return i + p
+    return None
+
+
 def chunk_lines(band, lines, rot):
     """Spread the lines read from a band evenly down it (photo coordinates), so matches can be outlined roughly."""
     k = max(len(lines), 1)
@@ -195,7 +246,7 @@ class Server:
         s.close()
         t = str(self.threads)
         cmd = [str(self.paths["server"]), "-m", str(self.paths["model"]), "--mmproj", str(self.paths["mmproj"]),
-               "--host", "127.0.0.1", "--port", str(self.port), "-t", t, "-tb", t, "-ngl", "0",
+               "--host", "127.0.0.1", "--port", str(self.port), "-t", t, "-tb", t, "-ngl", self.paths.get("layers", "0"),
                "--parallel", "1", "-c", "4096"]
         flags = (IDLE_PRIORITY | NO_WINDOW) if os.name == "nt" else 0
         log = open(self.log_path, "w") if self.log_path else subprocess.DEVNULL
@@ -214,14 +265,30 @@ class Server:
         raise RuntimeError("the deep reader took too long to start")
 
     def read(self, img, timeout=600, max_tokens=600):
+        """The text of the picture. It is watched as it is written, and stopped as soon as the model gets stuck."""
         ok, png = cv2.imencode(".png", img)
         body = {"messages": [{"role": "user", "content": [
                     {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}},
                     {"type": "text", "text": PROMPT}]}],
-                "temperature": 0, "max_tokens": int(max_tokens), "repeat_penalty": 1.15, "repeat_last_n": 64}
+                "temperature": 0, "max_tokens": int(max_tokens), "repeat_penalty": 1.15, "repeat_last_n": 64, "stream": True}
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
-        return json.load(urllib.request.urlopen(req, timeout=timeout))["choices"][0]["message"]["content"]
+        text, checked, end = "", 0, time.time() + timeout
+        with urllib.request.urlopen(req, timeout=timeout) as r:      # closing it stops the model
+            for line in r:
+                if not line.startswith(b"data:") or line.strip() == b"data: [DONE]":
+                    continue
+                d = json.loads(line[5:])
+                if "error" in d:
+                    raise RuntimeError(str(d["error"])[:200])
+                text += ((d.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
+                if len(text) - checked >= 20:
+                    checked, keep = len(text), stuck(text)
+                    if keep is not None:
+                        return text[:keep]
+                if time.time() > end:
+                    raise TimeoutError("the deep reader took too long")
+        return text
 
     def stop(self):
         if self.proc is not None:
@@ -247,6 +314,7 @@ class DeepReader:
     on_state(text) reports problems (not installed, crashed) for the activity list.
     """
     RESTARTS = 3
+    REST = 120                              # seconds with nothing to read before the model (2 GB of memory) is put away
 
     def __init__(self, cfg, on_result, can_run=lambda: True, on_state=lambda text: None, server_cls=Server):
         self.cfg, self.on_result, self.can_run, self.on_state = cfg, on_result, can_run, on_state
@@ -258,7 +326,9 @@ class DeepReader:
         self.focus = None                   # the piece that is open: its pages go before any other piece's
         self.broken, self.restarts = "", 0
         self.stopping = False
-        self.speed = 1.0                    # actual / usual time per area, learnt as it goes (for time estimates)
+        self.using = ""                     # what the running server reads with (see setup_for)
+        self.no_graphics = False            # the graphics chip did not work: the processor is used until PageTurner is restarted
+        self.speed = learnt(cfg).get(setup_for(cfg), 1.0)       # actual / usual time per area, learnt as it goes (time estimates)
         self.thread = threading.Thread(target=self._loop, daemon=True, name="deep-read")
         self.thread.start()
 
@@ -359,30 +429,44 @@ class DeepReader:
         with self.lock:
             self.stopping = True
             self.lock.notify_all()
-        if self.server:
-            self.server.stop()
+        server = self.server
+        if server:
+            server.stop()
 
     # -------------------------------------------------- worker
     def _next_job(self):
-        with self.lock:
-            while not self.stopping:
+        since = time.time()
+        while True:
+            with self.lock:
+                if self.stopping:
+                    return None
                 if self.jobs and self.enabled and not self.broken and self.can_run():
                     key = self._order()[0]
                     self.current = key
                     return self.jobs[key]
-                self.lock.wait(2.0)              # can_run changes without notice: look again now and then
-            return None
+                rest = self.server and (not self.enabled or not self.jobs and time.time() - since > self.REST)
+                if not rest:
+                    self.lock.wait(2.0)          # can_run changes without notice: look again now and then
+            if rest:                             # not while holding the lock: the window asks for the queue every second
+                server, self.server = self.server, None
+                server.stop()                    # started again when there is something to read
 
     def _ensure_server(self):
+        setup = setup_for({**self.cfg, "deep_read_graphics": self.cfg.get("deep_read_graphics") and not self.no_graphics})
         if self.server and self.server.alive():
-            return True
-        threads = int(self.cfg.get("deep_read_threads") or default_threads())
+            if setup == self.using:
+                return True
+            self.server.stop()                   # the setting was changed: start again with it
+        self.using, self.speed = setup, learnt(self.cfg).get(setup, self.speed)
         log = Path(self.cfg.get("base_dir", ".")) / "_deep" / "server.log"
         try:
             log.parent.mkdir(parents=True, exist_ok=True)
         except Exception:
             log = None
-        self.server = self.server_cls(engine_paths(self.cfg), threads, log)
+        paths = engine_paths(self.cfg)
+        if setup == GRAPHICS:
+            paths = {**paths, "server": graphics_server(self.cfg), "layers": "99"}      # all of the model on the graphics chip
+        self.server = self.server_cls(paths, int(self.cfg.get("deep_read_threads") or default_threads()), log)
         try:
             self.server.start()
             return True
@@ -391,6 +475,11 @@ class DeepReader:
             return False
 
     def _failed(self, why):
+        if self.using == GRAPHICS:               # not a reason to give up: the processor can do it
+            self.no_graphics = True
+            self.server.stop()
+            self.on_state(f"Deep read: the graphics chip did not work ({why}). Using the processor until PageTurner is restarted.")
+            return
         self.restarts += 1
         if self.server:
             self.server.stop()
@@ -440,6 +529,7 @@ class DeepReader:
                 if text:
                     ratio = min(4.0, max(0.25, took / usual_seconds(band, job["line_h"])))
                     self.speed = 0.8 * self.speed + 0.2 * ratio
+                    self.cfg["deep_read_speeds"] = {**learnt(self.cfg), self.using: round(self.speed, 2)}       # saved with the other settings
                 job["done"].append({"i": i, "band": band, "text": text, "seconds": round(took, 1)})
             with self.lock:
                 finished = self.jobs.get(key) is job and len(job["done"]) == len(job["chunks"])

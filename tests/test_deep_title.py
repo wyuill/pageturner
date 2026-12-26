@@ -32,8 +32,6 @@ class FakeCtl(QObject):
 
 
 def test_title_shows_deep_read_and_estimate(app):
-    from ui import theme
-    theme.use("govuk")
     from ui.widgets.text_panel import TextPanel
     ctl = FakeCtl()
     label = QtWidgets.QLabel("Page text")

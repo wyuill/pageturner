@@ -1,18 +1,19 @@
 """Main window: header (logo, piece, tabs, menu), the status banner, and the workspaces."""
 from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QDialog, QFileDialog, QFrame, QHBoxLayout,
-                               QLabel, QMainWindow, QMenu, QProgressBar, QPushButton, QStackedWidget, QTextBrowser,
-                               QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout,
+                               QLabel, QMainWindow, QMenu, QProgressBar, QPushButton, QStackedWidget, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from settings import VERSION, save_cfg
 from ui import icons, theme
-from ui.help import help_html
+from ui.help_dialog import HelpDialog
 from ui.settings_dialog import SettingsDialog
 from ui.widgets.banner import Banner
 from ui.widgets.filmstrip import ThumbCache
 from ui.widgets.notes_panel import ask_item
 from ui.widgets.toast import Toast
+from ui.widgets.work_signs import WorkSigns
 from ui.workspaces import WORKSPACES
 
 
@@ -80,13 +81,6 @@ class MainWindow(QMainWindow):
             hl.addWidget(b)
         self.tabs.idClicked.connect(self.show_workspace)
         hl.addStretch()
-        # outside Capture, "the phone is not connected" is only a small chip here, not a banner over the pages
-        self.phone_hdr = QPushButton()
-        self.phone_hdr.setObjectName("chip")
-        self.phone_hdr.setToolTip("Click to check the phone again")
-        self.phone_hdr.clicked.connect(self._phone_clicked)
-        self.phone_hdr.hide()
-        hl.addWidget(self.phone_hdr)
         self._last_step = None
         self.busy_lbl = QLabel()
         self.busy_lbl.setObjectName("muted")
@@ -96,13 +90,8 @@ class MainWindow(QMainWindow):
         self.busy_bar.hide()
         hl.addWidget(self.busy_lbl)
         hl.addWidget(self.busy_bar)
-        self.ocr_lbl = QLabel()
-        self.ocr_lbl.setObjectName("muted")
-        self.ocr_lbl.setToolTip("Pages waiting to have their text read, and the word list in use")
-        hl.addWidget(self.ocr_lbl)
-        self.deep_lbl = QLabel()
-        self.deep_lbl.setObjectName("muted")
-        hl.addWidget(self.deep_lbl)
+        self.work = WorkSigns(ctl)                 # reading, deep read, names, translating: always the same width
+        hl.addWidget(self.work)
         menu_btn = QToolButton()
         menu_btn.setIcon(icons.icon("settings", theme.HEADER_TEXT, 22))
         menu_btn.setObjectName("headerbtn")
@@ -158,8 +147,6 @@ class MainWindow(QMainWindow):
         ctl.step.connect(self._step)
         ctl.book_changed.connect(self._book_changed)
         ctl.files_loaded.connect(lambda _f: self._fill_books())
-        ctl.ocr_queue.connect(self._ocr_info)
-        ctl.deep_queue.connect(self._deep_info)
         self.deep_finds = None
         ctl.deep_found.connect(self._deep_found)
         ctl.busy.connect(self._busy)
@@ -260,10 +247,8 @@ class MainWindow(QMainWindow):
         ctl = self.ctl
         self._last_step = s
         k, level = s["key"], s["level"]
-        small = k in ("phone", "camera") and self.current != 0
-        self.phone_hdr.setText("Phone not connected" if k == "phone" else "Camera app closed")
-        self.phone_hdr.setVisible(small)
-        self.banner.setVisible(not small)
+        # outside Capture the banner is about photos being taken while you look at other things: nothing about the phone
+        self.banner.setVisible(self.current == 0 or k == "no_book" or (ctl.eng.running and k not in ("phone", "camera")))
         acts = []
         if k == "problem":
             n = s["page"]
@@ -282,21 +267,6 @@ class MainWindow(QMainWindow):
         self.banner.set_state(level, s["banner"], acts, s.get("detail", ""))
         if k == "problem" and not self.isActiveWindow():
             QApplication.alert(self, 0)
-
-    def _ocr_info(self, pending, terms):
-        # just a busy sign: what was read and matched is in the page text and the Analysis tab
-        self.ocr_lbl.setText(f"Reading text\u2026 {pending}" if pending else "")
-        self.ocr_lbl.setToolTip(f"{pending} page(s) waiting to have their text read. "
-                                + (f"Word list: {terms} terms." if terms else "No word list loaded."))
-
-    def _deep_info(self, pending, state):
-        from ui.widgets.deep_finds import deep_status_text
-        self.deep_lbl.setText(deep_status_text(pending, state))
-        self.deep_lbl.setToolTip(
-            "The deep read has stopped; see the activity list. Restart PageTurner to try again." if state == "stopped" else
-            f"{pending} hard-to-read area(s) waiting for the deep read: a slower reader that is better at handwriting. "
-            "It works in the background when the fast reader is idle, using a capped share of the computer "
-            "(Settings → Text reading).")
 
     def _deep_found(self, prefix, n, terms):
         from ui.widgets.deep_finds import DeepFinds
@@ -350,20 +320,7 @@ class MainWindow(QMainWindow):
         self.toast.show_message(f"Saved {' and '.join(done)}. Fill them in, then use Load from this menu.")
 
     def quick_start(self):
-        d = QDialog(self)
-        d.setWindowTitle("PageTurner - help")
-        d.resize(780, 760)
-        l = QVBoxLayout(d)
-        t = QTextBrowser()
-        t.setOpenExternalLinks(True)
-        t.setHtml(help_html())
-        t.setStyleSheet("border: none;")
-        l.addWidget(t)
-        b = QPushButton("Close")
-        b.setObjectName("primary")
-        b.clicked.connect(d.accept)
-        l.addWidget(b)
-        d.exec()
+        HelpDialog(self).exec()
 
     # ------------------------------------------------------------ this piece
     def _piece_settings(self):

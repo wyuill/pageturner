@@ -13,9 +13,10 @@ GLYPH = {
     "error": 0xE783, "info": 0xE946, "done": 0xE930, "star": 0xE735, "undo": 0xE7A7, "phone": 0xE8EA,
     "search": 0xE721, "folder": 0xE8B7, "photo": 0xE91B, "zoom": 0xE71E, "cancel": 0xE711, "sync": 0xE895,
     "lines": 0xE8E4, "back": 0xE72B, "next": 0xE72A, "whole": 0xE7C3,
-    "brightness": 0xE706, "calendar": 0xE787,
+    "brightness": 0xE706, "calendar": 0xE787, "highlight": 0xE7E6, "copy": 0xE8C8, "cite": 0xE9B2, "tag": 0xE8EC,
+    "people": 0xE716, "translate": 0xE8C1, "minus": 0xE738, "plus": 0xE710, "up": 0xE70E, "down": 0xE70D,
 }
-DRAWN = ("page1", "page_lr", "page_tb", "network")
+DRAWN = ("page1", "page_lr", "page_tb", "network", "deep")
 _font = None
 
 
@@ -57,6 +58,9 @@ def _draw(p, name, col, s):
         p.setBrush(QColor(col))
         for u in (a, b, c):
             p.drawEllipse(u, s * 0.11, s * 0.11)
+    elif name == "deep":                            # the deep read's diamond
+        p.setBrush(QColor(col))
+        p.drawPolygon([QPointF(s * 0.5, s * 0.16), QPointF(s * 0.84, s * 0.5), QPointF(s * 0.5, s * 0.84), QPointF(s * 0.16, s * 0.5)])
     elif name == "page_tb":
         for y in (s * 0.08, s * 0.52):
             r = QRectF(s * 0.2, y, s * 0.6, s * 0.4)

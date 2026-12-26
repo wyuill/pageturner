@@ -29,7 +29,7 @@ class Switch(QAbstractButton):
         p.drawEllipse(QRectF(20 if on else 2, 4, 16, 16))
         if self.hasFocus():
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(theme.GOLD if theme.DARK else "#ffdd00"), 2))
+            p.setPen(QPen(QColor("#ffdd00"), 2))
             p.drawRoundedRect(QRectF(1, 1, 36, 22), 11, 11)
         f = QFont(self.font())
         f.setPointSize(9)

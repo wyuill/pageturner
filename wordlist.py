@@ -28,6 +28,9 @@ def lev(a, b, cut):
 # ---------------------------------------------------------------- text helpers
 def compact_map(raw):
     """Lower-case letters and digits only, plus the raw index each one came from."""
+    if raw.isascii():                                    # nearly every line, and much quicker
+        idx = [i for i, ch in enumerate(raw) if ch.isalnum()]
+        return "".join([raw[i] for i in idx]).lower(), idx
     out, idx = [], []
     for i, ch in enumerate(raw):
         for c in unicodedata.normalize("NFKD", ch):
@@ -72,7 +75,13 @@ def _short_ok(span, form_raw):
 # ---------------------------------------------------------------- word list
 def _mkform(raw, bare=False, fuzzy=False):
     c = compact(raw)
-    return {"raw": raw, "c": c, "tol": tolerance(len(c)) if fuzzy else 0, "bare": bare} if c else None
+    if not c:
+        return None
+    t = tolerance(len(c)) if fuzzy else 0
+    # any match, however loose, contains one of these t + 1 pieces exactly: [(where it starts in the form, piece)]
+    size = len(c) // (t + 1)
+    pieces = [(m * size, c[m * size:(m + 1) * size if m < t else len(c)]) for m in range(t + 1)]
+    return {"raw": raw, "c": c, "tol": t, "bare": bare, "pieces": pieces}
 
 
 def load_word_list(path):
@@ -199,10 +208,8 @@ def find_all(line, form):
         res[(k, k + len(c))] = 0
         k = J.find(c, k + 1)
     if t:                                               # fuzzy: any match must contain one of t+1 exact pieces
-        L, size = len(c), len(c) // (t + 1)
-        for m in range(t + 1):
-            off = m * size
-            piece = c[off:(m + 1) * size if m < t else L]
+        L = len(c)
+        for off, piece in form["pieces"]:
             p = J.find(piece)
             while p >= 0:
                 for s in range(max(0, p - off - t), p - off + t + 1):
@@ -213,6 +220,8 @@ def find_all(line, form):
                             if 0 < d <= t:
                                 res[(s, e)] = d
                 p = J.find(piece, p + 1)
+    if not res:
+        return []
     out = []
     spaced = bool(re.search(r"\s", form["raw"].strip()))
     for (s, e), d in res.items():
@@ -236,6 +245,7 @@ RANK = {"HIT": 2, "MAYBE": 1}
 def match_page(ocr_lines, terms):
     lines = [Line(i, l["text"], l["box"]) for i, l in enumerate(ocr_lines)]
     nbs, memo = {}, {}
+    whole = "\n".join(line.J for line in lines)          # a form with no piece anywhere on the page is not looked for
 
     def nb(i):
         if i not in nbs:
@@ -252,8 +262,9 @@ def match_page(ocr_lines, terms):
 
     cand, labels, surname_lines = [], [], set()
     for t in sorted(terms, key=lambda t: t["group"].lower() != "surname"):
-        for li, line in enumerate(lines):
-            for form in t["forms"]:
+        forms = [f for f in t["forms"] if any(piece in whole for _off, piece in f["pieces"])]
+        for li, line in enumerate(lines if forms else ()):
+            for form in forms:
                 for a, b, d in find_all(line, form):
                     if t["strength"] == "INFO":
                         if t["term"] not in labels:

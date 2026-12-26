@@ -68,7 +68,7 @@ class Handle(QGraphicsEllipseItem):
     def __init__(self, view, r):
         super().__init__(-r, -r, 2 * r, 2 * r)
         self.view = view
-        self.setBrush(QBrush(QColor(theme.GOLD if theme.DARK else "#ffdd00")))    # high-visibility on any photo
+        self.setBrush(QBrush(QColor("#ffdd00")))    # high-visibility on any photo
         self.setPen(QPen(QColor("#0b0c0c"), 2))
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
@@ -131,6 +131,8 @@ class ImageView(QGraphicsView):
             pm = img
         else:
             pm = QPixmap()
+        if not pm.isNull() and pm.cacheKey() == self.pix.pixmap().cacheKey():
+            return                                   # already shown: leave the zoom as it is
         same = not pm.isNull() and pm.size() == self.pix.pixmap().size()
         self.pix.setPixmap(pm)
         self.scene().setSceneRect(QRectF(pm.rect()))

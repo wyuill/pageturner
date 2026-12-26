@@ -11,8 +11,9 @@ from ui.widgets.find_bar import FindBar
 from ui.widgets.notes_panel import NotesPanel, text_and_notes
 from ui.widgets.maybe_bar import MaybeBar
 from ui.widgets.image_view import adjusted, load_image, upright_size
+from ui.widgets.photos import photos
 from ui.widgets.page_panel import PagePanel
-from ui.widgets.text_panel import TextPanel
+from ui.widgets.text_panel import TextPanel, small_button
 from ui.workspaces.base import Workspace
 
 
@@ -22,7 +23,7 @@ class ReviewWorkspace(Workspace):
 
     def __init__(self, ctl, main):
         super().__init__(ctl, main)
-        self.cropping = False
+        self.cropping, self._names_w = False, 0
         root = QHBoxLayout(self)
         root.setContentsMargins(12, 10, 12, 10)
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -30,7 +31,8 @@ class ReviewWorkspace(Workspace):
         root.addWidget(split)
 
         # ---------------- viewer: the same photo panel as Capture, zoomable, with the % read in its checks
-        self.page = PagePanel(ctl, main, "No page", aspect=False, interactive=True, text_checks=True)
+        self.page = PagePanel(ctl, main, "No page", aspect=False, interactive=True, text_checks=True,
+                              one_line=True)
         self.view = self.page.view
         self.view.placeholder = "Pick a page on the right"
         head = self.page.head
@@ -62,7 +64,6 @@ class ReviewWorkspace(Workspace):
         self.crop_btn = tool("crop", "Crop", "Drag the four corners onto the page's corners, then press Apply", self.start_crop)
         tool("retake", "Retake", "Take this page again (R)", lambda: (ctl.retake(ctl.sel), main.show_workspace(0)))
         tool("keep", "Keep", "Clear this page's warning (K)", lambda: ctl.keep(ctl.sel))
-        tool("delete", "", "Discard this page (Del) - you can undo", lambda: ctl.discard(ctl.sel))
         # crop editing bar
         self.crop_bar = QWidget()
         cb = QHBoxLayout(self.crop_bar)
@@ -85,7 +86,7 @@ class ReviewWorkspace(Workspace):
         self.crop_bar.hide()
         self.page.layout().insertWidget(1, self.crop_bar)
         self._build_adjust_bar()
-        hint2 = QLabel("Scroll to zoom \u00b7 drag to move \u00b7 double-click to zoom in/out \u00b7 hover or tap the tags to see what each check found")
+        hint2 = QLabel("Scroll or double-click to zoom \u00b7 drag to move \u00b7 hover over a tag for more \u00b7 right-click to discard")
         hint2.setObjectName("info")
         self.page.layout().addWidget(hint2)
         split.addWidget(self.page)
@@ -149,7 +150,8 @@ class ReviewWorkspace(Workspace):
         t2.hide()                              # the "Page text" tab below already says so
         self.maybe = MaybeBar(ctl)                         # accept / remove possible matches
         tl.addWidget(self.maybe)
-        self.text = TextPanel(ctl, stats=False)            # the % read is in the checks under the photo
+        # the % read is in the checks under the photo, and so are the match pills
+        self.text = TextPanel(ctl, stats=False, pills_in=self.page.pills)
         self.text.set_title(t2)
         self.text.hit_focused.connect(self.page.set_focus)
         self.text.hit_focused.connect(self.maybe.focus_hit)
@@ -175,7 +177,9 @@ class ReviewWorkspace(Workspace):
         tl.addWidget(self.find)
         self.notes = NotesPanel(ctl, self.view)
         self.page.after_draw = self.notes._draw
-        tl.addWidget(text_and_notes(self.text, self.notes), 1)
+        tl.addWidget(text_and_notes(self.text, self.notes, (self.text.copy_button("Copy text"), small_button(
+            "cite", "Cite", "Copy a citation for this page, or the pages selected above, ready to paste (Ctrl+Shift+C)",
+            main.copy_citation))), 1)
         right.addWidget(gw)
         right.addWidget(tw)
         right.setSizes([420, 300])
@@ -184,8 +188,9 @@ class ReviewWorkspace(Workspace):
         split.setStretchFactor(0, 1)
 
         ctl.selected.connect(self._show)
-        ctl.notes_changed.connect(lambda _n: (self._filters(), self._cover()))
-        ctl.pages_reset.connect(self._filters)
+        ctl.notes_changed.connect(lambda _n: (self._filters(), self._cover()) if self.showing() else None)
+        ctl.pages_reset.connect(lambda: self._filters() if self.showing() else self._no_filters())
+        ctl.pages_changed.connect(lambda: self._show(ctl.sel) if not self.cropping else None)
         self._filters()
         ctl.page_updated.connect(lambda n: self._show(n) if n == ctl.sel and not self.cropping else None)
 
@@ -206,6 +211,11 @@ class ReviewWorkspace(Workspace):
         self.notes.flush()
 
     # ------------------------------------------------------------ filters, selection, search
+    def _no_filters(self):
+        """Another piece was opened: its tags and items are others."""
+        self.grid.model_.tag = self.grid.model_.item = ""
+        self.grid.model_.reset()
+
     def _filters(self):
         model = self.grid.model_
         tags = sorted({t for n in self.ctl.pages for t in self.ctl.entry(n)["tags"]}, key=str.lower)
@@ -247,14 +257,23 @@ class ReviewWorkspace(Workspace):
 
     def _fit_tools(self):
         """Icons only when the row of buttons over the photo would not fit with their names."""
-        for b, text in zip(self.tools, self._tool_text):
-            b.setText(text)
-        self.page.head.invalidate()
-        if self.page.head.sizeHint().width() > self.page.width() - 24:
+        head = self.page.head
+        if not self._names_w:                    # how much room the names take: measured once, so they never flash off and on
+            full = head.sizeHint().width()
             for b in self.tools:
                 b.setText("")
+            head.invalidate()
+            self._names_w = full - head.sizeHint().width()
+        names = bool(self.tools[0].text())
+        head.invalidate()
+        want = head.sizeHint().width() + (0 if names else self._names_w) <= self.page.width() - 24
+        if want != names:
+            for b, text in zip(self.tools, self._tool_text):
+                b.setText(text if want else "")
 
     def _show(self, n):
+        if not self.showing():                   # shown when the tab is (see activated)
+            return
         if self.cropping:
             self.cancel_crop()
         if n != self._adj_n:
@@ -398,8 +417,7 @@ class ReviewWorkspace(Workspace):
         self.cropping = True
         self.notes.add_btn.setChecked(False)
         self.view.set_pins([])
-        img = load_image(p["original"], max_side=2400)
-        self.view.set_image(img)
+        self.view.set_image(photos().get(p["original"]))
         self.view.set_overlay()
         quad = None
         if p.get("quad"):

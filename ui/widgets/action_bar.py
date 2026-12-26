@@ -1,5 +1,6 @@
 """The capture controls, on one line: the big next-step button, a few secondary buttons, a 'More' menu, then the
-setup choices as icon toggles (how photos are taken, how many pages per photo, overlap)."""
+setup choices as icon toggles (how photos are taken, how many pages per photo, overlap). On a narrow window the page
+choices lose their words."""
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QMenu, QPushButton, QSpinBox, QToolButton, QWidget
@@ -18,6 +19,11 @@ PRIMARY = {
     "retake_shoot": ("Retake {page} (Space)", "Take the replacement photo of page {page} now.", "camera"),
     "retake_wait": ("Cancel retake (R)", "Go back to capturing new pages without replacing this one.", "cancel"),
 }
+
+
+PAGES = ("1 page", "2 L/R", "2 T/B")
+# what gives way as the window narrows: the page choices' words, the overlap's word and its width
+FITS = ((PAGES, "% overlap", 104), (("1", *PAGES[1:]), "% overlap", 104), (("1", *PAGES[1:]), "%", 56), (("", "", ""), "%", 56))
 
 
 def _seg(options, icon_size=22):
@@ -39,12 +45,41 @@ def _seg(options, icon_size=22):
         r = f"{rad}px" if len(options) == 1 else (f"{rad}px 0 0 {rad}px" if i == 0 else f"0 {rad}px {rad}px 0" if i == len(options) - 1 else "0")
         pad = "6px 8px"
         b.setStyleSheet(f"QPushButton {{ border-radius: {r}; padding: {pad}; min-height: 28px; }}"
-                        + ("" if i == 0 else " QPushButton { border-left: none; }" if theme.DARK
-                           else " QPushButton { border-left: 1px solid white; }"))
+                        + ("" if i == 0 else " QPushButton { border-left: 1px solid white; }"))
         g.addButton(b, i)
         lay.addWidget(b)
         btns.append((b, value))
     return w, g, btns
+
+
+class Stepper(QWidget):
+    """A number with big - and + buttons (a spin box's own arrows are too small to hit)."""
+
+    def __init__(self, lo, hi, suffix, tip):
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.box = QSpinBox()
+        self.box.setRange(lo, hi)
+        self.box.setSuffix(suffix)
+        self.box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        self.box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.box.setFixedSize(104, 38)
+        self.box.setToolTip(tip)
+        for icon, d, name in (("minus", -1, "Less"), ("plus", 1, "More")):
+            b = QPushButton()
+            b.setIcon(icons.icon(icon, size=16))
+            b.setFixedSize(38, 38)
+            b.setAutoRepeat(True)
+            b.setToolTip(f"{name} overlap")
+            b.setAccessibleName(f"{name} overlap")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)             # Space must go on taking photos
+            b.clicked.connect(lambda _c=False, d=d: self.box.setValue(self.box.value() + d))
+            lay.addWidget(b)
+            if d < 0:
+                lay.addWidget(self.box)
 
 
 def _divider():
@@ -60,7 +95,7 @@ class ActionBar(QFrame):
 
     def __init__(self, ctl, parent=None):
         super().__init__(parent)
-        self.ctl = ctl
+        self.ctl, self.needs = ctl, []
         self.setObjectName("toolbar")
         self.setStyleSheet("QPushButton, QToolButton { padding-left: 10px; padding-right: 10px; }")   # fits 1280 px
         row = QHBoxLayout(self)
@@ -88,18 +123,21 @@ class ActionBar(QFrame):
         self.take = btn("camera", "Take photo", "<b>Take photo now</b> (Space)<br>Takes a photo straight away, without waiting for the page to be still.", ctl.take_photo)
         self.retake = btn("retake", "Retake", "<b>Retake</b> (R)<br>Take the selected page again. Press again to cancel.", lambda: ctl.retake(ctl.sel))
         self.keep = btn("keep", "Keep", "<b>Keep as it is</b> (K)<br>The warning on the selected page is wrong, or good enough: clear it.", lambda: ctl.keep(ctl.sel))
+        self.crop = btn("crop", "Crop", "<b>Crop on / off</b><br>Blue: the selected page is cropped to its edges. If the crop has cut something off, "
+                        "press it to use the whole photo; press it again to crop.<br>To set the corners yourself, use More, Adjust crop.",
+                        lambda: (ctl.toggle_crop(ctl.sel), self.refresh()))
+        self.crop.setCheckable(True)
         self.more = QToolButton()
         self.more.setIcon(icons.icon("more", size=20))
         self.more.setIconSize(QSize(20, 20))
         self.more.setMinimumSize(44, 42)
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.more.setToolTip("More fixes for the selected page: rotate, crop, read again, discard")
+        self.more.setToolTip("More fixes for the selected page: rotate, crop, find the edges again, read again, discard")
         m = QMenu(self.more)
         m.addAction(icons.icon("rotate"), "Rotate 90\u00b0", lambda: ctl.rotate(ctl.sel)).setToolTip("Turn the page a quarter turn clockwise")
         m.addAction(icons.icon("crop"), "Adjust crop\u2026", self.adjust_crop.emit)
         m.addAction(icons.icon("sync"), "Find the edges again", lambda: ctl.recrop(ctl.sel))
-        m.addAction(icons.icon("photo"), "Use the whole photo (no crop)", lambda: ctl.recrop(ctl.sel, crop=False))
         m.addAction(icons.icon("text"), "Read the text again", lambda: ctl.reread(ctl.sel))
         m.addSeparator()
         m.addAction(icons.icon("delete"), "Discard page  (Del)", lambda: ctl.discard(ctl.sel))
@@ -114,16 +152,14 @@ class ActionBar(QFrame):
             ("keyboard", "Space", True, "<b>Take photos when I press Space</b><br>Only take a photo when you press Space or Take photo.")])
         row.addWidget(self.mode_w)
         self.lay_w, self.lay_g, self.lay_b = _seg([
-            ("page1", "", None, "<b>1 page per photo</b>"),
-            ("page_lr", "", "lr", "<b>2 pages side by side</b><br>An open book: each photo is split into a left page and a right page."),
-            ("page_tb", "", "tb", "<b>2 pages stacked</b><br>Two pages one above the other: each photo is split into a top and a bottom page.")])
+            ("page1", PAGES[0], None, "<b>1 page per photo</b>"),
+            ("page_lr", PAGES[1], "lr", "<b>2 pages side by side</b><br>An open book: each photo is split into a left page and a right page."),
+            ("page_tb", PAGES[2], "tb", "<b>2 pages stacked</b><br>Two pages one above the other: each photo is split into a top and a bottom page.")])
         row.addWidget(self.lay_w)
-        self.ov = QSpinBox()
-        self.ov.setRange(0, 25)
-        self.ov.setSuffix("% overlap")
-        self.ov.setFixedWidth(108)
-        self.ov.setToolTip("<b>Overlap</b><br>How much of the middle to keep on both pages when splitting, so words at the fold are not lost.")
-        row.addWidget(self.ov)
+        self.stepper = Stepper(0, 25, "% overlap", "<b>Overlap</b><br>How much of the middle to keep on both pages when splitting, so "
+                               "words at the fold are not lost.")
+        self.ov = self.stepper.box
+        row.addWidget(self.stepper)
         row.addStretch()
 
         self._load()
@@ -141,7 +177,34 @@ class ActionBar(QFrame):
         self.ov.blockSignals(True)
         self.ov.setValue(int(round(c.get("spread_overlap", 0.03) * 100)))
         self.ov.blockSignals(False)
-        self.ov.setEnabled(bool(c.get("split_spread")))
+        self.stepper.setEnabled(bool(c.get("split_spread")))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.needs = []                          # measured before the fonts were set
+        self._fit()
+
+    def _fit(self):
+        """As many words as there is room for."""
+        if not self.needs:                       # how wide the bar is with each choice of words
+            for k in range(len(FITS)):
+                self._word(k)
+                self.needs.append(self.layout().sizeHint().width())
+        self._word(next((k for k, w in enumerate(self.needs) if w <= self.width()), len(FITS) - 1))
+
+    def _word(self, k):
+        texts, suffix, wide = FITS[k]
+        for (b, _v), text in zip(self.lay_b, texts):
+            b.setText(text)
+        self.ov.setSuffix(suffix)
+        self.ov.setFixedWidth(wide)
+        for w in (self.lay_w, self.stepper):
+            w.layout().invalidate()
+            w.updateGeometry()                   # or the bar goes on using the size it had
 
     def _set_layout(self, i):
         v = self.lay_b[i][1]
@@ -149,7 +212,7 @@ class ActionBar(QFrame):
         if v:
             self.ctl.cfg["spread_axis"] = v
         self.ctl.set_option("split_spread", v is not None)
-        self.ov.setEnabled(v is not None)
+        self.stepper.setEnabled(v is not None)
 
     def _primary(self):
         if self.step.get("key") == "no_book":
@@ -175,11 +238,14 @@ class ActionBar(QFrame):
         # any warning on the selected page can be cleared here, including "hard to read" / "maybe match"
         self.keep.setEnabled(bool(sel) and self.ctl.tile_level(sel) in ("problem", "check"))
         self.more.setEnabled(bool(sel))
+        busy = self.ctl.crop_wanted.get(self.ctl.sel) if sel else None       # not None: being done now
+        self.crop.setEnabled(bool(sel) and bool(sel["original"]) and busy is None)
+        self.crop.setChecked(bool(sel) and bool(sel["cropped"] if busy is None else busy))
         # a stray click shouldn't change how pages are split in the middle of a run: pause first
         locked = running and k == "auto"
         self.mode_w.setEnabled(not locked)
         self.lay_w.setEnabled(not locked)
-        self.ov.setEnabled(not locked and bool(self.ctl.cfg.get("split_spread")))
+        self.stepper.setEnabled(not locked and bool(self.ctl.cfg.get("split_spread")))
 
     def refresh(self, *_):
         """Re-check which buttons apply, e.g. after another page is selected or a page's warning changes."""

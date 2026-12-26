@@ -4,7 +4,7 @@ import html
 import threading
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QVBoxLayout
 
@@ -17,7 +17,7 @@ from ui.widgets.action_bar import ActionBar
 from ui.widgets.activity_log import ActivityLog
 from ui.widgets.aspect_box import AspectBox
 from ui.widgets.checklist import Checklist
-from ui.widgets.common import QueueBar, badge, eta_text, icon_button, info_icon, line_label, panel, set_status, status_label
+from ui.widgets.common import OneLine, QueueBar, badge, eta_short, icon_button, info_icon, panel, set_status
 from ui.widgets.filmstrip import Filmstrip
 from ui.widgets.image_view import ImageView
 from ui.widgets.phone_chip import PhoneChip
@@ -90,19 +90,22 @@ class CaptureWorkspace(Workspace):
         self.live = ImageView("Waiting for the camera...\n\nIs the phone connected and the camera app open?", interactive=False)
         self.live.setCursor(Qt.CursorShape.PointingHandCursor)
         self.live.clicked.connect(self._pop_out)
-        self.live_box = AspectBox(self.live)
+        # the shape of the camera's picture last time, so nothing changes size when the camera is found
+        ratio = float(ctl.cfg.get("live_ratio") or 4 / 3)
+        self.live_box = AspectBox(self.live, ratio)
         ll.addWidget(self.live_box, 1)
-        self.live_status = status_label()
-        self.live_status.setWordWrap(True)
+        self.live_status = OneLine(26)           # these change all the time: they must not move the picture
         ll.addWidget(self.live_status)
-        self.live_line = line_label()
-        self.live_line.setWordWrap(True)
+        self.live_line = OneLine(24)
+        self.live_line.setTextFormat(Qt.TextFormat.RichText)
+        self.live_line.setStyleSheet(f"color: {theme.MUTED}; font-size: 10.5pt;")
         ll.addWidget(self.live_line)
         lf.setMinimumWidth(300)
         self.split.addWidget(lf)
 
         # ---------------- last page (the same photo panel as Review)
         self.page = PagePanel(ctl, main, "Last page", aspect=True, interactive=False, text_checks=False)
+        self.page.box.set_ratio(ratio)
         self.check = Checklist()
         self.check.fix.connect(self._fix)
         self.page.body.insertWidget(0, self.check)
@@ -121,15 +124,15 @@ class CaptureWorkspace(Workspace):
         t = QLabel("Page text")
         t.setObjectName("panelTitle")
         t.setMinimumHeight(30)                 # level with the headings that have buttons beside them
-        th.addWidget(t)
+        th.addWidget(t, 1)
         hb, mb = theme.HIT_HL, theme.MAYBE_HL
         th.addWidget(info_icon("The words read from the selected page.<br>The coloured pills are the word-list terms found, with how "
                                "many times. <b>Click a pill</b> to go to the next place it was found (it is outlined on the photo too).<br>"
                                f"<span style='background:{hb[0]}; color:{hb[1]}'>&nbsp;found&nbsp;</span> &nbsp;"
                                f"<span style='background:{mb[0]}; color:{mb[1]}'>&nbsp;maybe&nbsp;</span>"))
-        th.addStretch()
         tl.addLayout(th)
         self.text = TextPanel(ctl, stats=True)
+        th.addWidget(self.text.copy_button())
         self.text.set_title(t)
         self.text.hit_focused.connect(self.page.set_focus)
         tl.addWidget(self.text, 1)
@@ -168,10 +171,11 @@ class CaptureWorkspace(Workspace):
         strip.addWidget(self.strip, 1)
         right = QVBoxLayout()
         right.setSpacing(6)
+        self._count_t = QTimer(self, singleShot=True, interval=60, timeout=self._counts)      # once for a batch of pages
         # how far the two readers have got (the deep read only works while the fast reader is idle)
         self.fast_bar = QueueBar("The fast reader reads each page within seconds of it being saved.\n"
                                  "The time left is a rough estimate.")
-        self.deep_bar = QueueBar("\u25c6 The deep read (better at handwriting) re-reads the hard parts of each page in the "
+        self.deep_bar = QueueBar("The deep read (better at handwriting) re-reads the hard parts of each page in the "
                                  "background, while the fast reader is idle.\nAnything new it finds pops up. "
                                  "The time left is a rough estimate.")
         self.deep_tip = self.deep_bar.toolTip()
@@ -227,6 +231,7 @@ class CaptureWorkspace(Workspace):
         ctl.page_updated.connect(self._page_updated)
         ctl.pages_reset.connect(self._counts)
         ctl.page_removed.connect(lambda _n: self._counts())
+        ctl.pages_changed.connect(lambda: (self._counts(), self._show_page(ctl.sel)))
         ctl.log.connect(self.log.add)
         ctl.step.connect(self._step)
         ctl.selected.connect(self.actions.refresh)
@@ -274,6 +279,7 @@ class CaptureWorkspace(Workspace):
         band = (self.ctl.cfg.get("spread_axis", "lr"), float(self.ctl.cfg.get("spread_overlap", 0.03))) if self.ctl.cfg.get("split_spread") else None
         ratio = 4 / 3 if img.width() >= img.height() else 3 / 4   # follow the camera: landscape 4:3 or portrait 3:4
         if abs(self.live_box.ratio - ratio) > 0.01:
+            self.ctl.cfg["live_ratio"] = round(ratio, 4)              # saved with the other settings on closing
             self.live_box.set_ratio(ratio)
             self.page.box.set_ratio(ratio)
             if self.live_dlg:
@@ -300,7 +306,7 @@ class CaptureWorkspace(Workspace):
             set_status(self.live_status, "ok", "Whole page in view")
         self.live_status.setToolTip(
             "How alike the page in view is to the last page photographed (100% = the same picture). At "
-            f"{limit}% or more it counts as the same page (Settings \u2192 Advanced) and "
+            f"{limit}% or more it counts as the same page (Settings \u2192 Automatic photos) and "
             "the outline turns amber: turn the page." if same is not None else "")
         self.check.set_state("page", quad is not None and not cut and not covered if quad is not None else None)
         self._live_line()
@@ -355,7 +361,8 @@ class CaptureWorkspace(Workspace):
                 if r is None:
                     parts.append(badge("idle", "NO TEXT SEEN"))
                 elif r >= float(ctl.cfg.get("min_readable", 0.5)):
-                    parts.append(badge("ok", f"TEXT READS {int(r * 100)}%") + f" {words} words")
+                    parts.append(badge("ok", f"TEXT READS {int(r * 100)}%") + f" ({words})")
+                    tips.append(f"The text test read {words} words.")
                 else:
                     # grey, not amber: the test reads the phone's small screen picture, so low figures are common
                     parts.append(badge("idle", f"TEXT TEST {int(r * 100)}%") + " (from the screen picture)")
@@ -374,12 +381,18 @@ class CaptureWorkspace(Workspace):
         self.live_line.setToolTip("<br>".join(tips))
 
     # ------------------------------------------------------------ last page
-    def _page_updated(self, n):
+    def activated(self):
         self._counts()
+        self._show_page(self.ctl.sel)
+
+    def _page_updated(self, n):
+        self._count_t.start()
         if n == self.ctl.sel:
             self._show_page(n)
 
     def _show_page(self, n):
+        if not self.showing():
+            return
         p = self.ctl.page(n)
         if not p:
             self.page.body.setCurrentWidget(self.check if not self.ctl.pages else self.page.box)
@@ -410,37 +423,34 @@ class CaptureWorkspace(Workspace):
         self.fast_switch.setChecked(level != "off")
         self.deep_switch.setChecked(level == "deep" and self.deep_installed)
         b = self.ctl.backlog()
-        n, read = b["pages"], b["read"]
-        pl = "s" if n != 1 else ""
-        if not self.ctl.cfg.get("auto_ocr", True):        # turned off: yellow, so it is not missed
-            self.fast_bar.show_progress(0, 0, "Text read: OFF" + (f" ({read} of {n} read)" if n else ""), "disabled")
+        n, read, done = b["pages"], b["read"], b["deep_done"]
+        self.deep_bar.setToolTip(self.deep_tip)
+        if n and not self.ctl.hub.is_loaded(self.ctl.eng.prefix):
+            self.fast_bar.show_progress(0, 0, "Text read: loading\u2026", "off")
+            self.deep_bar.show_progress(0, 0, "Deep read: loading\u2026", "off")
+            return
+        if level == "off":                                # turned off: yellow, so it is not missed
+            self.fast_bar.show_progress(0, 0, "Text read: off" + (f" ({read}/{n})" if n else ""), "disabled")
         elif not n:
             self.fast_bar.show_progress(0, 0, "Text read: no pages yet", "off")
         elif b["fast_wait"] or read < n:
-            left = f" \u00b7 {eta_text(b['fast_eta'])} left" if b["fast_wait"] else ""
-            self.fast_bar.show_progress(read, n, f"Text read: {read} of {n}{left}", "idle")
+            self.fast_bar.show_progress(read, n, f"Text read: {read}/{n}" + (f" {eta_short(b['fast_eta'])}" if b["fast_wait"] else ""), "idle")
         else:
-            self.fast_bar.show_progress(n, n, f"Text read: all {n} page{pl} \u2713", "ok")
+            self.fast_bar.show_progress(n, n, f"Text read: {n}/{n} \u2713", "ok")
         state = b["deep_state"]
-        if state == "off":                                 # turned off in Settings: yellow
-            self.deep_bar.show_progress(0, 0, "\u25c6 Deep read: OFF", "disabled")
-        elif state:
-            self.deep_bar.show_progress(0, 0, f"\u25c6 Deep read: {state}", "off")
-        elif b["deep_other"] and not b["deep_areas"] and b["deep_done"] >= read:
-            k = b["deep_other"]
-            self.deep_bar.show_progress(0, 0, f"\u25c6 Deep read: other pieces, {k} area{'s' if k != 1 else ''}", "off")
-            now = self.ctl.deep.current
-            self.deep_bar.setToolTip(self.deep_tip + (f"\n\nReading {now[0]} page {now[1]}." if now else "")
-                                     + "\nPages of the open piece go first.")
+        if state:
+            self.deep_bar.show_progress(0, 0, f"Deep read: {state}", "disabled" if state == "off" else "off")
         elif not n:
-            self.deep_bar.show_progress(0, 0, "\u25c6 Deep read: waiting for pages", "off")
-        elif b["deep_areas"] or b["deep_done"] < read:
+            self.deep_bar.show_progress(0, 0, "Deep read: no pages yet", "off")
+        elif b["deep_areas"] or done < read or read < n:
             areas = b["deep_areas"]
-            extra = f" \u00b7 {eta_text(b['deep_eta'])}" if areas else ""
-            self.deep_bar.show_progress(b["deep_done"], max(read, 1), f"\u25c6 Deep read: {b['deep_done']} of {read}{extra}", "idle")
+            self.deep_bar.show_progress(done, n, f"Deep read: {done}/{n}" + (f" {eta_short(b['deep_eta'])}" if areas else ""), "idle")
             self.deep_bar.setToolTip(self.deep_tip + f"\n\n{areas} hard area{'s' if areas != 1 else ''} still to read.")
         else:
-            self.deep_bar.show_progress(n, n, f"\u25c6 Deep read: all {b['deep_done']} done \u2713", "ok")
+            self.deep_bar.show_progress(n, n, f"Deep read: {n}/{n} \u2713", "ok")
+            now = self.ctl.deep.current
+            if b["deep_other"] and now:                   # done here, and carrying on elsewhere
+                self.deep_bar.setToolTip(self.deep_tip + f"\n\nThis piece is done. Reading {now[0]} page {now[1]}.")
 
     def _counts(self):
         red, amber = self.ctl.issues()

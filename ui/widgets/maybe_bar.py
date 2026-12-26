@@ -1,5 +1,5 @@
 """One line in Review for deciding about a page's possible (MAYBE) word-list matches: accept it as a match,
-remove it, or undo. Always the same height (greyed out when there is nothing to decide), so nothing shifts."""
+remove it, or undo. Hidden when there is nothing to decide on the page."""
 import html
 
 from PySide6.QtCore import Qt
@@ -69,6 +69,7 @@ class MaybeBar(QFrame):
                       lambda: self._decide("no"))
         self.undo = btn("Undo", "back", "Make it a possible match again.", lambda: self._decide(None))
         lay.addStretch()
+        self.hide()
         self.setToolTip("Possible word-list matches are words close to a term on your list (a letter or two different, "
                         "or without the context words). Decide here whether each is really a match.<br>Click a "
                         "<b>?</b> pill to pick which one.")
@@ -100,15 +101,14 @@ class MaybeBar(QFrame):
             self.term = undecided[0] if undecided else None
         t, v = self.term, vs.get(self.term)
         muted = theme.MUTED
-        if t is None:
-            self.lbl.setText(f"<span style='color:{muted}'>No possible matches to decide on this page</span>")
-        elif v:
+        self.setVisible(t is not None)
+        if v:
             word = "accepted as a match" if v == "yes" else "removed (not a match)"
             lv = "hit" if v == "yes" else "idle"
             mark = theme.LEVELS["hit"][2] if v == "yes" else "\u00d7"
             self.lbl.setText(f"<b style='color:{theme.level_color(lv)}'>{mark} "
                              f"{html.escape(t)}</b> {word}")
-        else:
+        elif t is not None:
             k = len(undecided)
             pos = f" ({undecided.index(t) + 1} of {k})" if k > 1 else ""
             note = {"found": " \u00b7 the deep read found it too",
@@ -122,6 +122,9 @@ class MaybeBar(QFrame):
         self.yes.setEnabled(t is not None and not v)
         self.no.setEnabled(t is not None and not v)
         self.undo.setEnabled(bool(v))
+        for b in (self.yes, self.no):
+            b.setVisible(not v)
+        self.undo.setVisible(bool(v))
 
     def _decide(self, verdict):
         if not self.term or not self.n:

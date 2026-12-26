@@ -31,6 +31,9 @@ from phone import PhoneError
 from settings import safe_prefix, save_cfg
 
 
+SETTLE = 20          # seconds after starting before the slow background work begins: the deep read's model takes 2 GB to load
+
+
 class Controller(QObject):
     live = Signal(QImage, dict)          # picture + overlay info (quad, cut, covered, confident)
     motion = Signal(float)
@@ -39,6 +42,7 @@ class Controller(QObject):
     pages_reset = Signal()               # piece changed / pages reloaded
     page_updated = Signal(int)           # one page added or changed
     page_removed = Signal(int)
+    pages_changed = Signal()             # many pages changed at once (their saved text was loaded, or matched again)
     text_changed = Signal(str, int)      # the text of a page of any piece was read or read again (prefix, page)
     selected = Signal(int)               # page shown in the "last page" / review viewer (0 = none)
     log = Signal(str, str)               # text, level
@@ -57,6 +61,7 @@ class Controller(QObject):
     redetect_done = Signal(int)          # pages redone by "re-detect all"
     names_changed = Signal()             # the people, places, organisations and dates found, or how far finding them has got
     models_changed = Signal(str)         # language models were installed ("" = fine, else what went wrong)
+    work = Signal(list)                  # every second: what is going on in the background (see work_list)
 
     def __init__(self, cfg, phone, demo=False):
         super().__init__()
@@ -70,6 +75,7 @@ class Controller(QObject):
         self.hub = results.Results(cfg, words_for=self.notes.words)
         self.svc = ocr.OcrService(cfg, self._on_ocr)
         # the slower, better reader for handwriting: only when the fast reader is idle, at idle priority
+        self.settled = 0                 # when the slow background work may start (see start)
         self.deep = deep_read.DeepReader(cfg, self._on_deep, can_run=self._deep_can_run,
                                          on_state=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))
         self.names = name_index.NameIndex(cfg, self.hub, can_run=self._deep_can_run,
@@ -77,7 +83,11 @@ class Controller(QObject):
                                           on_error=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))
         self.installing = False
         self.queued, self.seen_errors = set(), set()
-        self.ocr_avg = 5.0               # seconds per page for the fast reader, learnt as it goes (time estimates)
+        self.crop_wanted = {}            # n -> True / False: pages whose crop is being turned on or off
+        try:                             # seconds per page for the fast reader, learnt as it goes and kept (time estimates)
+            self.ocr_avg = min(120.0, max(0.5, float(cfg.get("ocr_seconds") or 5.0)))
+        except (TypeError, ValueError):
+            self.ocr_avg = 5.0
         self.ocr_failed = set()          # (prefix, n) the reader gave up on: not retried by catch-up, only by hand
         self._last_catchup = time.time()
         self.pages = {}                  # n -> page dict (see _blank)
@@ -104,32 +114,90 @@ class Controller(QObject):
         self._last_step = None
         self.redetecting = False
         self.deep_tried = set()           # other pieces' pages already handed to the deep read
-        for s in (self.page_updated, self.page_removed, self.pages_reset, self.text_changed):
+        self._deep_found_at, self._deep_there = 0.0, False      # whether the deep reader is installed, looked up now and then
+        self._backlog_wanted = False      # look for unread pages once the saved text has been loaded
+        self._stopping = False
+        self.translating = None           # (page, sentences done, sentences) while the Translation tab is at work
+        for s in (self.page_updated, self.page_removed, self.pages_reset, self.pages_changed, self.text_changed):
             s.connect(self._names_soon)
         self._names_timer = QTimer(self, singleShot=True, interval=3000, timeout=self.names.changed)
         self._notes_csv = QTimer(self, singleShot=True, interval=1500, timeout=self.write_notes_csv)
 
     # ------------------------------------------------------------------ lifecycle
     def start(self):
-        self.svc.start()
-        self.hub.load_saved()
-        self.names.start()
+        """In the order things are wanted: the open piece's pages, its text, the file list, the other pieces' text, and only
+        then the background work (reading, names, the deep read). Nothing slow is done here: the window is waiting."""
         self.eng.start()
         if self.phone_banner and self.phone_banner.enabled():
             self.phone_banner.hide()             # clear one left over from last time, until the camera picture is found
+        self.settled = time.time() + SETTLE
         self._timer.start(40)
         self._tick.start(1000)
+        self.hub.loading = True
+        self._backlog_wanted = self.cfg.get("auto_ocr", True)
         if self.cfg.get("word_list") and Path(self.cfg["word_list"]).exists():
             self.load_word_list(self.cfg["word_list"], quiet=True)
-        if self.cfg.get("file_list") and Path(self.cfg["file_list"]).exists():
-            self.load_file_list(self.cfg["file_list"], quiet=True)
         if self.cfg.get("last_prefix"):
             self.set_book(self.cfg["last_prefix"])
-        if self.cfg.get("auto_ocr", True):
-            threading.Thread(target=self.ocr_backlog, kwargs={"quiet": True}, daemon=True).start()
+        threading.Thread(target=self._load_saved, daemon=True, name="load").start()
         self._emit_step(force=True)
 
+    def _load_saved(self):                                       # its own thread
+        started = False
+
+        def piece_ready(prefix):
+            nonlocal started
+            self.ev.put({"type": "call", "fn": lambda: self._piece_loaded(prefix)})
+            if not started:                                      # the open piece is there: now the reader and the file list
+                started = True
+                self._start_helpers()
+        try:
+            self.hub.load_saved(first=lambda: self.eng.prefix, on_piece=piece_ready)
+        except Exception as ex:
+            self.ev.put({"type": "info", "text": f"The saved text could not all be loaded: {ex}", "level": "check"})
+        if not started:
+            self._start_helpers()
+        self.ev.put({"type": "call", "fn": self._all_loaded})
+
+    def _start_helpers(self):                                    # loading thread
+        if self._stopping:
+            return
+        self.svc.start()
+        path = self.cfg.get("file_list")
+        if path and Path(path).exists():
+            try:
+                files = file_list.load_file_list(path)
+            except Exception as e:
+                self.ev.put({"type": "info", "text": f"File list could not be read: {e}", "level": "problem"})
+                return
+
+            def show():
+                self.files = files
+                self.files_loaded.emit(files)
+            self.ev.put({"type": "call", "fn": show})
+
+    def _piece_loaded(self, prefix):
+        """The saved text of a piece has been read from disk."""
+        if prefix == self.eng.prefix:
+            for n, p in self.pages.items():
+                self._apply_ocr(p, self.hub.get(prefix, n))
+            for n in self.pages:
+                self._suggest_cover(n)
+            self.deep_backlog()
+            self.pages_changed.emit()
+        self.work.emit(self.work_list())
+
+    def _all_loaded(self):
+        if self._stopping:
+            return
+        self.names.start()
+        self.names.changed()
+        self.pages_changed.emit()                                # for lists that cover every piece
+        if self._backlog_wanted:
+            threading.Thread(target=self.ocr_backlog, kwargs={"quiet": True}, daemon=True).start()
+
     def shutdown(self):
+        self._stopping = True
         if self.phone_banner:
             self.phone_banner.stop()
         self.eng.stop = True
@@ -182,6 +250,33 @@ class Controller(QObject):
                 self._log(f"The download did not finish: {error}" if error else "Language models installed.", "check" if error else "ok")
                 self.names.reload_tools()
                 self.models_changed.emit(error)
+            self.ev.put({"type": "call", "fn": finished})
+        threading.Thread(target=go, daemon=True).start()
+
+    def install_graphics(self):
+        """Download what the deep read needs to use the graphics chip, in the background; the option goes off again if it cannot."""
+        if self.installing:
+            self._log("Another download is still going on. Turn the graphics chip on again when it has finished.", "check")
+            self.cfg["deep_read_graphics"] = False
+            return
+        self.installing = True
+
+        def go():
+            error = ""
+            try:
+                language_models.install_graphics(self.cfg, lambda text, done, total: self.ev.put(
+                    {"type": "busy", "text": text, "done": done, "total": total}))
+            except Exception as e:
+                error = str(e) or type(e).__name__
+
+            def finished():
+                self.installing = False
+                self.busy.emit("", 0, 0)
+                if error:
+                    self.cfg["deep_read_graphics"] = False
+                    save_cfg(self.cfg)
+                self._log(f"The deep read cannot use the graphics chip: {error}. It goes on using the processor." if error else
+                          "The deep read will use the graphics chip from the next page.", "check" if error else "ok")
             self.ev.put({"type": "call", "fn": finished})
         threading.Thread(target=go, daemon=True).start()
 
@@ -458,7 +553,7 @@ class Controller(QObject):
     # ------------------------------------------------------------------ event pump
     def _pump(self):
         changed = False
-        live_ev = None
+        live_ev, again = None, []
         try:
             for _ in range(200):
                 e = self.ev.get_nowait()
@@ -475,7 +570,7 @@ class Controller(QObject):
                     self.log.emit(e["text"], e.get("level", "info"))
                 elif t == "prefix":
                     self._load_pages()
-                    if self.cfg.get("auto_ocr", True) and any(
+                    if self.cfg.get("auto_ocr", True) and not self.hub.loading and any(
                             not self.hub.get(self.eng.prefix, n)["ocr"].get("rv") for n in self.pages if self.hub.get(self.eng.prefix, n)):
                         threading.Thread(target=self.ocr_backlog, kwargs={"quiet": True}, daemon=True).start()
                     self.deep_backlog()
@@ -488,6 +583,8 @@ class Controller(QObject):
                     changed = True
                 elif t == "deep":
                     self._on_deep_done(e)
+                elif t == "match" and not e.get("fresh"):
+                    again.append(e)                          # matched again: often every page of the piece at once
                 elif t == "match":
                     self._on_match(e)
                 elif t == "phone":
@@ -520,6 +617,7 @@ class Controller(QObject):
                     e["fn"]()
         except queue.Empty:
             pass
+        self._matched_again(again)
         if live_ev is not None:
             img = live_ev["img"]
             h, w = img.shape[:2]
@@ -534,6 +632,7 @@ class Controller(QObject):
         self.ocr_queue.emit(self.ocr_waiting, len(self.hub.terms) if self.hub.terms else 0)
         self.deep_other_pieces()
         self.deep_queue.emit(self.deep.pending(), self.deep_state())
+        self.work.emit(self.work_list())
         self._maybe_live_ocr()
         # every few minutes when the reader is idle, look for saved pages that were never read
         if time.time() - self._last_catchup > 300 and not self.svc.pending and self.cfg.get("auto_ocr", True) \
@@ -560,6 +659,7 @@ class Controller(QObject):
         m = load_meta(self.cfg["base_dir"], self.eng.prefix, n)
         p["rotation"], p["rotation_set"] = m.get("rotation", "none"), bool(m.get("rotation_set"))
         p["adjust"] = m.get("adjust")
+        self.crop_wanted.pop(n, None)
         p["cropped"], p["quad"], p["sharpness"] = bool(m.get("cropped")), m.get("quad"), m.get("sharpness")
         p["how"] = m.get("how")
         p["uid"], p["colour"] = m.get("uid"), m.get("colour")
@@ -653,11 +753,21 @@ class Controller(QObject):
                 self.ev.put({"type": "info", "text": f"Text reading failed on page {n}: {err}", "level": "check"})
             return
         self.ocr_avg = 0.7 * self.ocr_avg + 0.3 * float(res.get("seconds") or self.ocr_avg)
+        self.cfg["ocr_seconds"] = round(self.ocr_avg, 1)             # saved with the other settings
         try:
             self.hub.add(prefix, n, path, res)
             self.ev.put({"type": "match", "prefix": prefix, "n": n, "fresh": True})
         except Exception as ex:
             self.ev.put({"type": "info", "text": f"Text for page {n} could not be stored: {ex}", "level": "check"})
+
+    def _matched_again(self, events):
+        """Pages matched against a new word list: one update for all of them, not one each."""
+        ns = [e["n"] for e in events if e["prefix"] == self.eng.prefix and e["n"] in self.pages]
+        for n in ns:
+            self._apply_ocr(self.pages[n], self.hub.get(self.eng.prefix, n))
+            self._suggest_cover(n)
+        if ns:
+            self.pages_changed.emit()
 
     def _on_match(self, e):
         if e["prefix"] != self.eng.prefix or e["n"] not in self.pages:
@@ -683,14 +793,19 @@ class Controller(QObject):
     # ------------------------------------------------------------------ deep read (see deep_read.py)
     def _deep_can_run(self):
         """The deep read only works while the fast reader has nothing to do, so new pages are read first."""
-        return self.svc.pending == 0 and not self.exporting
+        return self.svc.pending == 0 and not self.exporting and not self.hub.loading and time.time() >= self.settled
 
     def deep_state(self):
         if not self.cfg.get("deep_read", True):
             return "off"
-        if deep_read.engine_paths(self.cfg) is None:
+        if not self._deep_installed():
             return "not installed"
         return self.deep.broken and "stopped" or ""
+
+    def _deep_installed(self):
+        if not self._deep_there or time.time() - self._deep_found_at > 30:       # asked many times a second
+            self._deep_there, self._deep_found_at = deep_read.engine_paths(self.cfg) is not None, time.time()
+        return self._deep_there
 
     def deep_submit(self, n, pg=None, first=False, extra=False):
         """Queue the hard parts of a page of the current piece for the deep read."""
@@ -749,6 +864,52 @@ class Controller(QObject):
                 # the deep read only works once the fast reader is idle
                 "deep_eta": (fast_eta + self.deep.seconds_left(prefix)) if areas else 0.0}
 
+    def work_list(self):
+        """What is going on in the background, for the signs at the top of the window: [{"key", "on" (at work now),
+        "off" (turned off, or not working), "text"}]. The times are rough."""
+        from ui.widgets.common import eta_text
+        out = []
+
+        def add(key, on, text, off=False):
+            out.append({"key": key, "on": bool(on), "off": off, "text": text})
+        wait = self.ocr_waiting
+        if self.hub.loading:
+            add("read", True, f"Reading text: loading the text saved earlier ({len(self.hub.loaded)} of {self.hub.pieces} pieces)")
+        elif not self.cfg.get("auto_ocr", True):
+            add("read", wait, "Reading text: turned off", off=True)
+        else:
+            add("read", wait, f"Reading text: {wait} page{'s' if wait != 1 else ''} to go, {eta_text(wait * self.ocr_avg)}" if wait
+                else "Reading text: nothing waiting")
+        state, areas = self.deep_state(), self.deep.pending()
+        if state:
+            add("deep", False, {"off": "Deep read: turned off", "not installed": "Deep read: not installed"}.get(
+                state, "Deep read: stopped. See the activity list; restart PageTurner to try again"), off=True)
+        elif areas:
+            now = self.deep.current
+            here = self.deep.pending(self.eng.prefix)
+            text = f"Deep read: {areas} hard part{'s' if areas != 1 else ''} to go, {eta_text(wait * self.ocr_avg + self.deep.seconds_left())}"
+            if here and here != areas:
+                text += f" ({here} in the open piece)"
+            text += f". Now on {'' if now[0] == self.eng.prefix else now[0] + ', '}page {now[1]}" if now else ". Waiting for the fast reader" if wait else ""
+            add("deep", True, text)
+        else:
+            add("deep", False, "Deep read: nothing waiting")
+        ix = self.names
+        left = max(0, ix.total - ix.done)
+        if not ix.enabled:
+            add("names", False, "Finding names: turned off", off=True)
+        elif self.hub.loading:
+            add("names", False, "Finding names: waiting for the saved text")
+        elif left:
+            add("names", self._deep_can_run(), f"Finding names: {ix.done} of {ix.total} pages done, {eta_text(left)}"
+                + ("" if self._deep_can_run() else ". Starting shortly" if time.time() < self.settled or self.hub.loading else ". Waiting for the fast reader"))
+        else:
+            add("names", not ix.ready, "Finding names: up to date" if ix.ready else "Finding names: starting")
+        t = self.translating
+        add("translate", t, f"Translating page {t[0]}: {t[1]} of {t[2]} sentences" if t and t[2] else f"Translating page {t[0]}" if t else
+            "Translation: nothing waiting")
+        return out
+
     def page_queue(self, n):
         """Where page n of this piece is in the reading queues, for the line under its photo."""
         prefix = self.eng.prefix
@@ -783,7 +944,7 @@ class Controller(QObject):
     def deep_other_pieces(self, limit=20):
         """When the deep read has nothing left to do, give it a page from another piece, the most recently
         photographed piece first. (Pages with nothing hard on them finish at once, so up to `limit` are handed over.)"""
-        if not self.cfg.get("deep_read_other", True) or self.deep_state() or self.redetecting \
+        if self.hub.loading or not self.cfg.get("deep_read_other", True) or self.deep_state() or self.redetecting \
                 or not self._deep_can_run() or self.deep.pending():
             return
         base = Path(self.cfg["base_dir"])
@@ -794,18 +955,20 @@ class Controller(QObject):
         if not todo:
             return
 
-        def age(item):
+        ages = {}
+        for prefix in {k[0] for k, _pg in todo}:
             try:
-                return (-(base / item[0][0]).stat().st_mtime, item[0])
+                ages[prefix] = -(base / prefix).stat().st_mtime
             except OSError:
-                return (0.0, item[0])
-        for (prefix, n), pg in sorted(todo, key=age)[:limit]:
+                ages[prefix] = 0.0
+        until = time.time() + 0.03                   # the window is waiting: the rest next time
+        for (prefix, n), pg in sorted(todo, key=lambda item: (ages[item[0][0]], item[0]))[:limit]:
             self.deep_tried.add((prefix, n))     # once per run: a page that cannot be read is not retried for ever
             path = base / prefix / pg["file"]
             if path.exists():
                 self.deep.submit(prefix, n, path, pg["ocr"], adjust=load_meta(base, prefix, n).get("adjust"),
                                  must=self.maybe_boxes(pg), extra="deep" in pg)
-                if self.deep.pending():
+                if self.deep.pending() or time.time() > until:
                     break
 
     def _on_deep(self, prefix, n, res):                         # deep-read thread
@@ -843,6 +1006,9 @@ class Controller(QObject):
                 self.selected.emit(n)
 
     def ocr_backlog(self, quiet=False):
+        if self.hub.loading:                         # pages whose text is still being loaded are not unread
+            self._backlog_wanted = True
+            return
         base, count = Path(self.cfg["base_dir"]), 0
         prefix = self.eng.prefix
         for n, p in list(self.pages.items()):          # this piece: pages read with the old % read measure
@@ -920,8 +1086,13 @@ class Controller(QObject):
         save_cfg(self.cfg)
         c = Counter(t["strength"] for t in terms)
         self._log(f"Word list loaded: {len(terms)} terms ({c['HIT']} strong, {c['MAYBE']} weaker, {c['INFO']} page labels).", "ok")
+        if self.hub.loading and self.hub.terms is None:           # starting up: the text is matched as it is loaded
+            self.hub.terms = terms
+            return True
 
         def go():
+            while self.hub.loading and not self._stopping:       # a list chosen while the saved text is still loading
+                time.sleep(0.1)
             self.hub.rematch(terms, notify=lambda pg: self.ev.put({"type": "match", "prefix": pg["prefix"], "n": pg["n"], "fresh": False}))
             self.ev.put({"type": "call", "fn": self.deep_backlog})     # new possible matches: deep read their lines
         threading.Thread(target=go, daemon=True).start()
@@ -1129,6 +1300,20 @@ class Controller(QObject):
         if not self._wait_for_redetect() and self.eng.recrop(n, quad=quad, crop=crop):
             self._log(f"Page {n}: " + ("using your outline" if quad is not None else "using the whole photo" if not crop else "finding the edges again") + "...")
 
+    def toggle_crop(self, n):
+        """The whole photo if the page is cropped, and back again: to the corners set by hand if there were any."""
+        p = self.pages.get(n)
+        if not p or n in self.crop_wanted:
+            return
+        if p["cropped"]:
+            quad, crop = None, False
+        else:
+            quad, crop = load_meta(self.cfg["base_dir"], self.eng.prefix, n).get("hand_quad"), True
+        if self._wait_for_redetect() or not self.eng.recrop(n, quad=quad, crop=crop):
+            return
+        self.crop_wanted[n] = crop
+        self._log(f"Page {n}: " + ("using the whole photo" if not crop else "using your outline" if quad else "finding the edges again") + "...")
+
     def select(self, n):
         if n in self.pages:
             self.sel = n
@@ -1298,6 +1483,21 @@ class Controller(QObject):
             self.notes.update(self.eng.prefix, uid, n, **changes)
             self._notes_saved(n)
 
+    def tags_of(self, prefix, n):
+        """The tags of a page of any piece."""
+        if prefix == self.eng.prefix:
+            return self.entry(n)["tags"]
+        return self.notes.entry(prefix, load_meta(self.cfg["base_dir"], prefix, n).get("uid"))["tags"]
+
+    def set_tags(self, prefix, n, tags):
+        """Tag a page of any piece."""
+        if prefix == self.eng.prefix:
+            if n in self.pages:
+                self.update_notes(n, tags=tags)
+        else:
+            self.notes.update(prefix, page_uid(self.cfg["base_dir"], prefix, n), n, tags=tags)
+            self._notes_saved(0)
+
     def tag_pages(self, numbers, tags):
         self.notes.add_tags(self.eng.prefix, [(self.uid(n, create=True), n) for n in numbers if n in self.pages], tags)
         self._notes_saved(0)
@@ -1366,16 +1566,16 @@ class Controller(QObject):
     def cycle_highlight(self):
         self.set_highlight(self.HIGHLIGHTS[(self.HIGHLIGHTS.index(self.highlight()) + 1) % 3])
 
-    def find(self, query, prefix, n=None):
+    def find(self, query, prefix, n=None, similar=True):
         """Hits for the search box: on page (prefix, n), or on the whole piece if n is None. Covers the fast
-        reader's text, the deep read and your notes and tags."""
+        reader's text, the deep read and your notes and tags. similar: also words spelled a little differently."""
         with self.hub.lock:
             pages = {k: {"ocr": pg["ocr"]["lines"], "deep": (pg.get("deep") or {}).get("lines", [])}
                      for k, pg in self.hub.pages.items() if k[0] == prefix and n in (None, k[1])}
         for num, texts in self.note_texts(prefix).items():
             if n in (None, num):
                 pages.setdefault((prefix, num), {})["notes"] = texts
-        return search.find_hits(query, [(p, k, parts) for (p, k), parts in pages.items()])
+        return search.find_hits(query, [(p, k, parts) for (p, k), parts in pages.items()], similar)
 
     def note_texts(self, prefix):
         """{page number: [note, tags, pin notes]} for searching."""
@@ -1432,12 +1632,15 @@ class Controller(QObject):
         return True
 
     # ------------------------------------------------------------------ items within a piece
-    def citation_for(self, numbers):
-        """A reference for these pages of the open piece, ready to paste."""
-        numbers = [n for n in numbers if n in self.pages]
-        meta = self.file_meta() or {}
-        items = [(self.item_of(n) or {}).get("title", "") for n in sorted(numbers)]
-        reference = meta.get("ref") or self.notes.settings(self.eng.prefix).get("reference") or self.eng.prefix
+    def citation_for(self, numbers, prefix=None):
+        """A reference for these pages, ready to paste. prefix: the piece they are in (None = the open one)."""
+        prefix = prefix or self.eng.prefix
+        if prefix == self.eng.prefix:
+            numbers = [n for n in numbers if n in self.pages]
+        meta = next((it for it in self.files if safe_prefix(it["ref"]) == prefix), None) or {}
+        ranges = self.notes.item_ranges(prefix, self._uids_of(prefix)) if prefix and self.notes.items(prefix) else []
+        items = [next((item["title"] for item, ns in ranges if n in ns), "") for n in sorted(numbers)]
+        reference = meta.get("ref") or self.notes.settings(prefix).get("reference") or prefix
         return citation.cite(numbers, reference,
                              self.cfg.get("citation_format") or citation.DEFAULT_FORMAT,
                              self.cfg.get("archive_name", ""), meta.get("title", ""), items)

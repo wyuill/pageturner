@@ -2,16 +2,18 @@
 
 Tabs: Search · Matches (every word-list match in its sentence) · Full text · Dates · Names and Network
 (names_tabs.py) · Translation (translation_tab.py). Every list shows a thumbnail beside each page; click it (or the page name) to open the
-page big with its text, and move to the pages before and after.
+page big with its text, and move to the pages before and after. Under each row: copy its text, tag its page, cite it.
 
 To add a tool: write a QWidget with an optional refresh() and add it in AnalysisWorkspace.__init__."""
 import html
+from collections import Counter
+from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QPixmap, QTextDocument
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                               QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
+from PySide6.QtCore import QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QCursor, QPainter, QPixmap, QTextCursor, QTextDocument
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QMenu, QPushButton, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 import dates
 import entities
@@ -20,10 +22,13 @@ from search import page_text, search_pages, sentence_context, span_box
 from ui import icons, theme
 from ui.widgets.filmstrip import ThumbCache
 from ui.widgets.granularity import Granularity
+from ui.widgets.notes_panel import split_tags
+from ui.widgets.term_picker import TermPicker
+from ui.widgets.text_panel import plain_text
 from ui.workspaces.base import Workspace
 
-THUMB_W = 78
-MAX_ROWS = 600              # rows drawn at once (more is slow to lay out); the rest are counted
+THUMB_W, THUMB_H = 78, 105
+DRAW = 40                   # rows drawn at first, and again each time the end of them is reached
 
 
 def piece_label(ctl, prefix):
@@ -47,21 +52,57 @@ class ThumbBrowser(QTextBrowser):
         self.anchorClicked.connect(lambda u: self.open_link.emit(u.toString()))
         self.waiting = {}                    # thumb cache key -> resource url
         self.refs = {}                       # resource url -> page ref
-        self.placeholder = QPixmap(THUMB_W, int(THUMB_W * 1.35))
-        self.placeholder.fill(QColor(theme.BORDER))
+        self.filling = False                 # the html is being replaced, so the scroll bar's jumps mean nothing
+        self.rows, self.drawn = [], 0        # functions that give each row's html, and how many have been drawn
+        self.placeholder = self._framed(None)
         thumbs.ready.connect(self._ready)
-        self._relayout = QTimer(self, singleShot=True, interval=250, timeout=self._do_relayout)
+        self.verticalScrollBar().valueChanged.connect(self._scrolled)
+
+    @staticmethod
+    def _framed(pm):
+        """A thumbnail on a sheet of a fixed size, so the rows do not move as the pictures arrive."""
+        out = QPixmap(THUMB_W * 2, THUMB_H * 2)
+        out.fill(QColor(theme.VIEW_BG))
+        if pm is not None:
+            s = pm.scaled(out.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            p = QPainter(out)
+            p.drawPixmap((out.width() - s.width()) // 2, (out.height() - s.height()) // 2, s)
+            p.end()
+        else:                                # a loading bar
+            p = QPainter(out)
+            p.fillRect(QRect(28, THUMB_H - 5, THUMB_W * 2 - 56, 10), QColor(theme.BTN_HI))
+            p.fillRect(QRect(28, THUMB_H - 5, (THUMB_W * 2 - 56) // 3, 10), QColor(theme.GOLD_DK))
+            p.end()
+        return out
 
     def thumb(self, ref, link):
         url = f"thumb:{ref['prefix']}/{ref['n']}"
         self.refs[url] = ref
-        return f"<a href='{link}'><img src='{url}' width={THUMB_W}></a>"
+        return f"<a href='{link}'><img src='{url}' width={THUMB_W} height={THUMB_H}></a>"
 
     def set_rows(self, body):
-        self.waiting = {}
-        sb = self.verticalScrollBar().value()
-        self.setHtml(body)
-        self.verticalScrollBar().setValue(sb)
+        """All the html at once."""
+        self.show_rows([lambda: body] if body else [])
+
+    def show_rows(self, rows, keep=False):
+        """Rows as functions giving html: only the first are drawn, and more as you scroll to them. keep: the same list as before
+        with small changes, so stay at the same place in it."""
+        self.waiting, sb = {}, self.verticalScrollBar()
+        was, at = (self.drawn, sb.value()) if keep else (0, 0)
+        self.rows, self.drawn = rows, min(max(DRAW, was), len(rows))
+        self.filling = True
+        self.setHtml("".join(r() for r in rows[:self.drawn]))
+        self.document().documentLayout().documentSize()      # lay it all out now, so the bar knows its length
+        sb.setValue(at)
+        self.filling = False
+
+    def _scrolled(self, at):
+        sb = self.verticalScrollBar()
+        if not self.filling and self.drawn < len(self.rows) and at >= sb.maximum() - self.viewport().height():
+            more, self.drawn = self.rows[self.drawn:self.drawn + DRAW], min(self.drawn + DRAW, len(self.rows))
+            cur = QTextCursor(self.document())
+            cur.movePosition(QTextCursor.MoveOperation.End)
+            cur.insertHtml("".join(r() for r in more))
 
     def loadResource(self, kind, url):
         if kind == QTextDocument.ResourceType.ImageResource and url.scheme() == "thumb":
@@ -69,7 +110,7 @@ class ThumbBrowser(QTextBrowser):
             if ref:
                 pm = self.thumbs.get(ref)
                 if pm is not None and not pm.isNull():
-                    return pm
+                    return self._framed(pm)
                 self.waiting[ThumbCache.key(ref)] = url.toString()
             return self.placeholder
         return super().loadResource(kind, url)
@@ -79,15 +120,8 @@ class ThumbBrowser(QTextBrowser):
         if url:
             pm = self.thumbs.cache.get(key)
             if pm is not None and not pm.isNull():
-                self.document().addResource(QTextDocument.ResourceType.ImageResource, QUrl(url), pm)
-                self._relayout.start()
-
-    def _do_relayout(self):
-        sb = self.verticalScrollBar().value()
-        d = self.document()
-        d.markContentsDirty(0, d.characterCount())
-        self.verticalScrollBar().setValue(sb)
-        self.viewport().update()
+                self.document().addResource(QTextDocument.ResourceType.ImageResource, QUrl(url), self._framed(pm))
+                self.viewport().update()
 
 
 def row(thumb_html, content):
@@ -114,26 +148,93 @@ class _Tab(QWidget):
         self.list.open_link.connect(self._open)
         self.lay.addWidget(self.list, 1)
         self.keys, self.links, self.extra = [], [], {}
-        self.dirty = True
+        self.texts = {}                      # link number -> a function giving the text to copy
+        self.dirty, self.again = True, False
 
     def mark_dirty(self):
+        """Something has changed in the background: list it again, at the same place."""
         self.dirty = True
         if self.isVisible():
+            self._refresh_again()
+
+    def _refresh_again(self):
+        self.again = True
+        try:
             self.refresh()
+        finally:
+            self.again = False
 
     def showEvent(self, e):
         super().showEvent(e)
         if self.dirty:
-            self.refresh()
+            self._refresh_again()
 
     def refresh(self):
         self.dirty = False
 
+    # ------------------------------------------------------------ rows
+    def start_rows(self):
+        self.keys, self.links, self.extra, self.texts = [], [], {}, {}
+
+    def add_link(self, key, focus=-1, text=None):
+        """A new row for a page: its link number. text() gives what "Copy text" copies."""
+        i = len(self.links)
+        self.links.append((key, focus))
+        self.texts[i] = text or (lambda: plain_text(pg) if (pg := self.ctl.hub.get(*key)) else "")
+        return i
+
+    def page_row(self, i, content):
+        """The html of row i: the page's picture, the content, and what can be done with it."""
+        key = self.links[i][0]
+        tags = "".join(f" <span style='background:{theme.PANEL2}'>&nbsp;{html.escape(t)}&nbsp;</span>" for t in self.ctl.tags_of(*key))
+        style = f"style='text-decoration:none; color:{theme.GOLD}'"
+        acts = " &nbsp;&nbsp; ".join(f"<a href='{k}:{i}' {style}>{label}</a>" for k, label in
+                                     (("copy", "Copy text"), ("tag", "Tag\u2026"), ("cite", "Cite")))
+        return row(self.list.thumb(self.ctl.page_ref(*key), f"open:{i}"),
+                   f"{content}<div style='font-size:10pt; margin-top:5px'>{acts}{' &nbsp;&nbsp; ' + tags if tags else ''}</div>")
+
     def _open(self, link):
-        if link.startswith("open:"):
-            i = int(link[5:])
-            key, focus = self.links[i]
+        what, _, i = link.partition(":")
+        if not i.isdigit() or int(i) >= len(self.links):
+            return
+        key, focus = self.links[int(i)]
+        if what == "open":
             self.main.open_page(self.keys, self.keys.index(key), focus=focus, extra=self.extra)
+        elif what == "copy":
+            self._copy(self.texts[int(i)](), "Copied the text")
+        elif what == "cite":
+            text = self.ctl.citation_for([key[1]], key[0])
+            self._copy(text, f"Copied: {text}")
+        elif what == "tag":
+            self.tag_menu(key).exec(QCursor.pos())
+
+    def _copy(self, text, said):
+        QApplication.clipboard().setText(text)
+        self.main.toast.show_message(said)
+
+    def tag_menu(self, key):
+        """The tags used so far, ticked if the page has them, and a new one."""
+        have = self.ctl.tags_of(*key)
+        m = QMenu(self)
+        m.addAction("New tag\u2026", lambda: self._new_tag(key))
+        m.addSeparator()
+        for t in self.ctl.notes.all_tags():
+            a = m.addAction(t)
+            a.setCheckable(True)
+            on = t.lower() in (x.lower() for x in have)
+            a.setChecked(on)
+            a.triggered.connect(lambda _c=False, t=t, on=on: self._tag(
+                key, [x for x in have if x.lower() != t.lower()] if on else have + [t], f"{t} {'taken off' if on else 'added to'} page {key[1]}"))
+        return m
+
+    def _new_tag(self, key):
+        text, ok = QInputDialog.getText(self, "Tag the page", f"New tag for {key[0]} page {key[1]} (commas between several):")
+        if ok and split_tags(text):
+            self._tag(key, self.ctl.tags_of(*key) + split_tags(text), f"{', '.join(split_tags(text))} added to page {key[1]}")
+
+    def _tag(self, key, tags, said):
+        self.ctl.set_tags(*key, tags)
+        self.main.toast.show_message(said)
 
 
 class SearchTab(_Tab):
@@ -181,7 +282,7 @@ class SearchTab(_Tab):
     def refresh(self):
         super().refresh()
         q = self.q.text().strip()
-        self.keys, self.links, self.extra = [], [], {}
+        self.start_rows()
         if not q:
             self.info.setText("Only pages whose text has been read can be searched. Click a page to see it with its text.")
             self.list.set_rows("")
@@ -199,17 +300,14 @@ class SearchTab(_Tab):
         res = search_pages(q, pages, self.fuzzy.isChecked())
         meant, more_pages = self._by_meaning(q, res, {(p, n) for p, n, _o in pages})
         self.info.setText((f"\u201c{q}\u201d taken as {meant}, which adds {more_pages} page{'s' if more_pages != 1 else ''}. " if more_pages else "")
-                          + f"{len(res)} page{'s' if len(res) != 1 else ''} found in {len(pages)} read page{'s' if len(pages) != 1 else ''}."
-                          + (f" Showing the first {MAX_ROWS}." if len(res) > MAX_ROWS else ""))
+                          + f"{len(res)} page{'s' if len(res) != 1 else ''} found in {len(pages)} read page{'s' if len(pages) != 1 else ''}.")
         out = []
-        for r in res[:MAX_ROWS]:
+        for r in res:
             key = (r["prefix"], r["n"])
             self.keys.append(key)
             self.extra[key] = [b for b in r["boxes"] if any(b["box"])]        # notes have no place on the photo
-            i = len(self.links)
-            self.links.append((key, -1))
-            ref = self.ctl.page_ref(*key)
             line = r["line"]
+            i = self.add_link(key, text=lambda line=line: line)
             k = line.lower().find(q.lower())
             text = mark(line, k, k + len(q)) if k >= 0 else html.escape(line)
             tag = "" if r["tag"] == "exact" else f" <span style='color:{theme.MUTED}'>({'mentions' if r.get('meant') else 'similar'}: {html.escape(r['tag'])})</span>"
@@ -217,11 +315,9 @@ class SearchTab(_Tab):
                 a, b = r["meant"]
                 text = mark(line, a, b)
             more = f" <span style='color:{theme.MUTED}'>\u00b7 {r['lines']} lines</span>" if r["lines"] > 1 else ""
-            out.append(row(self.list.thumb(ref, f"open:{i}"),
-                           f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, r['prefix'])}Page {r['n']}</b></a>"
-                           f"{tag}{more}<br>{text}"))
-        self.list.set_rows("".join(out))
-
+            out.append(partial(self.page_row, i, f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, r['prefix'])}"
+                               f"Page {r['n']}</b></a>{tag}{more}<br>{text}"))
+        self.list.show_rows(out, keep=self.again)
 
     def _by_meaning(self, q, res, allowed):
         """Add to the results the pages that mention the same place, date or name in other words. Exact finds stay first, then
@@ -257,17 +353,13 @@ class MatchesTab(_Tab):
 
     def __init__(self, ctl, main):
         super().__init__(ctl, main)
-        self.term = QComboBox()
-        self.term.setMinimumWidth(200)
-        self.term.setToolTip("Show the matches for one term only")
-        self.term.currentIndexChanged.connect(lambda _i: self.refresh() if not self._filling else None)
-        self._filling = False
+        self.term = TermPicker()
+        self.term.changed.connect(self.refresh)
         self.maybe = QCheckBox("Include maybes")
         self.maybe.setChecked(True)
         self.maybe.setToolTip("Also list weaker or uncertain matches (amber)")
         self.all = QCheckBox("All pieces")
         self.all.setToolTip("List matches from every piece in the save folder")
-        self.top.addWidget(QLabel("Term:"))
         self.top.addWidget(self.term)
         self.top.addWidget(self.maybe)
         self.top.addWidget(self.all)
@@ -278,7 +370,7 @@ class MatchesTab(_Tab):
     def refresh(self):
         super().refresh()
         ctl = self.ctl
-        self.keys, self.links, self.extra = [], [], {}
+        self.start_rows()
         if not ctl.hub.terms:
             self.info.setText("No word list is loaded. Load one from the \u2699 menu to find matches.")
             self.list.set_rows("")
@@ -286,47 +378,39 @@ class MatchesTab(_Tab):
         with ctl.hub.lock:
             pages = sorted(((pfx, n), pg) for (pfx, n), pg in ctl.hub.pages.items()
                            if self.all.isChecked() or pfx == ctl.eng.prefix)
-        terms = sorted({h["term"] for _, pg in pages for h in all_hits(pg)}, key=str.lower)
-        cur = self.term.currentData()
-        self._filling = True
-        self.term.clear()
-        self.term.addItem("All terms", None)
-        for t in terms:
-            self.term.addItem(t, t)
-        i = self.term.findData(cur)
-        self.term.setCurrentIndex(i if i >= 0 else 0)
-        self._filling = False
-        want = self.term.currentData()
+        self.term.set_terms(Counter(h["term"] for _, pg in pages for h in all_hits(pg)))
         out, total, npages = [], 0, 0
         for key, pg in pages:
             hits = [(i, h) for i, h in enumerate(all_hits(pg))
-                    if (self.maybe.isChecked() or h["strength"] == "HIT") and (want is None or h["term"] == want)]
+                    if (self.maybe.isChecked() or h["strength"] == "HIT") and self.term.wants(h["term"])]
             if not hits:
                 continue
             npages += 1
             self.keys.append(key)
-            ref = ctl.page_ref(*key)
             for hi, h in hits:
-                lines = pg["deep"]["lines"] if h.get("deep") else pg["ocr"]["lines"]
                 total += 1
-                if len(out) >= MAX_ROWS:
-                    continue
-                i = len(self.links)
-                self.links.append((key, hi))
-                before, match, after = sentence_context(lines, h["line"], h["a"], h["b"])
-                bg, fg = theme.HIT_HL if h["strength"] == "HIT" else theme.MAYBE_HL
-                word = "\u2605 Found" if h["strength"] == "HIT" else "? Maybe"
-                note = "; ".join(x for x in (h.get("notes"), "\u25c6 deep read: check the photo" if h.get("deep") else "") if x)
-                notes = f" <span style='color:{theme.MUTED}'>({html.escape(note)})</span>" if note else ""
-                out.append(row(self.list.thumb(ref, f"open:{i}"),
-                               f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(ctl, key[0])}Page {key[1]}</b></a>"
-                               f" &nbsp;<span style='background:{bg}; color:{fg}; font-weight:700'>&nbsp;{word}: {html.escape(h['term'])}&nbsp;</span>{notes}"
-                               f"<br><span style='font-size:12pt'>{html.escape(before)}<span style='background:{bg}; color:{fg}; "
-                               f"font-weight:700'>&nbsp;{html.escape(match)}&nbsp;</span>{html.escape(after)}</span>"))
+                out.append(partial(self._match_row, self.add_link(key, hi, partial(self._sentence, pg, h)), pg, h))
         self.info.setText((f"{total} match{'es' if total != 1 else ''} on {npages} page{'s' if npages != 1 else ''}."
-                           if total else "No matches yet.") + (f" Showing the first {MAX_ROWS}." if total > MAX_ROWS else "")
-                          + " Click a page to see it with its text; the match is outlined.")
-        self.list.set_rows("".join(out))
+                           if total else "No matches yet.") + " Click a page to see it with its text; the match is outlined."
+                          + ("" if ctl.hub.is_loaded("") else " Still loading the text saved earlier\u2026"))
+        self.list.show_rows(out, keep=self.again)
+
+    @staticmethod
+    def _sentence(pg, h):
+        return "".join(sentence_context(pg["deep"]["lines"] if h.get("deep") else pg["ocr"]["lines"], h["line"], h["a"], h["b"]))
+
+    def _match_row(self, i, pg, h):
+        key = self.links[i][0]
+        lines = pg["deep"]["lines"] if h.get("deep") else pg["ocr"]["lines"]
+        before, match, after = sentence_context(lines, h["line"], h["a"], h["b"])
+        bg, fg = theme.HIT_HL if h["strength"] == "HIT" else theme.MAYBE_HL
+        word = "\u2605 Found" if h["strength"] == "HIT" else "? Maybe"
+        note = "; ".join(x for x in (h.get("notes"), "\u25c6 deep read: check the photo" if h.get("deep") else "") if x)
+        notes = f" <span style='color:{theme.MUTED}'>({html.escape(note)})</span>" if note else ""
+        return self.page_row(i, f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, key[0])}Page {key[1]}</b></a>"
+                       f" &nbsp;<span style='background:{bg}; color:{fg}; font-weight:700'>&nbsp;{word}: {html.escape(h['term'])}&nbsp;</span>{notes}"
+                       f"<br><span style='font-size:12pt'>{html.escape(before)}<span style='background:{bg}; color:{fg}; "
+                       f"font-weight:700'>&nbsp;{html.escape(match)}&nbsp;</span>{html.escape(after)}</span>")
 
 
 class DatesTab(_Tab):
@@ -349,7 +433,7 @@ class DatesTab(_Tab):
     def refresh(self):
         super().refresh()
         ctl = self.ctl
-        self.keys, self.links, self.extra = [], [], {}
+        self.start_rows()
         with ctl.hub.lock:
             pages = [(pfx, n, pg["ocr"]["lines"] + (pg.get("deep") or {}).get("lines", []))
                      for (pfx, n), pg in ctl.hub.pages.items() if self.all.isChecked() or pfx == ctl.eng.prefix]
@@ -366,25 +450,26 @@ class DatesTab(_Tab):
         want = self.year.currentData()
         found = [f for f in found if want is None or f[0][0] == want]
         out = []
-        for d, prefix, n, line, a, b, assumed in found[:MAX_ROWS]:
+        for d, prefix, n, line, a, b, assumed in found:
             key = (prefix, n)
             if key not in self.extra:
                 self.keys.append(key)
                 self.extra[key] = []
             lines = lines_of[key]
             self.extra[key].append({"box": span_box(lines[line], a, b), "strength": "SEARCH"})
-            i = len(self.links)
-            self.links.append((key, -1))
-            before, match, after = sentence_context(lines, line, a, b)
-            out.append(row(self.list.thumb(ctl.page_ref(*key), f"open:{i}"),
-                           f"<a href='open:{i}' style='text-decoration:none'><b>{dates.label(d)}</b> &nbsp;\u00b7 "
-                           f"{piece_label(ctl, prefix)}Page {n}</a>{' (year assumed from the page)' if assumed else ''}<br>{html.escape(before)}<b>{html.escape(match)}</b>"
-                           f"{html.escape(after)}"))
+            i = self.add_link(key, text=lambda lines=lines, line=line, a=a, b=b: "".join(sentence_context(lines, line, a, b)))
+            out.append(partial(self._date_row, i, d, lines, line, a, b, assumed))
         self.info.setText((f"{len(found)} date{'s' if len(found) != 1 else ''} found. A date without a year is listed only if the page gives one year; "
                            "check them against the photo." if found else
-                           "No dates found yet. Only pages whose text has been read are included.")
-                          + (f" Showing the first {MAX_ROWS}." if len(found) > MAX_ROWS else ""))
-        self.list.set_rows("".join(out))
+                           "No dates found yet. Only pages whose text has been read are included."))
+        self.list.show_rows(out, keep=self.again)
+
+    def _date_row(self, i, d, lines, line, a, b, assumed):
+        prefix, n = self.links[i][0]
+        before, match, after = sentence_context(lines, line, a, b)
+        return self.page_row(i, f"<a href='open:{i}' style='text-decoration:none'><b>{dates.label(d)}</b> &nbsp;\u00b7 "
+                             f"{piece_label(self.ctl, prefix)}Page {n}</a>{' (year assumed from the page)' if assumed else ''}<br>"
+                             f"{html.escape(before)}<b>{html.escape(match)}</b>{html.escape(after)}")
 
 
 class FullTextTab(_Tab):
@@ -402,7 +487,7 @@ class FullTextTab(_Tab):
     def refresh(self):
         super().refresh()
         ctl = self.ctl
-        self.keys, self.links, self.extra = [], [], {}
+        self.start_rows()
         if not ctl.eng.prefix:
             self.info.setText("Choose a piece first.")
             self.list.set_rows("")
@@ -410,17 +495,17 @@ class FullTextTab(_Tab):
         pages = sorted(ctl.hub.for_prefix(ctl.eng.prefix).items())
         unread = len(set(ctl.pages) - {n for n, _ in pages})
         out = []
-        for n, pg in pages[:MAX_ROWS]:
+        for n, pg in pages:
             key = (ctl.eng.prefix, n)
             self.keys.append(key)
-            i = len(self.links)
-            self.links.append((key, -1))
-            out.append(row(self.list.thumb(ctl.page_ref(*key), f"open:{i}"),
-                           f"<a href='open:{i}' style='text-decoration:none'><b>Page {n}</b></a><br>{self._text(pg)}"))
+            out.append(partial(self._page_row, self.add_link(key), n, pg))
         self.info.setText(f"{len(pages)} page{'s' if len(pages) != 1 else ''} read" + (f", {unread} not read yet" if unread else "")
-                          + "." + (f" Showing the first {MAX_ROWS}." if len(pages) > MAX_ROWS else "")
-                          + " Word-list matches are highlighted. Click a page to see it with its text.")
-        self.list.set_rows("".join(out))
+                          + ". Word-list matches are highlighted. Click a page to see it with its text."
+                          + ("" if ctl.hub.is_loaded(ctl.eng.prefix) else " Still loading the text saved earlier\u2026"))
+        self.list.show_rows(out, keep=self.again)
+
+    def _page_row(self, i, n, pg):
+        return self.page_row(i, f"<a href='open:{i}' style='text-decoration:none'><b>Page {n}</b></a><br>{self._text(pg)}")
 
     def _text(self, pg):
         lines = pg["ocr"]["lines"]
@@ -504,6 +589,7 @@ class AnalysisWorkspace(Workspace):
         self._dirty = QTimer(self, singleShot=True, interval=800, timeout=self._refresh_lists)
         ctl.pages_reset.connect(self._refresh_lists)
         ctl.page_updated.connect(lambda _n: self._dirty.start())
+        ctl.pages_changed.connect(self._dirty.start)
         ctl.text_changed.connect(lambda _p, _n: self._dirty.start())
         ctl.notes_changed.connect(lambda _n: self._dirty.start())
         ctl.page_removed.connect(lambda _n: self._dirty.start())

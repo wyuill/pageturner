@@ -74,7 +74,7 @@ class NotesPanel(QWidget):
         row.addWidget(QLabel("Tags:"))
         self.tags = QLineEdit()
         self.tags.setPlaceholderText("e.g. war diary, follow up")
-        self.tags.setToolTip("Separate tags with commas. Tags used before are suggested as you type.")
+        self.tags.setToolTip("Separate tags with commas. Tags you have used before, in any piece, are suggested as you type.")
         self.completer = TagCompleter(self)
         self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.tags.setCompleter(self.completer)
@@ -266,10 +266,18 @@ class NotesPanel(QWidget):
             self._load()
 
 
-def text_and_notes(text_panel, notes_panel):
-    """The "Page text" | "Notes" tabs."""
+def text_and_notes(text_panel, notes_panel, buttons=()):
+    """The "Page text" | "Notes" tabs, with buttons (copy the text, cite the page) in line with them."""
     tabs = QTabWidget()
     tabs.setDocumentMode(True)
+    if buttons:
+        corner = QWidget()
+        lay = QHBoxLayout(corner)
+        lay.setContentsMargins(0, 0, 0, 4)
+        lay.setSpacing(4)
+        for b in buttons:
+            lay.addWidget(b)
+        tabs.setCornerWidget(corner)
     tabs.addTab(text_panel, "Page text")
     tabs.addTab(notes_panel, "Notes")
 

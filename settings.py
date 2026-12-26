@@ -8,7 +8,8 @@ CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as yo
 SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
-                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "deepl_agreed")
+                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
+                "deep_read_speeds", "deep_read_graphics", "ocr_seconds")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device
@@ -53,6 +54,7 @@ DEFAULTS = {
     "ocr_rot180_conf": 0.75,       # if upright OCR confidence is below this, test rotating 180 degrees
     "deep_read": True,             # read the hard parts again in the background with Qwen3-VL 2B (see deep_read.py)
     "deep_read_other": True,       # when the open piece is done, carry on with other pieces
+    "deep_read_graphics": False,   # deep read on the graphics chip (needs a download, see Settings)
     "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
     "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again
     "deep_read_dir": "",           # where llama/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)
@@ -74,7 +76,8 @@ DEFAULTS = {
     "viewfinder_rect": None,       # l, t, r, b fractions of the phone screen holding the 4:3 camera picture
     "view_rotation": 0,            # rotate the live view (0/90/180/270) to match how you see the book
     "window_geometry": "",
-    "theme": "govuk",              # "govuk" (light, GOV.UK Design System style) or "dark" (charcoal and gold)
+    "find_similar": True,          # the Find box in Review and the big viewer also finds similar spellings
+    "live_ratio": 0,               # shape of the camera picture last time, so the panels start the right size
     "capture_split": [],           # remembered panel sizes on the Capture screen
     "side_split": []
 }
@@ -118,6 +121,7 @@ def load_cfg():
                 pass
         else:
             cfg.update(own)
+    cfg.pop("theme", None)                              # a choice of looks, up to 0.2
     if cfg.get("camera_app") == "pixel":
         if cfg.get("camera_dir") == "/sdcard/DCIM/OpenCamera":
             cfg["camera_dir"] = "/sdcard/DCIM/Camera"
