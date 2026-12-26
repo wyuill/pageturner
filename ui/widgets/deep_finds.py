@@ -48,7 +48,8 @@ class DeepFinds(QDialog):
         row = QWidget()
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 2, 0, 2)
-        t = QLabel(f"<b>Page {n}</b> &nbsp;" + " ".join(badge("hit", "\u2605\u25c6 " + html.escape(x)) for x in terms))
+        where = "" if prefix == self.ctl.eng.prefix else f"{html.escape(prefix)} "
+        t = QLabel(f"<b>{where}Page {n}</b> &nbsp;" + " ".join(badge("hit", "\u2605\u25c6 " + html.escape(x)) for x in terms))
         t.setWordWrap(True)
         rl.addWidget(t, 1)
         b = QPushButton("Show")

@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QVBoxLayout
 
+import deep_read
 import page_detect as pd
 from image_checks import similarity
 from ocr import READ_CONF
@@ -20,6 +21,7 @@ from ui.widgets.common import QueueBar, badge, eta_text, icon_button, info_icon,
 from ui.widgets.filmstrip import Filmstrip
 from ui.widgets.image_view import ImageView
 from ui.widgets.phone_chip import PhoneChip
+from ui.widgets.switch import Switch
 from ui.widgets.page_panel import PagePanel
 from ui.widgets.text_panel import TextPanel
 from ui.workspaces.base import Workspace
@@ -114,10 +116,11 @@ class CaptureWorkspace(Workspace):
         tw = QFrame()
         tw.setObjectName("panel")
         tl = QVBoxLayout(tw)
-        tl.setContentsMargins(10, 8, 10, 8)
+        tl.setContentsMargins(12, 8, 12, 8)
         th = QHBoxLayout()
         t = QLabel("Page text")
         t.setObjectName("panelTitle")
+        t.setMinimumHeight(30)                 # level with the headings that have buttons beside them
         th.addWidget(t)
         hb, mb = theme.HIT_HL, theme.MAYBE_HL
         th.addWidget(info_icon("The words read from the selected page.<br>The coloured pills are the word-list terms found, with how "
@@ -133,9 +136,10 @@ class CaptureWorkspace(Workspace):
         aw = QFrame()
         aw.setObjectName("panel")
         al = QVBoxLayout(aw)
-        al.setContentsMargins(10, 8, 10, 8)
+        al.setContentsMargins(12, 8, 12, 8)
         self.log = ActivityLog()
         self.log.page_clicked.connect(ctl.select)
+        self.log.other_page_clicked.connect(lambda prefix, n: main.open_page([(prefix, n)], 0))
         al.addWidget(self.log)
         self.side.addWidget(tw)
         self.side.addWidget(aw)
@@ -171,16 +175,33 @@ class CaptureWorkspace(Workspace):
                                  "background, while the fast reader is idle.\nAnything new it finds pops up. "
                                  "The time left is a rough estimate.")
         self.deep_tip = self.deep_bar.toolTip()
-        right.addWidget(self.fast_bar)
-        right.addWidget(self.deep_bar)
+        # each reader has its on/off switch beside its progress bar
+        self.fast_switch = Switch("<b>Text reading</b><br>On: each page is read within seconds of it being saved, for "
+                                  "searching and word-list matches.<br>Off: pages are not read.")
+        self.deep_switch = Switch("<b>Deep read</b><br>On: the hard parts of each page (handwriting, form entries) are "
+                                  "read again, slowly, in the background.<br>Turning it on turns text reading on too.")
+        self.deep_installed = deep_read.engine_paths(ctl.cfg) is not None
+        if not self.deep_installed:
+            self.deep_switch.setEnabled(False)
+            self.deep_switch.setToolTip(self.deep_switch.toolTip() + "<br><br><b>Not installed.</b> Run "
+                                        "<b>python tools/get_deep_reader.py</b> (downloads about 2.3 GB) and restart.")
+        self._deep_wanted = ctl.text_level() == "deep"      # comes back when text reading is switched on again
+        self.fast_switch.clicked.connect(self._switch_fast)
+        self.deep_switch.clicked.connect(self._switch_deep)
+        for bar, switch in ((self.fast_bar, self.fast_switch), (self.deep_bar, self.deep_switch)):
+            bar.setMinimumWidth(230)
+            row = QHBoxLayout()
+            row.addWidget(bar, 1)
+            row.addWidget(switch)
+            right.addLayout(row)
         ctl.deep_queue.connect(lambda *_: self._bars())
         chips = QHBoxLayout()
         self.red_chip = QPushButton()
-        self.red_chip.setObjectName("chip")
+        self.red_chip.setObjectName("count")
         self.red_chip.setToolTip("Pages that need to be taken again. Click to go to the next one.")
         self.red_chip.clicked.connect(lambda: ctl.next_issue("problem"))
         self.amber_chip = QPushButton()
-        self.amber_chip.setObjectName("chip")
+        self.amber_chip.setObjectName("count")
         self.amber_chip.setToolTip("Pages worth a quick look (blurry, maybe a duplicate, text hard to read). "
                                    "Click to go to the next one.")
         self.amber_chip.clicked.connect(lambda: ctl.next_issue("check"))
@@ -373,7 +394,21 @@ class CaptureWorkspace(Workspace):
         self.text.show_page(n)
 
     # ------------------------------------------------------------ counts, steps, checklist
+    def _switch_fast(self, on):
+        if not on:
+            self._deep_wanted = self.ctl.text_level() == "deep"
+        self.ctl.set_text_level(("deep" if self._deep_wanted and self.deep_installed else "light") if on else "off")
+        self._bars()
+
+    def _switch_deep(self, on):
+        self._deep_wanted = on
+        self.ctl.set_text_level("deep" if on else "light")
+        self._bars()
+
     def _bars(self):
+        level = self.ctl.text_level()
+        self.fast_switch.setChecked(level != "off")
+        self.deep_switch.setChecked(level == "deep" and self.deep_installed)
         b = self.ctl.backlog()
         n, read = b["pages"], b["read"]
         pl = "s" if n != 1 else ""
@@ -391,6 +426,12 @@ class CaptureWorkspace(Workspace):
             self.deep_bar.show_progress(0, 0, "\u25c6 Deep read: OFF", "disabled")
         elif state:
             self.deep_bar.show_progress(0, 0, f"\u25c6 Deep read: {state}", "off")
+        elif b["deep_other"] and not b["deep_areas"] and b["deep_done"] >= read:
+            k = b["deep_other"]
+            self.deep_bar.show_progress(0, 0, f"\u25c6 Deep read: other pieces, {k} area{'s' if k != 1 else ''}", "off")
+            now = self.ctl.deep.current
+            self.deep_bar.setToolTip(self.deep_tip + (f"\n\nReading {now[0]} page {now[1]}." if now else "")
+                                     + "\nPages of the open piece go first.")
         elif not n:
             self.deep_bar.show_progress(0, 0, "\u25c6 Deep read: waiting for pages", "off")
         elif b["deep_areas"] or b["deep_done"] < read:
@@ -404,11 +445,14 @@ class CaptureWorkspace(Workspace):
     def _counts(self):
         red, amber = self.ctl.issues()
         self._bars()
-        for chip, items, level, word in ((self.red_chip, red, "problem", "to retake"), (self.amber_chip, amber, "check", "to check")):
-            chip.setText(f"{theme.LEVELS[level][2]}  {len(items)} {word}")
+        for chip, items, level, word, icon, shadow in ((self.red_chip, red, "problem", "to retake", "cancel", "#55150b"),
+                                                 (self.amber_chip, amber, "check", "to check", "warn", "#8a3d12")):
+            chip.setText(f"{len(items)} {word}")
+            chip.setIcon(icons.icon(icon, theme.on(level), 18))
             chip.setEnabled(bool(items))         # always shown (no shifting); grey at 0
             if items:
-                chip.setStyleSheet(f"QPushButton#chip {{ color: {theme.on(level)}; background: {theme.LEVELS[level][0]}; border: none; }}")
+                chip.setStyleSheet(f"QPushButton#count {{ color: {theme.on(level)}; background: {theme.LEVELS[level][0]};"
+                                   f" border: none; border-bottom: 3px solid {shadow}; }}")
             else:
                 chip.setStyleSheet("")
         self.export_btn.setEnabled(bool(self.ctl.pages))

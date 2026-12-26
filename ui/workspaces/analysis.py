@@ -417,6 +417,7 @@ class AnalysisWorkspace(Workspace):
         self._dirty = QTimer(self, singleShot=True, interval=800, timeout=self._refresh_lists)
         ctl.pages_reset.connect(self._refresh_lists)
         ctl.page_updated.connect(lambda _n: self._dirty.start())
+        ctl.text_changed.connect(lambda _p, _n: self._dirty.start())
         ctl.notes_changed.connect(lambda _n: self._dirty.start())
         ctl.page_removed.connect(lambda _n: self._dirty.start())
 

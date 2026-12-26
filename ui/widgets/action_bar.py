@@ -1,10 +1,9 @@
 """The capture controls, on one line: the big next-step button, a few secondary buttons, a 'More' menu, then the
-setup choices as icon toggles (how photos are taken, how many pages per photo, overlap, how the text is read)."""
+setup choices as icon toggles (how photos are taken, how many pages per photo, overlap)."""
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QMenu, QPushButton, QSpinBox, QToolButton, QWidget
 
-import deep_read
 from ui import icons, theme
 
 PRIMARY = {
@@ -40,7 +39,8 @@ def _seg(options, icon_size=22):
         r = f"{rad}px" if len(options) == 1 else (f"{rad}px 0 0 {rad}px" if i == 0 else f"0 {rad}px {rad}px 0" if i == len(options) - 1 else "0")
         pad = "6px 8px"
         b.setStyleSheet(f"QPushButton {{ border-radius: {r}; padding: {pad}; min-height: 28px; }}"
-                        + ("" if i == 0 else " QPushButton { border-left: none; }"))
+                        + ("" if i == 0 else " QPushButton { border-left: none; }" if theme.DARK
+                           else " QPushButton { border-left: 1px solid white; }"))
         g.addButton(b, i)
         lay.addWidget(b)
         btns.append((b, value))
@@ -61,7 +61,7 @@ class ActionBar(QFrame):
     def __init__(self, ctl, parent=None):
         super().__init__(parent)
         self.ctl = ctl
-        self.setObjectName("panel")
+        self.setObjectName("toolbar")
         self.setStyleSheet("QPushButton, QToolButton { padding-left: 10px; padding-right: 10px; }")   # fits 1280 px
         row = QHBoxLayout(self)
         row.setContentsMargins(10, 8, 10, 8)
@@ -124,28 +124,12 @@ class ActionBar(QFrame):
         self.ov.setFixedWidth(108)
         self.ov.setToolTip("<b>Overlap</b><br>How much of the middle to keep on both pages when splitting, so words at the fold are not lost.")
         row.addWidget(self.ov)
-        # how the text is read: Off / Light / Deep (one choice for both readers)
-        self.read_w, self.read_g, self.read_b = _seg([
-            ("cancel", "Off", "off", "<b>Text reading off</b><br>Pages are not read, so there is no searching and no word-list "
-                                     "matches. Shown in yellow so it is not missed."),
-            ("text", "Light", "light", "<b>Light text reading</b><br>The fast reader reads each page within seconds of it being saved, "
-                                       "for searching and word-list matches."),
-            ("star", "Deep", "deep", "<b>Deep text reading</b><br>The fast reader, then a slower deep read of the hard parts "
-                                     "(handwriting, form entries) in the background. Anything new it finds pops up.")], icon_size=18)
-        self.read_off_btn = self.read_b[0][0]
-        if deep_read.engine_paths(ctl.cfg) is None:
-            deep_btn = self.read_b[2][0]
-            deep_btn.setEnabled(False)
-            deep_btn.setToolTip(deep_btn.toolTip() + "<br><br><b>Not installed.</b> Run <b>python tools/get_deep_reader.py</b> "
-                                "(downloads about 2.3 GB) and restart.")
-        row.addWidget(self.read_w)
         row.addStretch()
 
         self._load()
         self.mode_g.idClicked.connect(lambda i: self.ctl.set_option("manual_mode", self.mode_b[i][1]))
         self.lay_g.idClicked.connect(self._set_layout)
         self.ov.valueChanged.connect(lambda v: self.ctl.set_option("spread_overlap", round(v / 100, 4)))
-        self.read_g.idClicked.connect(self._set_read)
         self.step = {"key": "no_book"}
 
     def _load(self):
@@ -157,29 +141,7 @@ class ActionBar(QFrame):
         self.ov.blockSignals(True)
         self.ov.setValue(int(round(c.get("spread_overlap", 0.03) * 100)))
         self.ov.blockSignals(False)
-        self._show_read()
         self.ov.setEnabled(bool(c.get("split_spread")))
-
-    def _set_read(self, i):
-        self.ctl.set_text_level(self.read_b[i][1])
-        self._show_read()
-
-    def _show_read(self):
-        """Tick the current text-reading choice; Off is shaded yellow when chosen, so it is not missed."""
-        level = self.ctl.text_level()
-        if level == "deep" and not self.read_b[2][0].isEnabled():
-            level = "light"                      # the deep read is not installed: only the fast reader runs
-        for b, v in self.read_b:
-            b.setChecked(v == level)
-        bg, fg = theme.MAYBE_HL
-        off = self.read_off_btn
-        base = off.styleSheet().split(" /*off*/")[0]
-        if level == "off":
-            off.setStyleSheet(base + f" /*off*/ QPushButton:checked {{ background: {bg}; color: {fg}; border-color: {bg}; }}")
-            off.setIcon(icons.icon("cancel", fg, 18, checked_color=fg))
-        else:
-            off.setStyleSheet(base)
-            off.setIcon(icons.icon("cancel", size=18))
 
     def _set_layout(self, i):
         v = self.lay_b[i][1]

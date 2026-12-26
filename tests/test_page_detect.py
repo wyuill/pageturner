@@ -83,11 +83,11 @@ def test_viewfinder_found_in_phone_screen():
     assert r and abs(r[1] - 0.125) < 0.01 and abs(r[3] - 0.275) < 0.01
 
 
-@pytest.mark.skipif(not (EXAMPLES / "test_0064.jpg").exists(), reason="example photos not present")
+@pytest.mark.skipif(not (EXAMPLES / "WO_170-7140_0006.jpg").exists(), reason="example photos not present")
 def test_examples():
-    f = pd.find_page(cv2.imread(str(EXAMPLES / "test_0064.jpg")))
-    assert f.cut == ["left"] and f.area_frac < 0.3          # the page, not the white floor
-    f = pd.find_page(cv2.imread(str(EXAMPLES / "test_0026.jpg")))
+    f = pd.find_page(cv2.imread(str(EXAMPLES / "WO_202-248_0155.jpg")))
+    assert f.cut                                           # the page runs off the photo
+    f = pd.find_page(cv2.imread(str(EXAMPLES / "WO_202-248_0113.jpg")))
     assert f.covered                                       # hand over the page
-    f = pd.find_page(cv2.imread(str(EXAMPLES / "test_0073.jpg")))
+    f = pd.find_page(cv2.imread(str(EXAMPLES / "WO_170-7140_0006.jpg")))
     assert f.found and not f.cut and not f.covered

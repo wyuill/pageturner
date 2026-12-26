@@ -56,6 +56,6 @@ class Checklist(QFrame):
             icon.setStyleSheet(f"font-size: 18pt; color: {theme.MUTED};")
         else:
             col = theme.LEVELS["ok" if ok else "problem"][0]
-            icon.setText("\u2714" if ok else "\u2716")
+            icon.setText("\u2713" if ok else "\u00d7")
             icon.setStyleSheet(f"font-size: 18pt; font-weight: 800; color: {col};")
         btn.setVisible(ok is False)

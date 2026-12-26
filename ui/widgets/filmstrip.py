@@ -123,7 +123,7 @@ class PageModel(QAbstractListModel):
                 if p["notes"]:
                     tip += f"<br><span style='color:{theme.MUTED}'>{html.escape(p['notes'])}</span>"
             else:
-                tip += "\u2714 Saved"
+                tip += "\u2713 Saved"
             if p["summary"]:
                 tip += f"<br>\u2605 {html.escape(p['summary'])}"
             item, e = self.ctl.item_of(n), self.ctl.entry(n)

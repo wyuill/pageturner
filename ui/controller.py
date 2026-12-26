@@ -36,6 +36,7 @@ class Controller(QObject):
     pages_reset = Signal()               # piece changed / pages reloaded
     page_updated = Signal(int)           # one page added or changed
     page_removed = Signal(int)
+    text_changed = Signal(str, int)      # the text of a page of any piece was read or read again (prefix, page)
     selected = Signal(int)               # page shown in the "last page" / review viewer (0 = none)
     log = Signal(str, str)               # text, level
     phone = Signal(dict)                 # connected, camera, battery, temp, free_gb
@@ -93,6 +94,7 @@ class Controller(QObject):
         self._tick.timeout.connect(self._second)
         self._last_step = None
         self.redetecting = False
+        self.deep_tried = set()           # other pieces' pages already handed to the deep read
         self._notes_csv = QTimer(self, singleShot=True, interval=1500, timeout=self.write_notes_csv)
 
     # ------------------------------------------------------------------ lifecycle
@@ -468,6 +470,7 @@ class Controller(QObject):
 
     def _second(self):
         self.ocr_queue.emit(self.ocr_waiting, len(self.hub.terms) if self.hub.terms else 0)
+        self.deep_other_pieces()
         self.deep_queue.emit(self.deep.pending(), self.deep_state())
         self._maybe_live_ocr()
         # every few minutes when the reader is idle, look for saved pages that were never read
@@ -677,12 +680,12 @@ class Controller(QObject):
         read = sum(1 for pg in pgs if pg and pg["ocr"].get("rv"))
         fast_wait = self.ocr_waiting
         fast_eta = fast_wait * self.ocr_avg
-        areas = self.deep.pending()
-        return {"pages": len(self.pages), "read": read, "fast_wait": fast_wait, "fast_eta": fast_eta,
+        areas = self.deep.pending(prefix)
+        return {"deep_other": self.deep.pending() - areas, "pages": len(self.pages), "read": read, "fast_wait": fast_wait, "fast_eta": fast_eta,
                 "deep_state": self.deep_state(), "deep_done": sum(1 for pg in pgs if pg and "deep" in pg),
                 "deep_areas": areas,
                 # the deep read only works once the fast reader is idle
-                "deep_eta": (fast_eta + areas * self.deep.chunk_avg) if areas else 0.0}
+                "deep_eta": (fast_eta + self.deep.seconds_left(prefix)) if areas else 0.0}
 
     def page_queue(self, n):
         """Where page n of this piece is in the reading queues, for the line under its photo."""
@@ -693,7 +696,7 @@ class Controller(QObject):
             d = self.deep.position(prefix, n)
             if d:
                 busy = self.ocr_waiting * self.ocr_avg
-                d["eta"] = busy + (d["ahead"] + d["left"]) * self.deep.chunk_avg
+                d["eta"] = busy + d["seconds"]
                 out["deep"] = d
         return out
 
@@ -703,9 +706,9 @@ class Controller(QObject):
             self.deep_queue.emit(self.deep.pending(), self.deep_state())
 
     def deep_backlog(self):
-        """Pages of this piece that have been read but not deep read yet (e.g. after a restart)."""
-        for pfx in {k[0] for k in list(self.deep.jobs)} - {self.eng.prefix}:
-            self.deep.cancel_piece(pfx)              # only the piece being worked on
+        """Pages of this piece that have been read but not deep read yet (e.g. after a restart). Pages of other
+        pieces already queued stay queued, behind these."""
+        self.deep.set_focus(self.eng.prefix)
         for n in sorted(self.pages):
             pg = self.hub.get(self.eng.prefix, n)
             if not pg or self.deep.waiting(self.eng.prefix, n) is not None:
@@ -714,6 +717,34 @@ class Controller(QObject):
                 self.deep_submit(n, pg)
             elif self.maybes_unread(pg):         # possible matches outside what was deep read: read just those lines
                 self.deep_submit(n, pg, extra=True)
+
+    def deep_other_pieces(self, limit=20):
+        """When the deep read has nothing left to do, give it a page from another piece, the most recently
+        photographed piece first. (Pages with nothing hard on them finish at once, so up to `limit` are handed over.)"""
+        if not self.cfg.get("deep_read_other", True) or self.deep_state() or self.redetecting \
+                or not self._deep_can_run() or self.deep.pending():
+            return
+        base = Path(self.cfg["base_dir"])
+        with self.hub.lock:
+            todo = [(k, pg) for k, pg in self.hub.pages.items()
+                    if k[0] != self.eng.prefix and k not in self.deep_tried and pg["ocr"].get("rv")
+                    and ("deep" not in pg or self.maybes_unread(pg))]
+        if not todo:
+            return
+
+        def age(item):
+            try:
+                return (-(base / item[0][0]).stat().st_mtime, item[0])
+            except OSError:
+                return (0.0, item[0])
+        for (prefix, n), pg in sorted(todo, key=age)[:limit]:
+            self.deep_tried.add((prefix, n))     # once per run: a page that cannot be read is not retried for ever
+            path = base / prefix / pg["file"]
+            if path.exists():
+                self.deep.submit(prefix, n, path, pg["ocr"], adjust=load_meta(base, prefix, n).get("adjust"),
+                                 must=self.maybe_boxes(pg), extra="deep" in pg)
+                if self.deep.pending():
+                    break
 
     def _on_deep(self, prefix, n, res):                         # deep-read thread
         try:
@@ -725,24 +756,29 @@ class Controller(QObject):
     def _on_deep_done(self, e):
         prefix, n = e["prefix"], e["n"]
         pg = self.hub.get(prefix, n)
-        if not pg or prefix != self.eng.prefix or n not in self.pages:
+        here = prefix == self.eng.prefix
+        if not pg or (here and n not in self.pages):
             return
-        self._apply_ocr(self.pages[n], pg)
+        if here:
+            self._apply_ocr(self.pages[n], pg)
+        page = f"Page {n}" if here else f"In {prefix}, page {n}"      # the activity list opens the right piece from this
         found = results.new_deep_terms(pg, "HIT")
         maybe = [t for t in results.new_deep_terms(pg, "MAYBE") if t not in found]
         if found:
-            self._log(f"Page {n}: the deep read found {', '.join(found)} (missed by the fast reader) - check the photo", "hit")
+            self._log(f"{page}: the deep read found {', '.join(found)} (missed by the fast reader) - check the photo", "hit")
             self._chime("hit")
             self.deep_found.emit(prefix, n, found)
         elif maybe:
-            self._log(f"Page {n}: the deep read maybe found {', '.join(maybe)} - have a look", "maybe")
+            self._log(f"{page}: the deep read maybe found {', '.join(maybe)} - have a look", "maybe")
         fast_maybe = {h["term"] for h in pg["match"]["hits"] if h["strength"] == "MAYBE"}
         sure = sorted(fast_maybe & {h["term"] for h in (pg.get("deep_match") or {}).get("hits", []) if h["strength"] == "HIT"})
         if sure:
-            self._log(f"Page {n}: the deep read backs up the possible match {', '.join(sure)} - accept it in Review", "hit")
-        self.page_updated.emit(n)
-        if self.sel == n:
-            self.selected.emit(n)
+            self._log(f"{page}: the deep read backs up the possible match {', '.join(sure)} - accept it in Review", "hit")
+        self.text_changed.emit(prefix, n)
+        if here:                                     # page numbers in the other signals are of the open piece
+            self.page_updated.emit(n)
+            if self.sel == n:
+                self.selected.emit(n)
 
     def ocr_backlog(self, quiet=False):
         base, count = Path(self.cfg["base_dir"]), 0
@@ -786,7 +822,8 @@ class Controller(QObject):
                    "light": "Light text reading: each page is read by the fast reader.",
                    "deep": "Deep text reading: the fast reader, then the deep read for the hard parts."}[level])
         if level == "off" or (level == "light" and was == "deep"):
-            self.deep.cancel_piece(self.eng.prefix)          # nothing more for the deep read to do
+            self.deep.cancel_all()                           # nothing more for the deep read to do
+            self.deep_tried.clear()
         if level != "off" and was == "off":
             threading.Thread(target=self.ocr_backlog, daemon=True).start()
         if level == "deep":

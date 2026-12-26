@@ -16,9 +16,11 @@ LEVEL_ROLE = Qt.ItemDataRole.UserRole
 TIME_ROLE = Qt.ItemDataRole.UserRole + 1
 PAGE_ROLE = Qt.ItemDataRole.UserRole + 2
 OPEN_ROLE = Qt.ItemDataRole.UserRole + 3
+PIECE_ROLE = Qt.ItemDataRole.UserRole + 4      # the piece an entry is about, if it is not the open one
+OTHER_PIECE = re.compile(r"^In (\S+), page (\d+)\b")
 LINES = 2                     # lines of text shown before an entry is clicked open
 GLYPH = {"problem": "error", "check": "warn", "maybe": "", "ok": "done", "hit": "star", "info": "info"}
-FALLBACK = {"problem": "\u2716", "check": "!", "maybe": "?", "ok": "\u2714", "hit": "\u2605", "info": "i"}
+FALLBACK = {"problem": "\u00d7", "check": "!", "maybe": "?", "ok": "\u2713", "hit": "\u2605", "info": "i"}
 
 
 def wrap(fm, text, width, max_lines=None):
@@ -72,9 +74,12 @@ class RowDelegate(QStyledItemDelegate):
         r = opt.rect.adjusted(0, 1, 0, -1)
         top = QRect(r.left(), r.top(), r.width(), min(r.height(), 30))     # time + badge sit on the first line
         strong = QColor(theme.level_color(lv) if lv != "info" else theme.BORDER)
-        if lv in ("problem", "check", "maybe", "hit", "ok"):
+        # only what needs a look is tinted; ordinary events are plain rows with a rule between them
+        if lv in ("problem", "check", "maybe", "hit") or (lv == "ok" and theme.DARK):
             p.fillRect(r, QColor(theme.level_tint(lv)))
             p.fillRect(QRect(r.left(), r.top(), 4, r.height()), strong)
+        if not theme.DARK:
+            p.fillRect(QRect(r.left(), r.bottom(), r.width(), 1), QColor(theme.PANEL2))
         if opt.state & QStyle.StateFlag.State_MouseOver:
             hl = QColor(theme.GOLD)
             hl.setAlpha(40)
@@ -129,6 +134,7 @@ class RowDelegate(QStyledItemDelegate):
 class ActivityLog(QWidget):
     FILTERS = (("All", None), ("Needs check", ("problem", "check")), ("Text", ("hit", "maybe")))
     page_clicked = Signal(int)
+    other_page_clicked = Signal(str, int)      # a page of a piece that is not open
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -175,6 +181,8 @@ class ActivityLog(QWidget):
         it = QListWidgetItem(text)
         it.setData(LEVEL_ROLE, level)
         it.setData(TIME_ROLE, stamp.group(1) if stamp else time.strftime("%H:%M"))
+        other = OTHER_PIECE.match(text)
+        it.setData(PIECE_ROLE, other.group(1) if other else "")
         m = re.search(r"\b[Pp]ages? (\d+)", text)
         it.setData(PAGE_ROLE, int(m.group(1)) if m else 0)
         word = theme.LEVELS.get(level, ("", "", "", ""))[3]
@@ -189,7 +197,9 @@ class ActivityLog(QWidget):
         it.setData(OPEN_ROLE, not it.data(OPEN_ROLE))          # open / close the full message
         self.list.scheduleDelayedItemsLayout()
         n = it.data(PAGE_ROLE)
-        if n:
+        if n and it.data(PIECE_ROLE):
+            self.other_page_clicked.emit(it.data(PIECE_ROLE), n)
+        elif n:
             self.page_clicked.emit(n)
 
     def _filter(self, i):

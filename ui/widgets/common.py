@@ -130,22 +130,18 @@ class QueueBar(QProgressBar):
         self.set_state("idle")
 
     def set_state(self, level):
-        """idle (still working), ok (all done), off (not in use), disabled (turned off in Settings: yellow)."""
+        """idle (still working), ok (all done), off (not in use), disabled (turned off with its switch: pale yellow).
+        The bar itself is a plain progress bar whatever the level; only "turned off" is coloured."""
         if level == self._level:
             return                      # restyling every second would be wasteful
         self._level = level
-        if level == "disabled":
-            bg, fg = theme.MAYBE_HL
-            self.setStyleSheet(f"QProgressBar {{ background: {bg}; border: 1px solid {bg}; border-radius: 3px;"
-                               f" max-height: 20px; color: {fg}; font-size: 9pt; font-weight: 600; }}"
-                               f" QProgressBar::chunk {{ background: transparent; }}")
-            return
-        chunk = {"ok": theme.level_tint("ok"), "off": theme.PANEL2}.get(level, theme.level_tint("info"))
-        edge = {"ok": theme.level_color("ok"), "off": theme.BORDER}.get(level, theme.level_color("info"))
+        track, edge, fill = theme.INPUT_BG, theme.BORDER, "#3a5578" if theme.DARK else "#b3cde6"
         fg = theme.MUTED if level == "off" else theme.TEXT
-        self.setStyleSheet(f"QProgressBar {{ background: {theme.PANEL}; border: 1px solid {edge}; border-radius: 3px;"
+        if level == "disabled":
+            track, edge = ("#2f2a12", "#8a7a1c") if theme.DARK else ("#fff9d6", "#c9a800")
+        self.setStyleSheet(f"QProgressBar {{ background: {track}; border: 1px solid {edge}; border-radius: 0;"
                            f" max-height: 20px; color: {fg}; font-size: 9pt; font-weight: 600; }}"
-                           f" QProgressBar::chunk {{ background: {chunk}; border-radius: 2px; }}")
+                           f" QProgressBar::chunk {{ background: {fill}; border-radius: 0; }}")
 
     def show_progress(self, done, total, text, level):
         self.setMaximum(max(total, 1))

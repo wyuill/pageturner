@@ -148,7 +148,8 @@ def test_queue_position_and_fast_track(engine, tmp_path):
     try:
         for n in (1, 2, 3):
             r.submit("P", n, engine, poor_page())
-        assert r.position("P", 1) == {"index": 0, "ahead": 0, "left": 2, "total": 2, "now": False}
+        first = r.position("P", 1)
+        assert first.pop("seconds") > 0 and first == {"index": 0, "ahead": 0, "left": 2, "total": 2, "now": False}
         assert r.position("P", 3)["index"] == 2 and r.position("P", 3)["ahead"] == 4
         assert r.position("P", 9) is None and not r.prioritise("P", 9)
         assert r.prioritise("P", 3)

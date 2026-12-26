@@ -87,6 +87,13 @@ def token_budget(band, line_h):
     return int(min(600, max(60, 35 * lines * 1.3 + 30)))
 
 
+def usual_seconds(band, line_h):
+    """Typical time to read a band: a fixed part plus a part for each line of writing it could hold. Measured on the
+    example photos (3 threads); single areas vary a lot, so the reader also learns how fast this computer is."""
+    lines = (band[3] - band[1]) / max(line_h, 0.005)
+    return 40 + 9 * min(lines, 16)
+
+
 def plan_chunks(ocr, poor_conf=POOR_CONF, max_chunks=MAX_CHUNKS, must=(), poor_lines=True):
     """Bands (upright page coordinates [0, y0, 1, y1]) around the lines the fast reader read poorly or not at all,
     and around the boxes in `must` (lines with a possible word-list match, however confidently read).
@@ -248,9 +255,10 @@ class DeepReader:
         self.lock = threading.Condition()
         self.server = None
         self.current = None                 # (prefix, n) being read
+        self.focus = None                   # the piece that is open: its pages go before any other piece's
         self.broken, self.restarts = "", 0
         self.stopping = False
-        self.chunk_avg = 30.0               # seconds per area, learnt as it goes (for time estimates)
+        self.speed = 1.0                    # actual / usual time per area, learnt as it goes (for time estimates)
         self.thread = threading.Thread(target=self._loop, daemon=True, name="deep-read")
         self.thread.start()
 
@@ -259,10 +267,29 @@ class DeepReader:
     def enabled(self):
         return bool(self.cfg.get("deep_read", True)) and engine_paths(self.cfg) is not None
 
-    def pending(self):
-        """Chunks waiting (all pages)."""
+    def pending(self, prefix=None):
+        """Chunks waiting: all pages, or one piece's."""
         with self.lock:
-            return sum(len(j["chunks"]) - len(j["done"]) for j in self.jobs.values())
+            return sum(len(j["chunks"]) - len(j["done"]) for k, j in self.jobs.items() if prefix in (None, k[0]))
+
+    def _left(self, job):
+        """Estimated seconds still needed for a job, going by the size of each area not yet read."""
+        done = {d["i"] for d in job["done"]}
+        return self.speed * sum(usual_seconds(b, job["line_h"]) for i, b in enumerate(job["chunks"]) if i not in done)
+
+    def seconds_left(self, prefix=None):
+        """Estimated reading time waiting: all pages, or one piece's."""
+        with self.lock:
+            return sum(self._left(j) for k, j in self.jobs.items() if prefix in (None, k[0]))
+
+    def set_focus(self, prefix):
+        with self.lock:
+            self.focus = prefix
+            self.lock.notify_all()
+
+    def _order(self):
+        """The queue in the order it will be read (call with the lock held)."""
+        return sorted(self.jobs, key=lambda k: k[0] != self.focus)      # stable: otherwise as queued
 
     def waiting(self, prefix, n):
         with self.lock:
@@ -288,14 +315,16 @@ class DeepReader:
 
     def position(self, prefix, n):
         """Where a page is in the queue: {"index" (0 = next / being read), "ahead" (areas before it), "left" (its own
-        areas still to read), "now" (being read now)}, or None if it is not waiting."""
+        areas still to read), "seconds" (estimated, until it is finished), "now" (being read now)}, or None if it is not waiting."""
         with self.lock:
-            ahead = 0
-            for i, (key, j) in enumerate(self.jobs.items()):
+            ahead, wait = 0, 0.0
+            for i, key in enumerate(self._order()):
+                j = self.jobs[key]
                 left = len(j["chunks"]) - len(j["done"])
+                wait += self._left(j)
                 if key == (prefix, n):
                     return {"index": i, "ahead": ahead, "left": left, "total": len(j["chunks"]),
-                            "now": self.current == key}
+                            "seconds": wait, "now": self.current == key}
                 ahead += left
         return None
 
@@ -318,6 +347,10 @@ class DeepReader:
             for k in [k for k in self.jobs if k[0] == prefix]:
                 del self.jobs[k]
 
+    def cancel_all(self):
+        with self.lock:
+            self.jobs.clear()
+
     def wake(self):
         with self.lock:
             self.lock.notify_all()
@@ -334,7 +367,7 @@ class DeepReader:
         with self.lock:
             while not self.stopping:
                 if self.jobs and self.enabled and not self.broken and self.can_run():
-                    key = next(iter(self.jobs))
+                    key = self._order()[0]
                     self.current = key
                     return self.jobs[key]
                 self.lock.wait(2.0)              # can_run changes without notice: look again now and then
@@ -392,8 +425,8 @@ class DeepReader:
                         break                    # cancelled, or the page was submitted again
                     if not self.can_run():
                         break                    # the fast reader has work: let it go first, resume later
-                    if next(iter(self.jobs)) != key:
-                        break                    # another page was moved to the front: read it first
+                    if self._order()[0] != key:
+                        break                    # another page is now first (moved up, or the open piece has one)
                 t = time.time()
                 try:
                     text = self.server.read(chunk_image(img, job["rot"], band),
@@ -405,7 +438,8 @@ class DeepReader:
                     text = ""                     # one bad chunk: skip it, keep going
                 took = time.time() - t
                 if text:
-                    self.chunk_avg = 0.7 * self.chunk_avg + 0.3 * took
+                    ratio = min(4.0, max(0.25, took / usual_seconds(band, job["line_h"])))
+                    self.speed = 0.8 * self.speed + 0.2 * ratio
                 job["done"].append({"i": i, "band": band, "text": text, "seconds": round(took, 1)})
             with self.lock:
                 finished = self.jobs.get(key) is job and len(job["done"]) == len(job["chunks"])

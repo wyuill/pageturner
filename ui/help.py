@@ -81,7 +81,7 @@ again, discard the page.</td></tr>
 <tr><td><b>Page pictures</b></td><td>One page per photo, two pages side by side (an open book, split into left and right), or two
 pages stacked (split into top and bottom).</td></tr>
 <tr><td><b>% overlap</b></td><td>For two pages per photo: how much of the middle goes on both pages, so text near the fold isn't lost.</td></tr>
-<tr><td><b>Off / Light / Deep</b></td><td>How the text is read. <b>Light</b>: the fast reader reads each page as it is saved and checks it against the word list. <b>Deep</b>: as Light, then a slower deep read of the hard parts (handwriting) in the background. <b>Off</b> (shown yellow): pages are not read.</td></tr>
+<tr><td><b>On / Off switches</b><br>(bottom right)</td><td>Beside the two progress bars. <b>Text read</b>: the fast reader reads each page as it is saved and checks it against the word list. <b>Deep read</b>: then a slower read of the hard parts (handwriting) in the background. A bar with a yellow edge is switched off.</td></tr>
 <tr><td><b>Finishing</b></td><td>Press <b>Pause</b> (P) when you are done or need a break; nothing is lost, and Resume carries on with the next page number.</td></tr>
 </table>
 
@@ -117,6 +117,10 @@ at handwriting (a small AI model, Qwen3-VL, that runs on this computer &mdash; n
 background only while the fast reader has nothing to do, at the lowest priority and with a capped share of the computer
 (Settings &rarr; Text reading), so it falls behind during a long session and catches up when you pause or stop. The header
 shows how many areas are waiting (&#9670; Deep read&hellip; 12).</p>
+<p><b>Changing piece.</b> The open piece always goes first. When you switch, pages still waiting from the last piece stay in the
+queue behind it, and when the open piece has nothing left the deep read carries on with other pieces, the most recently
+photographed first. It can find word-list terms there too; the pop-up names the piece. Turn this off in Settings if you would
+rather it only did the open piece.</p>
 <p><b>Possible matches.</b> A {_tag('maybe', '? Maybe')} match is a word close to a term on your list (a letter or two
 different, or without its context words). The deep read always re-reads the lines these are on, and says under the word
 whether it found it too. In Review, the line under <b>Page text</b> asks about each one: <b>Match</b> makes it a definite

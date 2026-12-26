@@ -19,7 +19,7 @@ pages mention the names, numbers or units you are looking for.
   **word list** of surnames, army numbers, units and so on. Matches are highlighted on the photo and in the text.
 - **Deep read (optional).** A slower, more accurate reader (Qwen3-VL 2B, run locally by llama.cpp) re-reads the parts
   the fast reader found hard, mostly handwriting and filled-in forms. It runs in the background only when the fast
-  reader is idle. While it is working on the page you are viewing, the **Page text** heading shows its progress and
+  reader is idle. The open piece goes first; when it has nothing left, other pieces are deep read. While it is working on the page you are viewing, the **Page text** heading shows its progress and
   a rough time left, e.g. *◆ Deep reading now (area 2 of 4) · about 3 min left*. Its text can be wrong, so always
   check what it reads against the photo.
 - **Review and analysis.** You can go through the pages, accept or reject possible matches, and see every match

@@ -30,11 +30,11 @@ THEMES = {
         HIT_HL=("#1f6b46", "white"), MAYBE_HL=("#F2D03B", "#111"), SEARCH_C="#00d4ff", READ_C="#4C9AFF", UNREAD_C="#E5484D",
         # level -> (strong colour, tint, icon, word, text on strong colour)
         LEVELS={
-            "problem": ("#E5484D", "#3b1517", "\u2716", "Problem", "white"),
+            "problem": ("#E5484D", "#3b1517", "\u00d7", "Problem", "white"),
             "check": ("#F5A524", "#3a2a0c", "\u26a0", "Check", "#111"),
             # a possible word-list match: worth a look, but nothing to fix (yellow, not the orange of a warning)
             "maybe": ("#F2D03B", "#37320f", "?", "Maybe", "#111"),
-            "ok": ("#3DD68C", "#10301f", "\u2714", "Good", "#111"),
+            "ok": ("#3DD68C", "#10301f", "\u2713", "Good", "#111"),
             "info": ("#4C9AFF", "#13263f", "\u25cf", "", "white"),
             "idle": ("#9aa0a6", "#25282d", "\u25cf", "", "#111"),
             "hit": ("#3DD68C", "#10301f", "\u2605", "Found", "#111"),
@@ -47,19 +47,19 @@ THEMES = {
     ),
     "govuk": dict(
         FONT='Arial, "Helvetica Neue", sans-serif', DARK=False,
-        BG="#f3f2f1", PANEL="#ffffff", PANEL2="#f3f2f1", BORDER="#b1b4b6", TEXT="#0b0c0c", MUTED="#505a5f",
-        GOLD="#1d70b8", GOLD_HI="#003078", GOLD_DK="#5694ca", INPUT_BG="#ffffff", VIEW_BG="#2b2f31",
+        BG="#ffffff", PANEL="#ffffff", PANEL2="#f3f2f1", BORDER="#b1b4b6", TEXT="#0b0c0c", MUTED="#505a5f",
+        GOLD="#1d70b8", GOLD_HI="#003078", GOLD_DK="#5694ca", INPUT_BG="#ffffff", VIEW_BG="#f3f2f1",
         HEADER_BG="#0b0c0c", HEADER_TEXT="#ffffff", HEADER_MUTED="#b1b4b6", HEADER_RULE="#1d70b8", TAB_ON="#ffffff",
         PRIMARY="#00703c", PRIMARY_HI="#005a30", PRIMARY_SHADOW="#002d18", ON_PRIMARY="#ffffff",
-        BTN="#f3f2f1", BTN_HI="#dbdad9", BTN_SHADOW="#929191", BTN_BORDER="#b1b4b6", DISABLED="#b1b4b6",
+        BTN="#f3f2f1", BTN_HI="#dbdad9", BTN_SHADOW="#929191", BTN_BORDER="#b1b4b6", DISABLED="#8f9497",
         CHECKED_BG="#1d70b8", CHECKED_TEXT="#ffffff",
         TOAST_BG="#0b0c0c", TOAST_TEXT="#ffffff", TIP_BG="#ffffff", TIP_TEXT="#0b0c0c",
         HIT_HL=("#00703c", "white"), MAYBE_HL=("#ffdd00", "#0b0c0c"), SEARCH_C="#1d70b8", READ_C="#1d70b8", UNREAD_C="#d4351c",
         LEVELS={
-            "problem": ("#d4351c", "#f4cdc6", "\u2716", "Problem", "white"),
+            "problem": ("#d4351c", "#f4cdc6", "\u00d7", "Problem", "white"),
             "check": ("#f47738", "#fcd6c3", "\u26a0", "Check", "#0b0c0c"),
             "maybe": ("#ffdd00", "#fff7bf", "?", "Maybe", "#0b0c0c"),
-            "ok": ("#00703c", "#cce2d8", "\u2714", "Good", "white"),
+            "ok": ("#00703c", "#cce2d8", "\u2713", "Good", "white"),
             "info": ("#1d70b8", "#d2e2f1", "\u25cf", "", "white"),
             "idle": ("#505a5f", "#e5e6e7", "\u25cf", "", "white"),
             "hit": ("#00703c", "#cce2d8", "\u2605", "Found", "white"),
@@ -115,7 +115,7 @@ def on(level):
 def _qss():
     r = RADIUS
     tick = TICK.as_posix()
-    return f"""
+    return (f"""
 * {{ font-family: {FONT}; font-size: 11pt; color: {TEXT}; }}
 QMainWindow, QDialog, QWidget#root {{ background: {BG}; }}
 QToolTip {{ background: {TIP_BG}; color: {TIP_TEXT}; border: 2px solid {GOLD_DK if DARK else TEXT}; padding: 8px; font-size: 10.5pt; }}
@@ -152,6 +152,7 @@ QPushButton#tab {{ background: transparent; border: none; border-bottom: 4px sol
 QPushButton#tab:hover {{ color: {HEADER_TEXT}; }}
 QPushButton#tab:checked {{ color: {TAB_ON}; border-bottom-color: {TAB_ON}; background: transparent; }}
 QPushButton#chip {{ border-radius: {14 if DARK else 0}px; padding: 3px 10px; min-height: 20px; font-size: 10pt; font-weight: 700; border-bottom-width: 1px; }}
+QPushButton#count {{ font-weight: 700; padding: 6px 8px; }}
 QPushButton#link {{ background: transparent; border: none; color: {GOLD}; text-decoration: underline; padding: 0 4px; min-height: 0; }}
 QPushButton#link:hover {{ color: {GOLD_HI}; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit {{
@@ -187,6 +188,41 @@ QCheckBox::indicator:hover {{ border-color: {GOLD}; }}
 QCheckBox::indicator:checked {{ background: {GOLD}; border-color: {GOLD}; image: url({tick}); }}
 QProgressBar {{ background: {INPUT_BG}; border: none; border-radius: 3px; max-height: 6px; }}
 QProgressBar::chunk {{ background: {GOLD}; border-radius: 3px; }}
+""" + ("" if DARK else _qss_govuk()))
+
+
+def _qss_govuk():
+    """The light look, on top of the shared rules: as on a GOV.UK page, areas are set apart by space, a heading and a
+    plain thin outline, and buttons are flat with only the shadow line under them."""
+    return f"""
+QFrame#panel {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 0; }}
+QFrame#toolbar {{ background: {PANEL2}; border: none; }}
+QLabel#panelTitle {{ font-size: 13pt; }}
+QPushButton, QToolButton {{ border: none; border-bottom: 2px solid {BTN_SHADOW}; min-height: 28px; }}
+QPushButton:pressed, QToolButton:pressed {{ border-bottom-width: 0; }}
+QPushButton:disabled, QToolButton:disabled {{ color: {DISABLED}; background: {PANEL2}; border: none; border-bottom: 2px solid {BTN_HI}; }}
+QPushButton:checked, QToolButton:checked {{ border-bottom: 2px solid {GOLD_HI}; }}
+QFrame#toolbar QPushButton, QFrame#toolbar QToolButton {{ background: {BTN_HI}; }}
+QFrame#toolbar QPushButton:hover, QFrame#toolbar QToolButton:hover {{ background: {BORDER}; }}
+QFrame#toolbar QPushButton:checked {{ background: {CHECKED_BG}; }}
+QFrame#toolbar QPushButton:disabled, QFrame#toolbar QToolButton:disabled {{ background: {PANEL2}; }}
+QFrame#toolbar QPushButton#primary {{ background: {PRIMARY}; border-bottom: 3px solid {PRIMARY_SHADOW}; }}
+QFrame#toolbar QPushButton#primary:hover {{ background: {PRIMARY_HI}; }}
+QFrame#header QToolButton#headerbtn, QFrame#header QPushButton#headerbtn {{ background: transparent; border: none; }}
+QFrame#header QToolButton#headerbtn:hover, QFrame#header QPushButton#headerbtn:hover {{ background: #383f43; }}
+QPushButton#primary {{ border-bottom: 3px solid {PRIMARY_SHADOW}; }}
+QPushButton#good {{ border-bottom: 3px solid #002d18; }}
+QPushButton#danger {{ border-bottom: 3px solid #55150b; }}
+QPushButton#chip {{ border-bottom: 2px solid {BTN_SHADOW}; }}
+QPushButton#count {{ border-bottom: 3px solid {BTN_SHADOW}; }}
+QPushButton#count:disabled {{ border-bottom: 3px solid {BTN_HI}; }}
+QPushButton#tab {{ border: none; border-bottom: 4px solid transparent; }}
+QPushButton#tab:checked {{ border-bottom: 4px solid {TAB_ON}; }}
+QPushButton#link {{ border: none; }}
+QFrame#panel QTextBrowser, QFrame#panel QListWidget {{ border: 1px solid {BORDER}; }}
+QTabWidget::pane {{ border: none; border-top: 1px solid {BORDER}; }}
+QProgressBar, QProgressBar::chunk {{ border-radius: 0; }}
+QFrame#toolbar QSpinBox:disabled {{ background: transparent; border: none; }}
 """
 
 

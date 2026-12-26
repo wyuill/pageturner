@@ -105,7 +105,7 @@ class MaybeBar(QFrame):
         elif v:
             word = "accepted as a match" if v == "yes" else "removed (not a match)"
             lv = "hit" if v == "yes" else "idle"
-            mark = theme.LEVELS["hit"][2] if v == "yes" else "\u2716"
+            mark = theme.LEVELS["hit"][2] if v == "yes" else "\u00d7"
             self.lbl.setText(f"<b style='color:{theme.level_color(lv)}'>{mark} "
                              f"{html.escape(t)}</b> {word}")
         else:

@@ -180,6 +180,9 @@ class SettingsDialog(QDialog):
                    "handwriting and form entries. It only works when the fast reader is idle and at low priority, so "
                    "pages are still read straight away. Finds it makes that the fast reader missed pop up.")
         dr.setChecked(bool(c.get("deep_read", True)))
+        other = check(f, "deep_read_other", "When the open piece is done, deep read other pieces",
+                      "Uses the computer while it would otherwise be idle. The open piece always goes first.")
+        other.setChecked(bool(c.get("deep_read_other", True)))
         cores = os.cpu_count() or 4
         thr = QSpinBox()
         thr.setRange(1, max(1, cores))
@@ -284,7 +287,7 @@ class SettingsDialog(QDialog):
         old_base, old_dir = c.get("base_dir"), c.get("camera_dir")
         c["base_dir"], c["backup_dir"] = base, self.backup.text().strip()
         for k in ("auto_crop", "audio_cues", "check_framing", "check_obstruction", "check_blur", "check_duplicate",
-                  "pause_on_problem", "pause_on_warning", "wait_for_whole_page", "wait_for_turn", "phone_banner", "deep_read",
+                  "pause_on_problem", "pause_on_warning", "wait_for_whole_page", "wait_for_turn", "phone_banner", "deep_read", "deep_read_other",
                   "suggest_items", "pdf_notes"):
             c[k] = w[k].isChecked()
         c["deep_read_threads"] = int(w["deep_read_threads"].value())

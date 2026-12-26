@@ -50,6 +50,7 @@ DEFAULTS = {
     "ocr_max_side": 1800,          # OCR image size in pixels (longest side): smaller is faster, larger reads small print better
     "ocr_rot180_conf": 0.75,       # if upright OCR confidence is below this, test rotating 180 degrees
     "deep_read": True,             # read the hard parts again in the background with Qwen3-VL 2B (see deep_read.py)
+    "deep_read_other": True,       # when the open piece is done, carry on with other pieces
     "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
     "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again
     "deep_read_dir": "",           # where llama/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)
