@@ -170,11 +170,14 @@ class NotesStore:
         for uid, n in uids_and_numbers:
             self.update(prefix, uid, n, tags=self.entry(prefix, uid)["tags"] + list(tags))
 
+    def pieces(self):
+        """Every piece with notes, tags or items."""
+        root = Path(self.cfg["base_dir"]) / "_notes"
+        return sorted(f.stem for f in root.glob("*.json")) if root.exists() else []
+
     def all_tags(self):
         """Every tag used in any piece, plus the starters, for autocomplete."""
-        root = Path(self.cfg["base_dir"]) / "_notes"
-        used = [t for f in (sorted(root.glob("*.json")) if root.exists() else [])
-                for e in self.doc(f.stem)["pages"].values() for t in e.get("tags", [])]
+        used = [t for p in self.pieces() for e in self.doc(p)["pages"].values() for t in e.get("tags", [])]
         return sorted(clean_tags(used + list(STARTER_TAGS)), key=str.lower)
 
     def mark_retaken(self, prefix, uid):

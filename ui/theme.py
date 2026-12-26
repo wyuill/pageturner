@@ -11,6 +11,7 @@ ASSETS = Path(__file__).resolve().parent.parent / "assets"
 LOGO = ASSETS / "logo.webp"
 LOGO_ICO = ASSETS / "logo.ico"
 TICK = ASSETS / "tick.png"
+CHEVRON, CHEVRON_UP = ASSETS / "chevron.png", ASSETS / "chevron_up.png"
 BRAND = "#E8B04A"                 # the logo's gold, used for the word mark
 
 FONT = 'Arial, "Helvetica Neue", sans-serif'
@@ -65,7 +66,7 @@ BANNER = {"problem": ("#d4351c", "white"), "check": ("#ffdd00", "#0b0c0c"), "inf
         "ok": ("#00703c", "white"), "idle": ("#ffffff", "#0b0c0c"),
         "taking": ("#505a5f", "white")}
 # names, by kind (checked for colour-blind readers against VIEW_BG; each kind also has its own shape)
-KIND_C = {"person": "#257de0", "place": "#00a383", "org": "#e8590c", "date": "#7b2d8b"}
+KIND_C = {"person": "#257de0", "place": "#00a383", "org": "#e8590c", "date": "#7b2d8b", "tag": "#383f43"}
 RADIUS = 0
 
 
@@ -96,7 +97,7 @@ def on(level):
 
 def _qss():
     r = RADIUS
-    tick = TICK.as_posix()
+    tick, chevron, chevron_up = TICK.as_posix(), CHEVRON.as_posix(), CHEVRON_UP.as_posix()
     return (f"""
 * {{ font-family: {FONT}; font-size: 11pt; color: {TEXT}; }}
 QMainWindow, QDialog, QWidget#root {{ background: {BG}; }}
@@ -145,11 +146,29 @@ QTextBrowser, QListView, QListWidget {{
     background: {INPUT_BG}; border: 1px solid {BORDER}; border-radius: {r}px; padding: 4px;
     selection-background-color: {GOLD}; selection-color: white;
 }}
-QComboBox#book {{ font-size: 12.5pt; font-weight: 700; min-width: 260px; padding: 5px 10px; }}
-QComboBox#book QLineEdit {{ border: none; padding: 0; background: transparent; }}
-QComboBox QAbstractItemView {{ background: {PANEL}; border: 1px solid {BORDER}; }}
+QComboBox {{ combobox-popup: 0; padding: 5px 34px 5px 8px; min-height: 22px; }}
+QComboBox:focus, QComboBox:on {{ padding: 4px 33px 4px 7px; }}
+QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: 32px; border: none; background: transparent; }}
+QComboBox::down-arrow {{ image: url({chevron}); width: 16px; height: 16px; }}
+QComboBox QLineEdit, QComboBox QLineEdit:focus {{ border: none; padding: 0; background: transparent; }}
+QComboBox QAbstractItemView {{ background: {INPUT_BG}; border: 2px solid {TEXT}; outline: none; padding: 0;
+    selection-background-color: {GOLD}; selection-color: white; }}
+QComboBox QAbstractItemView::item {{ min-height: 32px; padding: 0 8px; }}
+QComboBox QAbstractItemView::item:selected {{ background: {GOLD}; color: white; }}
+QSpinBox, QDoubleSpinBox {{ min-height: 24px; padding-right: 30px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: padding; width: 28px; background: {PANEL2}; border: none; border-left: 2px solid {TEXT}; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-position: top right; border-bottom: 1px solid {TEXT}; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-position: bottom right; }}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{ background: {BTN_HI}; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({chevron_up}); width: 11px; height: 11px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({chevron}); width: 11px; height: 11px; }}
+QComboBox#book {{ font-size: 13pt; font-weight: 700; min-width: 300px; }}
+QLabel#bookLabel {{ font-size: 13pt; font-weight: 700; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 3px solid #ffdd00; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {DISABLED}; background: {PANEL}; border: 1px dashed {DISABLED}; }}
+QLineEdit QToolButton, QLineEdit QToolButton:hover {{ background: transparent; border: none; padding: 0; min-height: 0; }}
+QLineEdit#wrong {{ border: 3px solid {LEVELS['problem'][0]}; }}
 QTabWidget::pane {{ border: 1px solid {BORDER}; border-radius: {r}px; top: -1px; background: {PANEL}; }}
 QTabBar::tab {{ background: transparent; padding: 8px 14px; color: {MUTED}; border-bottom: 4px solid transparent; }}
 QTabBar::tab:selected {{ color: {TEXT}; font-weight: 700; border-bottom-color: {GOLD}; }}
@@ -204,6 +223,9 @@ QPushButton#link {{ border: none; }}
 QFrame#panel QTextBrowser, QFrame#panel QListWidget {{ border: 1px solid {BORDER}; }}
 QTabWidget::pane {{ border: none; border-top: 1px solid {BORDER}; }}
 QProgressBar, QProgressBar::chunk {{ border-radius: 0; }}
+QPushButton#select, QPushButton#select:hover, QPushButton#select:pressed {{ background: {INPUT_BG}; border: 2px solid {TEXT}; padding: 5px 34px 5px 8px;
+    min-height: 22px; text-align: left; }}
+QPushButton#select:focus {{ border: 3px solid #ffdd00; padding: 4px 33px 4px 7px; }}
 QFrame#toolbar QSpinBox:disabled {{ background: transparent; border: none; }}
 """
 

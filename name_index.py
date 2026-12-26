@@ -30,8 +30,10 @@ class NameIndex:
         self.cfg, self.hub, self.can_run, self.on_change, self.on_error = cfg, hub, can_run, on_change, on_error
         self.store = entities.NameStore(cfg)
         self.names, self.done, self.total, self.ready = [], 0, 0, False
+        self.tags = {}                                       # {(piece, n): [your tags]}, given by the window
         self.first = None                                    # the open piece: its pages go first
         self.finder = self.gaz = None
+        self.same = entities.SameWords()                     # words you have said mean the same
         self.tools = None
         self.wake_up, self.stopping, self.dirty = threading.Event(), False, True
         self.thread = None
@@ -55,6 +57,11 @@ class NameIndex:
         """Pages, matches or corrections have changed: look again."""
         self.dirty = True
         self.wake_up.set()
+
+    def set_tags(self, tags):
+        if tags != self.tags:
+            self.tags = tags
+            self.changed()
 
     def reload_tools(self):
         """After an install."""
@@ -148,6 +155,8 @@ class NameIndex:
             if got:
                 found[key] = got
             hits[key] = list_hits(pg)
-        self.names = entities.build(pages, found, self.store.corrections(), self.gaz, hits)
+        fixes = self.store.corrections()
+        self.same = entities.SameWords(fixes)
+        self.names = entities.build(pages, found, fixes, self.gaz, hits, self.tags)
         self.ready = True
         self.on_change()

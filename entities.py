@@ -25,8 +25,8 @@ from pages import replace_file
 from places import fold
 
 VERSION = 1                  # raise it when page_mentions() finds different things: every page is then looked at again
-KINDS = ("person", "place", "org", "date")
-KIND_NAMES = {"person": "People", "place": "Places", "org": "Organisations", "date": "Dates"}
+KINDS = ("person", "place", "org", "date", "tag")           # tags are yours: see build()
+KIND_NAMES = {"person": "People", "place": "Places", "org": "Organisations", "date": "Dates", "tag": "Tags"}
 MIN_CONF = 0.6               # lines the reader was less sure of than this are not searched for names
 
 # ---------------------------------------------------------------- words that are not names
@@ -310,6 +310,41 @@ def merge_spellings(counts):
     return to
 
 
+class SameWords:
+    """Words you have said mean the same wherever they are in a name: with Laibach as Ljubljana, "Laibach Garrison" is
+    "Ljubljana Garrison"."""
+
+    def __init__(self, fixes=None):
+        """fixes: your corrections, of which only {"word|laibach": "word|Ljubljana"} matter here."""
+        to = {k.split("|", 1)[1]: v.split("|", 1)[1] for k, v in (fixes or {}).items() if k.startswith("word|") and v}
+        self.to = {}
+        for word, shown in to.items():
+            seen = {word}
+            while fold(shown) in to and fold(shown) not in seen:
+                seen.add(fold(shown))
+                shown = to[fold(shown)]
+            if word and fold(shown) and fold(shown) != word:
+                self.to[word] = shown
+        words = sorted(self.to, key=len, reverse=True)
+        self._folded = re.compile(rf"\b(?:{'|'.join(words)})\b") if words else None
+        self._written = re.compile(rf"\b(?:{'|'.join(w.replace(' ', r'[^a-z0-9]+') for w in words)})\b", re.I) if words else None
+
+    def key(self, folded):
+        return self._folded.sub(lambda m: fold(self.to[m.group()]), folded) if self._folded else folded
+
+    def show(self, text):
+        return self._written.sub(lambda m: self.to.get(fold(m.group()), m.group()), text) if self._written else text
+
+
+def word_apart(a, b):
+    """("Jugoslav", "Yugoslav") for "Jugoslav Navy" and "Yugoslav Navy": the one word that is different, or None."""
+    x, y = a.split(), b.split()
+    apart = [(p.strip(".,;:()\"'"), q.strip(".,;:()\"'")) for p, q in zip(x, y) if fold(p) != fold(q)]
+    if len(x) != len(y) or len(apart) != 1 or any(len(fold(w)) < 4 or re.search(r"\d", w) for w in apart[0]):
+        return None
+    return apart[0]
+
+
 class Name:
     """One person, place, organisation or date, with every mention of it."""
     __slots__ = ("id", "kind", "label", "mentions", "forms", "place", "date")
@@ -335,6 +370,27 @@ def form_key(kind, text):
     return f"{kind}|{fold(text)}"
 
 
+def form_keys(name, fixes):
+    """Every spelling of a name, as remembered in your corrections, with those you had already given to it from another kind."""
+    given = [k for k, v in fixes.items() if v and not k.startswith("word|") and v.split("|", 1)[0] == name.kind
+             and fold(v.split("|", 1)[1]) == fold(name.label)]
+    return list(dict.fromkeys([form_key(name.kind, f) for f in name.forms] + given))
+
+
+def join_changes(names, kind, label, fixes, into=None, word=None):
+    """The corrections that make these names one, called label. into: the name it already is, if any, which needs no change.
+    word: (written, shown) to treat one word as another in every name as well."""
+    out = {k: f"{kind}|{label}" for n in names if into is None or n.id != into.id for k in form_keys(n, fixes)}
+    if word:
+        out.update(same_word_changes(*word, fixes))
+    return out
+
+
+def same_word_changes(written, shown, fixes):
+    a, b = f"word|{fold(written)}", f"word|{fold(shown)}"
+    return {a: f"word|{shown}", **({b: None} if b in fixes else {})}
+
+
 def common_words(pages):
     """Words these pages use in small letters at least about as often as with a capital: "field", "reading", "march"."""
     small, big = Counter(), Counter()
@@ -345,13 +401,15 @@ def common_words(pages):
     return {w for w, n in small.items() if n >= 3 and n >= 0.4 * big[w]}
 
 
-def build(pages, found, fixes=None, gaz=None, word_hits=None):
+def build(pages, found, fixes=None, gaz=None, word_hits=None, tags=None):
     """Group the mentions into names.
 
     pages: {(piece, n): page} (see results.py); found: {(piece, n): page_mentions()}; fixes: your corrections, {form_key:
-    "kind|label"} or {form_key: ""} for "not a name"; word_hits: {(piece, n): [(kind, term, where, line, a, b)]} from the word
-    list. Returns [Name], the most mentioned first. A mention is (piece, n, where, line, a, b, text)."""
+    "kind|label"}, {form_key: ""} for "not a name", or {"word|x": "word|y"} (see SameWords); word_hits: {(piece, n): [(kind, term, where, line, a, b)]} from the word
+    list; tags: {(piece, n): [your tags]}, each a name of its own until you combine it with another.
+    Returns [Name], the most mentioned first. A mention is (piece, n, where, line, a, b, text); where is "ocr", "deep" or "tag"."""
     fixes = fixes or {}
+    same = SameWords(fixes)
     common = common_words(pages)
     raw = []                                             # (kind, text, value, how it was found, mention)
     for key in sorted(pages):
@@ -371,6 +429,9 @@ def build(pages, found, fixes=None, gaz=None, word_hits=None):
                 continue
             raw.append((kind, text, value, how, (*key, where, li, a, b, text)))
 
+    for key, words in (tags or {}).items():
+        raw += [("tag", t, None, "tag", (*key, "tag", 0, 0, len(t), t)) for t in words]
+
     surnames = Counter(fold(split_person(t)[0]) for k, t, _v, how, _m in raw if k == "person" and split_person(t)
                        and (how != "model" or split_person(t)[1]))
     names = {}
@@ -386,28 +447,34 @@ def build(pages, found, fixes=None, gaz=None, word_hits=None):
         fix = fixes.get(form_key(kind, text)) if kind != "date" else None
         if fix == "":
             continue
-        shown = text
+        shown, fixed = text, bool(fix)
         if fix:
+            was = form_key(kind, text)
             kind, shown = fix.split("|", 1)
             value = None
+            if form_key(kind, shown) == was:
+                fixed = "own"                                # you said this spelling is a name of its own
         if kind == "date":
             put("date", "-".join(map(str, value)), dates.label(tuple(value)), mention, text, date=tuple(value))
         elif kind == "person":
             who = split_person(shown)
             if who:
-                people.append((who, mention, text, bool(fix), bool(fix) or how != "model" or bool(who[1])))
+                people.append((who, mention, text, fixed, fixed or how != "model" or bool(who[1])))
         elif kind == "place":
-            spots.append((shown, mention, text, bool(fix), how))
+            spots.append((shown, mention, text, fixed, how))
+        elif kind == "tag":                                  # never taken for a misreading of another
+            k = fold(shown) or shown.lower()
+            put("tag", *((k, shown) if fixed == "own" else (same.key(k), same.show(shown))), mention, text)
         else:
-            others.append((value or _pretty(shown), mention, text, bool(fix or value)))
+            others.append((value or _pretty(shown), mention, text, fixed or bool(value)))
 
-    _group_people(people, put)
-    _group_places(spots, gaz, put, common, surnames)
-    _group_orgs(others, put)
+    _group_people(people, put, same)
+    _group_places(spots, gaz, put, common, surnames, same)
+    _group_orgs(others, put, same)
     return sorted(names.values(), key=lambda n: (-len(n.mentions), n.label.lower()))
 
 
-def _group_people(people, put):
+def _group_people(people, put, same):
     to = merge_spellings(Counter(fold(who[0]) for who, *_ in people if fold(who[0])))
     for (who, _m, _t, fixed, _s) in people:
         if fixed:
@@ -415,6 +482,7 @@ def _group_people(people, put):
     families = defaultdict(list)
     for p in people:
         k = to.get(fold(p[0][0]))
+        k = k if p[3] == "own" or not k else same.key(k)
         if k:
             families[k].append(p)
     for surname, group in families.items():
@@ -426,15 +494,15 @@ def _group_people(people, put):
         only = next(iter(firsts)) if len(firsts) == 1 else ""
         labels = defaultdict(Counter)
         for who, *_ in group:
-            if fold(who[0]) == surname:
-                labels[who[1][:1] or only][who[2]] += 1 + 0.5 * min(len(who[1]), 2)
+            if surname in (fold(who[0]), same.key(fold(who[0]))):
+                labels[who[1][:1] or only][who[2] if fold(who[0]) == surname else same.show(who[2])] += 1 + 0.5 * min(len(who[1]), 2)
         for who, mention, text, *_ in group:
             f = who[1][:1] or only
             best = labels[f].most_common(1)
             put("person", f"{surname}|{f}", best[0][0] if best else who[2], mention, text)
 
 
-def _group_places(spots, gaz, put, common, surnames):
+def _group_places(spots, gaz, put, common, surnames, same):
     counts = Counter(fold(s) for s, *_ in spots)
     known = {k: gaz.find(k) for k in counts} if gaz else {}
     # which countries these documents are about, from the names that can only be one place
@@ -452,6 +520,7 @@ def _group_places(spots, gaz, put, common, surnames):
             continue
         # a name in the gazetteer is taken at its word; a spelling that is not joins the likeliest one that is
         k = k if fixed or known.get(k) else to[k]
+        k = k if fixed == "own" else same.key(k)
         place = gaz.best(k, near) if gaz and how != "street" else None
         if place and not fixed and how != "list of words":
             here, city = near.get(place["country"], 0), place["main"] and place["pop"] >= 200000 and place["level"] == "town"
@@ -462,10 +531,10 @@ def _group_places(spots, gaz, put, common, surnames):
         if place:
             put("place", f"{place['level']}|{place['name']}|{place['country']}" if place["level"] != "town" else place["id"], place["name"], mention, text, place=place)
         else:
-            put("place", k, _pretty(shown), mention, text)
+            put("place", k, _pretty(shown) if fixed == "own" else same.show(_pretty(shown)), mention, text)
 
 
-def _group_orgs(others, put):
+def _group_orgs(others, put, same):
     def key(name):
         k = fold(name)
         return k[4:] if k.startswith("the ") else k
@@ -478,7 +547,8 @@ def _group_orgs(others, put):
         k = key(shown)
         if k:
             k = k if fixed else to[k]
-            put("org", k, labels[k].most_common(1)[0][0], mention, text)
+            label = labels[k].most_common(1)[0][0]
+            put("org", *((k, label) if fixed == "own" else (same.key(k), same.show(label))), mention, text)
 
 
 # ---------------------------------------------------------------- granularity
@@ -519,7 +589,7 @@ def network(names, document_of, top=60, shared_only=True, together=False):
     document_of: a function (piece, page) -> (document id, label) or None to leave the page out. Returns (nodes, links): nodes
     {id: {"kind", "label", "count", "documents"}} and links {(id, id): count}. Normally names are linked to the documents they are
     in, and the count is the number of mentions there; with together=True names are linked to each other, and the count
-    is the number of pages both are on. shared_only: only names in two or more documents."""
+    is the number of pages both are on. shared_only: only names in two or more documents. top: how many names, the most mentioned first, after your tags."""
     chosen = []
     for n in names:
         docs = Counter()
@@ -529,7 +599,7 @@ def network(names, document_of, top=60, shared_only=True, together=False):
                 docs[d] += 1
         if docs and (len(docs) > 1 or not shared_only):
             chosen.append((n, docs))
-    chosen.sort(key=lambda c: (-sum(c[1].values()), c[0].label.lower()))
+    chosen.sort(key=lambda c: (c[0].kind != "tag", -sum(c[1].values()), c[0].label.lower()))     # your tags always have a place
     chosen = chosen[:top]
     nodes = {n.id: {"kind": n.kind, "label": n.label, "count": sum(d.values()), "documents": len(d)} for n, d in chosen}
     links = Counter()
@@ -637,7 +707,7 @@ GIVE_OR_TAKE = {"day": "", "week": ", give or take a week", "month": ", give or 
                 "year": ", give or take a year"}
 
 
-def related(query, names, gaz=None, place_level="town", date_size="day"):
+def related(query, names, gaz=None, place_level="town", date_size="day", same=None):
     """What a search means beyond its letters: (what was looked for, [mention]) or ("", []).
 
     A date finds every date within a day, week, month... of it; "March 1945" always finds the days in it. A place finds everywhere in
@@ -645,18 +715,17 @@ def related(query, names, gaz=None, place_level="town", date_size="day"):
     q = " ".join(query.split())
     if not q:
         return "", []
-    when = [k for k, a, b in dates.find_dates(q) if b - a >= 0.8 * len(q)]
-    year = re.fullmatch(r"(1[89]\d\d|20\d\d)", q)
-    if when or year:
-        first, last = dates.span(when[0]) if when else (dates.span((int(q), 1, 0))[0], dates.span((int(q), 12, 0))[1])
+    when = dates.parse(q)
+    if when:
+        first, last, label = when
         first, last = first - dates.WITHIN[date_size], last + dates.WITHIN[date_size]
-        label = (dates.label(when[0]) if when else q) + GIVE_OR_TAKE[date_size]
-        return label, [m for n in names if n.kind == "date" and dates.near(n.date, first, last) for m in n.mentions]
-    k = fold(q)
+        return label + GIVE_OR_TAKE[date_size], [m for n in names if n.kind == "date" and dates.near(n.date, first, last) for m in n.mentions]
+    same = same or SameWords()
+    k = same.key(fold(q))
     if len(k) < 2:
         return "", []
     org = fold(tidy_org(q) or q)
-    hit = [n for n in names if n.kind != "date" and (fold(n.label) in (k, org) or any(fold(f) == k for f in n.forms))]
+    hit = [n for n in names if n.kind != "date" and (same.key(fold(n.label)) in (k, org) or any(same.key(fold(f)) == k for f in n.forms))]
     place = next((n.place for n in hit if n.kind == "place" and n.place), None)
     if place is None and gaz is not None and not hit:
         place = gaz.best(q)
