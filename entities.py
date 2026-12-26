@@ -488,12 +488,12 @@ def regroup(names, place_level="town", date_size="day", doubtful=False):
     buildings are shown only as written. doubtful: also
     names that only the deep read has seen."""
     out = {}
+    names = [n for n in names if doubtful or not n.doubtful()]
+    when = dates.groups([n.date for n in names if n.kind == "date"], date_size)
     for n in names:
-        if not doubtful and n.doubtful():
-            continue
         if n.kind == "date":
-            key, label = dates.period(n.date, date_size)
-            groups = [("date:" + "-".join(map(str, key)), label, n.mentions)]
+            key, label = when[n.date]
+            groups = [("date:" + key, label, n.mentions)]
         elif n.kind == "place" and place_level == "exact":
             by = defaultdict(list)
             for m in n.mentions:
@@ -633,10 +633,14 @@ def pages_of(name):
     return sorted(by.items())
 
 
+GIVE_OR_TAKE = {"day": "", "week": ", give or take a week", "month": ", give or take a month", "quarter": ", give or take 3 months",
+                "year": ", give or take a year"}
+
+
 def related(query, names, gaz=None, place_level="town", date_size="day"):
     """What a search means beyond its letters: (what was looked for, [mention]) or ("", []).
 
-    A date finds every date in the same day, week, month...; "March 1945" always finds the days in it. A place finds everywhere in
+    A date finds every date within a day, week, month... of it; "March 1945" always finds the days in it. A place finds everywhere in
     the same town, region...; "Apulia" always finds the towns in it. A person or organisation finds its other spellings."""
     q = " ".join(query.split())
     if not q:
@@ -644,10 +648,10 @@ def related(query, names, gaz=None, place_level="town", date_size="day"):
     when = [k for k, a, b in dates.find_dates(q) if b - a >= 0.8 * len(q)]
     year = re.fullmatch(r"(1[89]\d\d|20\d\d)", q)
     if when or year:
-        key = when[0] if when else (int(q), 1, 0)
-        size = max(date_size, "year" if year else "day" if key[2] else "month", key=dates.PERIODS.index)
-        want, label = dates.period(key, size)
-        return label, [m for n in names if n.kind == "date" and _dated(n.date, size) and dates.period(n.date, size)[0] == want for m in n.mentions]
+        first, last = dates.span(when[0]) if when else (dates.span((int(q), 1, 0))[0], dates.span((int(q), 12, 0))[1])
+        first, last = first - dates.WITHIN[date_size], last + dates.WITHIN[date_size]
+        label = (dates.label(when[0]) if when else q) + GIVE_OR_TAKE[date_size]
+        return label, [m for n in names if n.kind == "date" and dates.near(n.date, first, last) for m in n.mentions]
     k = fold(q)
     if len(k) < 2:
         return "", []
@@ -666,8 +670,3 @@ def related(query, names, gaz=None, place_level="town", date_size="day"):
     if place_level == "exact":
         hit = [n for n in hit if n.kind != "place"]
     return (hit[0].label if hit else ""), [m for n in hit for m in n.mentions]
-
-
-def _dated(key, size):
-    """Whether a date is known closely enough to fall in one day, week..."""
-    return bool(key[2]) or size in ("month", "quarter", "year")

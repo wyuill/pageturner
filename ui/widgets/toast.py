@@ -9,7 +9,7 @@ class Toast(QFrame):
     def __init__(self, parent):
         super().__init__(parent)
         self.setStyleSheet(f"Toast {{ background: {theme.TOAST_BG}; border: 2px solid {theme.GOLD_DK}; border-radius: {theme.RADIUS + 2}px; }}"
-                           f" QPushButton#link {{ color: {theme.GOLD_DK if not theme.DARK else theme.GOLD}; font-weight: 700; }}")
+                           f" QPushButton#link {{ color: {theme.GOLD_DK}; font-weight: 700; }}")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(18, 8, 8, 8)
         self.label = QLabel()

@@ -15,6 +15,8 @@ def fake_reader(in_q, out_q):
             break
         token, path, _name, _opts = job
         name = Path(path).name
+        if name.startswith("crash"):
+            time.sleep(0.3)                     # as in real life: the last page's result has left the process by then
         if name.startswith("crash_always"):
             os._exit(3)
         if name.startswith("crash_once"):

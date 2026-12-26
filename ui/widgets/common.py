@@ -3,7 +3,7 @@ import html
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QToolTip, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolTip, QVBoxLayout
 
 from ui import icons, theme
 
@@ -93,12 +93,17 @@ def line_label():
 def badge(level, text):
     """A small GOV.UK-style tag: tinted background, bold word in the level's colour."""
     col, tint = theme.level_color(level), theme.level_tint(level)
-    fg = theme.TEXT if not theme.DARK else col
-    if level in ("hit", "ok") and not theme.DARK:
-        fg = "#005a30"
+    fg = "#005a30" if level in ("hit", "ok") else theme.TEXT
     if level == "maybe":                 # a solid yellow tag: pale yellow is too faint to notice
         tint, fg = col, theme.on(level)
-    return f"<span style='background:{tint}; color:{fg}; font-weight:700'>&nbsp;{html.escape(text)}&nbsp;</span>"
+    return f"<span style='background:{tint}; color:{fg}; font-weight:700'>&nbsp;{html.escape(text).replace(' ', '&nbsp;') if len(text) < 24 else html.escape(text)}&nbsp;</span>"
+
+
+def eta_short(seconds):
+    """The same for a progress bar: '(approx 4min)', '(approx 4hr 30min)'."""
+    m = int(round(float(seconds or 0) / 60))
+    h, m = divmod(max(m, 1), 60)
+    return "(approx " + " ".join(x for x in (f"{h}hr" if h else "", f"{m}min" if m else "") if x) + ")"
 
 
 def eta_text(seconds):
@@ -115,6 +120,19 @@ def eta_text(seconds):
 
 def ordinal(k):
     return f"{k}{'th' if 10 <= k % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(k % 10, 'th')}"
+
+
+class OneLine(QLabel):
+    """A label that keeps its height and never pushes its panel wider: what does not fit is left off (it is all in the
+    tooltip), so nothing around it moves as the text changes."""
+
+    def __init__(self, height=24):
+        super().__init__()
+        self.setFixedHeight(height)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def minimumSizeHint(self):
+        return QSize(0, self.height())
 
 
 class QueueBar(QProgressBar):
@@ -135,10 +153,10 @@ class QueueBar(QProgressBar):
         if level == self._level:
             return                      # restyling every second would be wasteful
         self._level = level
-        track, edge, fill = theme.INPUT_BG, theme.BORDER, "#3a5578" if theme.DARK else "#b3cde6"
+        track, edge, fill = theme.INPUT_BG, theme.BORDER, "#b3cde6"
         fg = theme.MUTED if level == "off" else theme.TEXT
         if level == "disabled":
-            track, edge = ("#2f2a12", "#8a7a1c") if theme.DARK else ("#fff9d6", "#c9a800")
+            track, edge = "#fff9d6", "#c9a800"
         self.setStyleSheet(f"QProgressBar {{ background: {track}; border: 1px solid {edge}; border-radius: 0;"
                            f" max-height: 20px; color: {fg}; font-size: 9pt; font-weight: 600; }}"
                            f" QProgressBar::chunk {{ background: {fill}; border-radius: 0; }}")

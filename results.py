@@ -1,6 +1,9 @@
 """Keeps every page's OCR text on disk (_ocr folder), so a changed word list re-matches instantly with
-no re-scanning, and writes matches.csv / ocr_pages.csv next to the capture log."""
-import csv, json, os, threading, time
+no re-scanning, and writes matches.csv / ocr_pages.csv next to the capture log.
+
+The lock is only ever held for a moment (the window waits on it): reading files and matching are done outside it. The
+matches found are kept in _ocr/_matches.json, so starting up does not match every page of every piece again."""
+import csv, hashlib, json, os, threading, time
 from pathlib import Path
 
 from pages import load_meta
@@ -49,25 +52,68 @@ def new_deep_terms(pg, strength="HIT"):
     return sorted({h["term"] for h in (pg.get("deep_match") or {}).get("hits", [])
                    if h["strength"] == strength and h["term"] not in fast}, key=str.lower)
 
+MATCH_VERSION = 1            # raise it when wordlist.match_page finds different things
+
+
 class Results:
     def __init__(self, cfg, words_for=lambda prefix: []):
         self.words_for = words_for       # extra words highlighted while working on a piece
         self.cfg, self.terms, self.pages, self.lock = cfg, None, {}, threading.RLock()
         self._dirty, self._last_write, self._timer = False, 0.0, None
         self.verdicts = {}               # (prefix, n) -> {term: "yes" / "no"}, kept in the page's _meta file
+        self.loading, self.loaded = False, set()     # while load_saved is at work: the pieces it has finished
+        self.pieces = 0                  # pieces with saved text, for "3 of 10"
+        self._known, self._known_new = {}, False     # matches by page: see _match_saved
+        self._csv_lock = threading.Lock()
 
     def _dir(self, prefix):
         return Path(self.cfg["base_dir"]) / "_ocr" / prefix
 
     def _match(self, ocr, prefix=None, n=None):
+        m = self._match_plain(ocr, prefix)
+        return apply_verdicts(m, self.verdicts_for(prefix, n)) if prefix is not None else m
+
+    def _match_plain(self, ocr, prefix):
+        """The matches before your decisions in Review."""
         terms = list(self.terms or [])
         if prefix is not None:
             known = {t["term"].lower() for t in terms}
             terms += [t for w in self.words_for(prefix) if w.lower() not in known and (t := word_term(w))]
         if not terms:
             return {"status": "NOLIST", "hits": [], "labels": [], "summary": ""}
-        m = match_page(ocr["lines"], terms)
-        return apply_verdicts(m, self.verdicts_for(prefix, n)) if prefix is not None else m
+        return match_page(ocr["lines"], terms)
+
+    # ------------------------------------------------------------ matches kept between runs
+    def _known_path(self):
+        return Path(self.cfg["base_dir"]) / "_ocr" / "_matches.json"
+
+    def _match_saved(self, prefix, n, ocr, deep):
+        """(match, deep_match) of a page, from what was found last time if its text, the word list and the piece's own
+        words are all the same."""
+        words = [[t["term"], t["group"], t["strength"], t["ctx"], [f["raw"] for f in t["ctxforms"]],
+                  [[f["raw"], f["tol"]] for f in t["forms"]]] for t in self.terms or []]
+        key = hashlib.md5(json.dumps([MATCH_VERSION, words, list(self.words_for(prefix)), ocr["lines"],
+                                      deep["lines"] if deep else None]).encode()).hexdigest()
+        have = self._known.get(f"{prefix}/{n}")
+        if not have or have[0] != key:
+            have = [key, self._match_plain(ocr, prefix), self._match_plain(deep, prefix) if deep else None]
+            self._known[f"{prefix}/{n}"], self._known_new = have, True
+        verdicts = self.verdicts_for(prefix, n)
+        return apply_verdicts(have[1], verdicts), apply_verdicts(have[2], verdicts) if deep else None
+
+    def _save_known(self):
+        if not self._known_new:
+            return
+        self._known_new = False
+        self._known = {k: v for k, v in self._known.copy().items() if (k.rpartition("/")[0], int(k.rpartition("/")[2])) in self.pages}
+        try:
+            path = self._known_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._known), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:                              # only saves time: found again at the next start
+            pass
 
     def verdicts_for(self, prefix, n):
         key = (prefix, n)
@@ -139,43 +185,84 @@ class Results:
             if had:
                 self.write_soon()
 
-    def load_saved(self):
+    def is_loaded(self, prefix):
+        """Whether the saved text of a piece ("" = of all of them) has been read from disk."""
+        return not self.loading or prefix in self.loaded
+
+    def load_saved(self, first=lambda: None, on_piece=lambda prefix: None):
+        """Read the saved text of every piece. first() names the piece wanted soonest, and is asked again before each one, as
+        another piece may have been opened meanwhile. on_piece(prefix) is called as each one is ready."""
         root = Path(self.cfg["base_dir"]) / "_ocr"
+        self.loading = True
+        try:
+            try:
+                self._known = json.loads(self._known_path().read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self._known = {}
+            todo = sorted(d.name for d in root.iterdir() if d.is_dir()) if root.exists() else []
+            self.pieces = len(todo)
+            wanted = first()
+            if wanted and wanted not in todo:                    # nothing saved for it: it is ready as it is
+                self.loaded.add(wanted)
+                on_piece(wanted)
+            while todo:
+                prefix = first()
+                prefix = prefix if prefix in todo else todo[0]
+                todo.remove(prefix)
+                self._load_piece(root / prefix)
+                self.loaded.add(prefix)
+                on_piece(prefix)
+            self._save_known()
+        finally:
+            self.loading = False
+            with self.lock:
+                if self._dirty:
+                    self.write_soon()
+
+    def _load_piece(self, folder):
+        for i, f in enumerate(sorted(folder.glob("*.json"))):
+            try:
+                j = json.loads(f.read_text(encoding="utf-8"))
+                prefix, n = j["prefix"], j["n"]
+                deep_file = self._deep_dir(prefix) / f.name
+                deep = json.loads(deep_file.read_text(encoding="utf-8")) if deep_file.exists() else None
+                page = dict(j)
+                page["match"], deep_match = self._match_saved(prefix, n, j["ocr"], deep)
+                if deep:
+                    page["deep"], page["deep_match"] = deep, deep_match
+                with self.lock:                                  # unless it was read again, or discarded, meanwhile
+                    if (prefix, n) not in self.pages and f.exists():
+                        self.pages[(prefix, n)] = page
+            except Exception:
+                pass
+            if i % 4 == 3:
+                time.sleep(0.001)                                # let the window have a turn
+
+    def _rematch_pages(self, wanted, notify, still=lambda: True):
         with self.lock:
-            for f in sorted(root.glob("*/*.json")) if root.exists() else []:
-                try:
-                    j = json.loads(f.read_text(encoding="utf-8"))
-                    page = {**j, "match": self._match(j["ocr"], j["prefix"], j["n"])}
-                    deep = self._deep_dir(j["prefix"]) / f.name
-                    if deep.exists():
-                        page["deep"] = json.loads(deep.read_text(encoding="utf-8"))
-                        page["deep_match"] = self._match(page["deep"], j["prefix"], j["n"])
-                    self.pages[(j["prefix"], j["n"])] = page
-                except Exception:
-                    pass
+            pages = [p for key, p in self.pages.items() if wanted(key)]
+        for p in pages:
+            if not still():
+                return False
+            ocr, deep = p["ocr"], p.get("deep")
+            match, deep_match = self._match_saved(p["prefix"], p["n"], ocr, deep)
+            with self.lock:
+                p["match"] = match
+                if deep and p.get("deep") is deep:
+                    p["deep_match"] = deep_match
+            if notify:
+                notify(p)
+        self._save_known()
+        return True
 
     def rematch_piece(self, prefix, notify=None):
         """Match one piece again (a word was added to or removed from it)."""
-        with self.lock:
-            for (pfx, n), p in self.pages.items():
-                if pfx != prefix:
-                    continue
-                p["match"] = self._match(p["ocr"], pfx, n)
-                if p.get("deep"):
-                    p["deep_match"] = self._match(p["deep"], pfx, n)
-                if notify:
-                    notify(p)
-            self.write_soon()
+        self._rematch_pages(lambda key: key[0] == prefix, notify)
+        self.write_soon()
 
     def rematch(self, terms, notify=None):
-        with self.lock:
-            self.terms = terms
-            for key, p in self.pages.items():
-                p["match"] = self._match(p["ocr"], *key)
-                if p.get("deep"):
-                    p["deep_match"] = self._match(p["deep"], *key)
-                if notify:
-                    notify(p)
+        self.terms = terms
+        if self._rematch_pages(lambda _key: True, notify, still=lambda: self.terms is terms):
             self.write_csvs()
 
     def write_soon(self, delay=2.0):
@@ -191,27 +278,37 @@ class Results:
     def _timed_write(self):
         with self.lock:
             self._timer = None
-            if self._dirty:
-                self.write_csvs()
+            if not self._dirty or self.loading:                  # half the pages would be missing: written afterwards
+                return
+        self.write_csvs()
 
     def flush(self):
         with self.lock:
             if self._timer is not None:
                 self._timer.cancel()
                 self._timer = None
-            if self._dirty:
-                self.write_csvs()
+            write = self._dirty and not self.loading
+        if write:
+            self.write_csvs()
+        if not self.loading:
+            self._save_known()
 
     def for_prefix(self, prefix):
         with self.lock:
             return {n: p for (pfx, n), p in self.pages.items() if pfx == prefix}
 
     def write_csvs(self):
-        self._dirty, self._last_write = False, time.time()
+        with self._csv_lock:
+            with self.lock:
+                self._dirty, self._last_write = False, time.time()
+                pages = [(key, dict(p)) for key, p in self.pages.items()]
+            self._write_csvs(sorted(pages, key=lambda x: x[0]))
+
+    def _write_csvs(self, pages):
         base = Path(self.cfg["base_dir"])
         base.mkdir(parents=True, exist_ok=True)
         pr, mr = [], []
-        for (prefix, n), p in sorted(self.pages.items()):
+        for (prefix, n), p in pages:
             m, o = p["match"], p["ocr"]
             pr.append([prefix, n, p["file"], m["status"], m["summary"], len(m["hits"]), "; ".join(m["labels"]),
                        "" if o.get("readable") is None else o["readable"], o.get("rated", True), o.get("engine", ""),

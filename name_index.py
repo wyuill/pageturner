@@ -83,8 +83,10 @@ class NameIndex:
         self.tools = f"{'model' if self.finder else ''}+{'places' if self.gaz else ''}"
 
     def _loop(self):
-        if os.name == "nt":                                  # only uses the computer when nothing else wants it
-            ctypes.windll.kernel32.SetThreadPriority(ctypes.c_void_p(ctypes.windll.kernel32.GetCurrentThread()), -15)
+        if os.name == "nt":
+            # Lower than the window, but above the deep read (an idle-priority program). It was idle priority too (-15), and
+            # then it could be left waiting for the processor while holding Python's lock, which froze the window.
+            ctypes.windll.kernel32.SetThreadPriority(ctypes.c_void_p(ctypes.windll.kernel32.GetCurrentThread()), -2)
         while not self.stopping:
             self.wake_up.wait(30)
             self.wake_up.clear()

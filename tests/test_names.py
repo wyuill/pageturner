@@ -120,21 +120,40 @@ def test_your_corrections_join_and_remove(gaz):
 
 
 # ---------------------------------------------------------------- granularity
-@pytest.mark.parametrize("size, label", [("day", "6 June 1944"), ("week", "Week of 5 June 1944"), ("month", "June 1944"),
-                                         ("quarter", "Apr\u2013Jun 1944"), ("year", "1944")])
-def test_date_sizes(size, label):
-    assert dates.period((1944, 6, 6), size)[1] == label
+def _labels(keys, size):
+    return sorted({name for _id, name in dates.groups(keys, size).values()})
+
+
+def test_dates_go_together_when_near_not_by_the_calendar():
+    dec, jan, jan_before = (1944, 12, 28), (1945, 1, 3), (1944, 1, 3)
+    assert _labels([dec, jan, jan_before], "day") == ["28 December 1944", "3 January 1944", "3 January 1945"]
+    assert _labels([dec, jan, jan_before], "week") == ["28 Dec 1944 \u2013 3 Jan 1945", "3 January 1944"]
+    assert _labels([(1944, 6, 6), (1944, 6, 20)], "month") == ["6\u201320 June 1944"]
+
+
+@pytest.mark.parametrize("size", ["week", "month", "quarter", "year"])
+def test_no_group_of_dates_is_longer_than_asked_for(size):
+    import random
+    rnd = random.Random(1)
+    keys = [(1944 + rnd.randrange(2), rnd.randrange(1, 13), rnd.randrange(0, 29)) for _ in range(300)]
+    got = {}
+    for k, (id_, _name) in dates.groups(keys, size).items():
+        got.setdefault(id_, []).append(k)
+    assert sum(map(len, got.values())) == len(set(keys)) and len(got) < len(set(keys))
+    for ks in got.values():
+        assert len(ks) == 1 or max(dates.span(k)[1] for k in ks) - min(dates.span(k)[0] for k in ks) <= dates.WITHIN[size]
 
 
 def test_a_date_without_a_day_is_not_put_in_a_week():
-    assert dates.period((1944, 6, 0), "week")[1] == "June 1944"
+    assert _labels([(1944, 6, 0), (1944, 6, 3)], "week") == ["3 June 1944", "June 1944"]
+    assert _labels([(1944, 6, 0), (1944, 6, 3)], "month") == ["June 1944"]
 
 
 def test_regroup_adds_up_the_mentions(gaz):
     pages = {("P", 1): page("BARI 6 June 1944", "MOLFETTA"), ("Q", 1): page("BRINDISI 20 June 1944", "BARI")}
     names = names_on(pages, gaz)
     region = E.regroup(names, "region", "month")
-    assert {n.label: len(n.mentions) for n in region} == {"Apulia": 4, "June 1944": 2}
+    assert {n.label: len(n.mentions) for n in region} == {"Apulia": 4, "6\u201320 June 1944": 2}
     assert len(by(E.regroup(names, "town", "day"), "date")) == 2
 
 
@@ -172,7 +191,7 @@ def test_network_can_leave_documents_out(gaz):
 @pytest.mark.parametrize("query, place, date, found", [
     ("Leghorn", "town", "day", {1}), ("Apulia", "town", "day", {2, 3}), ("Bari", "town", "day", {2}), ("Bari", "region", "day", {2, 3}),
     ("Italy", "country", "day", {1, 2, 3}), ("March 1945", "town", "day", {1, 2}), ("3 March 1945", "town", "day", {1}),
-    ("3 March 1945", "town", "month", {1, 2}), ("1945", "town", "day", {1, 2, 3}), ("xiii corps", "town", "day", {3}), ("zzz", "town", "day", set())])
+    ("3 March 1945", "town", "month", {1, 2}), ("3 March 1945", "town", "week", {1}), ("25 February 1945", "town", "week", {1}), ("1945", "town", "day", {1, 2, 3}), ("xiii corps", "town", "day", {3}), ("zzz", "town", "day", set())])
 def test_related(gaz, query, place, date, found):
     names = names_on({("P", 1): page("LIVORNO 3 March 1945"), ("P", 2): page("BARI 20 Mar 45"), ("P", 3): page("BRINDISI 13 Corps 1 May 1945")}, gaz)
     assert {m[1] for m in E.related(query, names, gaz, place, date)[1]} == found

@@ -835,6 +835,9 @@ class Engine:
                 "uid": uid or new_uid(), "colour": [int(v) for v in np.median(colour.reshape(-1, 3), axis=0)],
                 "geom": geometry.make_geom(size, src, flat_size, boxes[0 if side != "second" else 1]),
                 "quad": quad_list, "cropped": found["how"] != "none", "manual_quad": quad is not None,
+                # corners set by hand, kept while the whole photo is shown so that cropping again brings them back
+                "hand_quad": (old_meta.get("quad") if old_meta.get("manual_quad") else old_meta.get("hand_quad"))
+                if crop is False and not phone_name else None,
                 "side": side, "split_at": at, "how": found["how"], "whole": crop is False, "pages": [n, n + 1] if splitting else None,
                 "axis": axis if splitting else None,
                 # a recrop (no phone photo) keeps the page's rotation; a new photo starts fresh

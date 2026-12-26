@@ -36,6 +36,7 @@ class ThumbCache(QObject):
         self.cache, self.pending = {}, set()
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(2)
+        self.asked = 0
         self.em = _Emitter()
         self.em.done.connect(self._done)
 
@@ -49,7 +50,8 @@ class ThumbCache(QObject):
             return self.cache[k]
         if k not in self.pending:
             self.pending.add(k)
-            self.pool.start(_Load(k, p["path"], p.get("rotation", "none"), self.em))
+            self.asked += 1                      # the latest asked for first: it is what is on the screen now
+            self.pool.start(_Load(k, p["path"], p.get("rotation", "none"), self.em), self.asked)
         return None
 
     def _done(self, k, img):
@@ -100,6 +102,13 @@ class PageModel(QAbstractListModel):
         if n in self.rows and n in self.ctl.pages and self._visible(n):
             i = self.index(self.rows.index(n))
             self.dataChanged.emit(i, i)
+        else:
+            self.reset()
+
+    def update_all(self):
+        """Many pages changed: draw them again, keeping the place in the list if the same ones are listed."""
+        if self.rows and self.rows == [n for n in sorted(self.ctl.pages) if self._visible(n)]:
+            self.dataChanged.emit(self.index(0), self.index(len(self.rows) - 1))
         else:
             self.reset()
 
@@ -166,6 +175,18 @@ class TileDelegate(QStyledItemDelegate):
         if pm is not None and not pm.isNull():
             s = pm.scaled(img_r.size() - QSize(10, 10), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             p.drawPixmap(img_r.center().x() - s.width() // 2, img_r.center().y() - s.height() // 2, s)
+        elif pm is None:                         # its picture is on the way: a blank sheet and a loading bar
+            h = img_r.height() - 18
+            sheet = QRect(img_r.center().x() - int(h * 0.36), img_r.top() + 9, int(h * 0.72), h)
+            p.setPen(QPen(QColor(theme.BORDER), 1))
+            p.setBrush(QColor(theme.PANEL))
+            p.drawRect(sheet)
+            bar = QRect(sheet.left() + 8, sheet.center().y() - 2, sheet.width() - 16, 5)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(theme.BTN_HI))
+            p.drawRect(bar)
+            p.setBrush(QColor(theme.GOLD_DK))
+            p.drawRect(QRect(bar.left(), bar.top(), bar.width() // 3, bar.height()))
         # the reason, in a bar of the level's colour across the bottom of the picture (always readable, never cut short
         # by the page number underneath)
         reason = self.ctl.tile_reason(page)
@@ -237,6 +258,8 @@ class Filmstrip(QListView):
         self.setSelectionMode(QListView.SelectionMode.ExtendedSelection if grid else     # Ctrl / Shift + click
                               QListView.SelectionMode.SingleSelection)
         self.setMouseTracking(True)
+        self.shown = 0                            # the page last scrolled to
+        self._from = None                         # [mouse x, scroll position, dragging yet] while the button is down on the strip
         if not grid:
             self.setFixedHeight(size.height() + 16)
             self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -245,7 +268,8 @@ class Filmstrip(QListView):
         self.clicked.connect(lambda i: self.page_clicked.emit(self.model_.rows[i.row()]))
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
-        ctl.pages_reset.connect(self.model_.reset)
+        ctl.pages_reset.connect(self._reset)
+        ctl.pages_changed.connect(self.model_.update_all)
         ctl.page_updated.connect(self._updated)
         ctl.page_removed.connect(lambda _n: self.model_.reset())
         ctl.selected.connect(self._show)
@@ -263,9 +287,38 @@ class Filmstrip(QListView):
     def wheelEvent(self, e):
         if not self.isWrapping():                 # horizontal strip: the mouse wheel scrolls sideways
             sb = self.horizontalScrollBar()
-            sb.setValue(sb.value() - e.angleDelta().y())
+            d = e.pixelDelta() if not e.pixelDelta().isNull() else e.angleDelta()       # touchpads swipe sideways too
+            sb.setValue(sb.value() - (d.x() if abs(d.x()) > abs(d.y()) else d.y()))
+            e.accept()
             return
         super().wheelEvent(e)
+
+    # the strip can also be dragged along with the mouse or a finger
+    def mousePressEvent(self, e):
+        self._from = [e.position().x(), self.horizontalScrollBar().value(), False] \
+            if e.button() == Qt.MouseButton.LeftButton and not self.isWrapping() else None
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._from and e.buttons() & Qt.MouseButton.LeftButton:
+            moved = e.position().x() - self._from[0]
+            if self._from[2] or abs(moved) > 10:
+                self._from[2] = True
+                self.horizontalScrollBar().setValue(int(self._from[1] - moved))
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        dragged = bool(self._from and self._from[2])
+        self._from = None
+        if dragged:                               # a drag is not a click on the page under it
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+    def _reset(self):
+        self.shown = 0
+        self.model_.reset()
 
     def _notes_changed(self, _n):
         if self.model_.tag or self.model_.item:
@@ -295,7 +348,8 @@ class Filmstrip(QListView):
             self._show(n)
 
     def _show(self, n):
-        if n in self.model_.rows:
+        if n in self.model_.rows and n != self.shown:        # not each time the same page changes: you may have scrolled away
+            self.shown = n
             self.scrollTo(self.model_.index(self.model_.rows.index(n)), QListView.ScrollHint.PositionAtCenter)
         self.viewport().update()
 

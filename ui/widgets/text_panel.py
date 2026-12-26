@@ -1,15 +1,18 @@
-"""A page's OCR text with word-list matches highlighted, and a row of match pills above it.
+"""A page's OCR text with word-list matches highlighted, and a row of match pills (above it, or under the photo).
 
 Each pill is one word-list term with how often it was found, e.g. "★ Smith (3)". Clicking a pill jumps to the next
 place that term was found (and the photo, if it is listening to hit_focused, outlines it). Clicking a highlighted
 word does the same. The pills wrap and scroll in their own area, so a long list never squeezes the text out."""
 import html
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QScrollArea, QTextBrowser, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtGui import QTextDocument
+from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QPushButton, QScrollArea, QSizePolicy, QTextBrowser, QToolTip,
+                               QVBoxLayout, QWidget)
 
 from results import all_hits
-from ui import theme
+from search import page_text
+from ui import icons, theme
 from ui.widgets.common import badge, eta_text
 from ui.widgets.flow import FlowLayout
 
@@ -17,8 +20,8 @@ PILL_ROWS = 2              # pills shown before the pill area scrolls
 
 
 def focus_colours():
-    """(background, text) of the 'you are here' highlight: GOV.UK focus yellow, or bright gold."""
-    return ("#ffdd00", "#0b0c0c") if not theme.DARK else (theme.GOLD_HI, "#111")
+    """(background, text) of the 'you are here' highlight: GOV.UK focus yellow."""
+    return "#ffdd00", "#0b0c0c"
 
 
 def pill_style(level, active=False):
@@ -35,16 +38,40 @@ def read_level(r, cfg):
     return "ok" if r >= float(cfg.get("min_readable", 0.5)) else "check"
 
 
-def read_words(r):
-    return "most of it" if r >= 0.85 else "good" if r >= 0.6 else "partly" if r >= 0.35 else "mostly not read"
+def plain_text(pg):
+    """All the text of a page, for the clipboard."""
+    text = page_text(pg["ocr"]["lines"])[0]
+    deep = (pg.get("deep") or {}).get("lines")
+    return text + (f"\n\nDeep read of the hard parts (check against the photo):\n{page_text(deep)[0]}" if deep else "")
+
+
+def small_button(icon, text, tip, cb):
+    b = QPushButton(text)
+    b.setObjectName("chip")
+    b.setIcon(icons.icon(icon, size=16))
+    b.setToolTip(tip)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.clicked.connect(lambda _c=False: cb())
+    return b
+
+
+class PillArea(QScrollArea):
+    resized = Signal()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.resized.emit()
 
 
 class TextPanel(QWidget):
     hit_focused = Signal(int)            # index into the page's match hits, -1 = none
 
-    def __init__(self, ctl, stats=True, parent=None):
+    def __init__(self, ctl, stats=True, pills_in=None, parent=None):
+        """stats: say how much was read in the heading (see set_title). pills_in: a layout under the photo to put the match
+        pills in, which then always keep room for one row, so the photo keeps its size from page to page."""
         super().__init__(parent)
-        self.ctl, self.with_stats = ctl, stats
+        self.ctl, self.with_stats, self.apart = ctl, stats, pills_in is not None
+        self.read = None                 # (badge, words, more) for the heading
         self.key = None                  # (prefix, n) shown
         self.hits, self.groups, self.cursor, self.focus = [], [], {}, -1
         self.title_lbl, self.title_base = None, ""
@@ -52,7 +79,7 @@ class TextPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.pill_area = QScrollArea()
+        self.pill_area = PillArea()
         self.pill_area.setWidgetResizable(True)
         self.pill_area.setFrameShape(QFrame.Shape.NoFrame)
         self.pill_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -60,14 +87,9 @@ class TextPanel(QWidget):
         host = QWidget()
         self.flow = FlowLayout(host, spacing=5)
         self.pill_area.setWidget(host)
-        self.pill_area.hide()
-        lay.addWidget(self.pill_area)
-        self.stats = QLabel()
-        self.stats.setTextFormat(Qt.TextFormat.RichText)
-        self.stats.setWordWrap(True)
-        self.stats.setStyleSheet(f"color: {theme.MUTED}; font-size: 10pt;")
-        self.stats.hide()
-        lay.addWidget(self.stats)
+        self.pill_area.setVisible(False)
+        self.pill_area.resized.connect(self._fit_pills)
+        (pills_in if self.apart else lay).addWidget(self.pill_area)
         self.browser = QTextBrowser()
         self.browser.setOpenLinks(False)
         self.browser.anchorClicked.connect(self._link)
@@ -85,6 +107,18 @@ class TextPanel(QWidget):
         for name in ("words_changed", "pages_reset"):
             if hasattr(ctl, name):
                 getattr(ctl, name).connect(self._words)
+
+    # ------------------------------------------------------------ copying
+    def copy_button(self, text=""):
+        self.copy_btn = small_button("copy", text, "Copy this page's text", self.copy)
+        self.copy_btn.setEnabled(False)
+        return self.copy_btn
+
+    def copy(self):
+        pg = self.ctl.hub.get(*self.key) if self.key else None
+        if pg:
+            QApplication.clipboard().setText(plain_text(pg))
+            QToolTip.showText(self.copy_btn.mapToGlobal(self.copy_btn.rect().bottomLeft()), "Copied the text of this page", self.copy_btn)
 
     # ------------------------------------------------------------ search and words
     def set_search(self, spans):
@@ -137,9 +171,12 @@ class TextPanel(QWidget):
     # ------------------------------------------------------------ title
     def set_title(self, label):
         """Keep `label` (the box's "Page text" heading) saying when the page shown is being deep read, with a rough
-        time left. Updated every second from the controller's deep_queue signal."""
+        time left. Updated every second from the controller's deep_queue signal. How much was read goes there too."""
         self.title_lbl, self.title_base = label, label.text()
         label.setTextFormat(Qt.TextFormat.RichText)
+        if self.with_stats:                      # takes the room there is, rather than asking for more
+            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            label.installEventFilter(self)
         self.ctl.deep_queue.connect(lambda *_: self._update_title())
         self._update_title()
 
@@ -155,18 +192,40 @@ class TextPanel(QWidget):
                     f"{eta_text(d['eta'])} left")
         return f"\u25c6 Deep read waiting \u00b7 {eta_text(d['eta'])}"
 
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.Type.Resize:
+            self._update_title()
+        return False
+
     def _update_title(self):
         if self.title_lbl is None:
             return
-        extra = self.deep_title()
-        text = html.escape(self.title_base)
+        def small(t):
+            return f" <span style='color:{theme.MUTED}; font-weight:400; font-size:9pt'>&nbsp;{html.escape(t)}</span>" if t else ""
+        extra, text, tips = self.deep_title(), html.escape(self.title_base), []
+        if self.read:
+            mark, words, more = self.read
+            text += f" &nbsp;<span style='font-size:9pt'>{mark}</span>"
+            doc = QTextDocument()
+            doc.setDefaultFont(self.title_lbl.font())
+            deep = "\u25c6 deep reading" if extra.startswith("\u25c6 Deep reading") else "\u25c6 deep read waiting" if extra else ""
+            for tail in (small(words + more) + small(deep), small(words + more), small(words), small(words.split()[0].rstrip(")") + ")") if words[0] == "(" else "", ""):      # as much as fits
+                doc.setHtml(text + tail)
+                if doc.idealWidth() <= self.title_lbl.width():
+                    break
+            text += tail
+            tips.append(f"<b>{words}{more}</b><br><b>% read</b>: of the areas that look like writing, how much was read confidently. "
+                        "Drawings, ruled lines and photos are not counted. Below "
+                        f"{int(float(self.ctl.cfg.get('min_readable', 0.5)) * 100)}% is flagged to check; the unread parts are outlined in "
+                        "red on the photo.")
+        else:
+            text += small(extra)
         if extra:
-            text += (f" <span style='color:{theme.MUTED}; font-weight:400; font-size:9pt'>"
-                     f"&nbsp;{html.escape(extra)}</span>")
+            tips.append(f"{html.escape(extra)}<br>The deep read (better at handwriting) is reading this page's hard parts in the "
+                        "background. The time is a rough estimate.")
         if text != self.title_lbl.text():
             self.title_lbl.setText(text)
-        self.title_lbl.setToolTip("The deep read (better at handwriting) is reading this page's hard parts in the "
-                                  "background. The time is a rough estimate." if extra else "")
+        self.title_lbl.setToolTip("<br><br>".join(tips))
 
     # ------------------------------------------------------------ data
     def show_page(self, n):
@@ -177,19 +236,23 @@ class TextPanel(QWidget):
         self.key = (prefix, n)
         if not same:
             self.cursor, self.focus = {}, -1
-        self._update_title()
+        self.read = None
         state = self.ctl.page(n) if prefix == self.ctl.eng.prefix else None
         pg = self.ctl.hub.get(prefix, n) if n else None
         self.hits, self.groups = [], []
+        if hasattr(self, "copy_btn"):
+            self.copy_btn.setEnabled(bool(pg))
         if not n or (state is None and pg is None):
             self._pills()
-            self.stats.hide()
+            self._update_title()
             self.browser.setHtml("")
             return
         if not pg:
             self._pills()
-            self.stats.hide()
-            if state and "blurry" in state["codes"] and not state["approved"]:
+            self._update_title()
+            if not self.ctl.hub.is_loaded(prefix):
+                msg = "loading the text saved earlier\u2026"
+            elif state and "blurry" in state["codes"] and not state["approved"]:
                 msg = "the text is not read because the photo looks blurry. Keep or retake the page to read it."
             elif self.ctl.cfg.get("auto_ocr", True):
                 msg = "reading the text\u2026"
@@ -209,33 +272,24 @@ class TextPanel(QWidget):
         self.groups = sorted(groups.values(), key=lambda g: (g["level"] != "HIT", g["idx"][0]))
         self._pills()
         self._stats(m, o)
+        self._update_title()
         self._render()
         if self.focus >= 0:
             self.browser.scrollToAnchor(f"h{self.focus}")
 
     def _stats(self, m, o):
         if not self.with_stats:
-            self.stats.hide()
             return
         r = o.get("readable")
         words = sum(len(l["text"].split()) for l in o.get("lines", []))
-        parts = []
         if not o.get("rv"):
-            parts.append(f"{badge('info', 'RE-READING')} read with an older measure; being read again")
+            mark, said = badge("info", "RE-READING"), "read with an older measure"
         elif r is None:
-            parts.append(f"{badge('check', 'NO TEXT')} nothing that looks like text was found (blank page?)")
+            mark, said = badge("check", "NO TEXT"), "a blank page?"
         else:
-            parts.append(f"{badge(read_level(r, self.ctl.cfg), f'{int(r * 100)}% READ')} {words} words \u00b7 {read_words(r)}")
-        if m["labels"]:
-            parts.append("page type: " + html.escape("; ".join(m["labels"])))
-        if self.ctl.hub.terms and not self.hits:
-            parts.append("no word-list matches")
-        self.stats.setText(" \u00b7 ".join(parts))
-        self.stats.setToolTip("<b>% read</b>: of the areas that look like writing, how much was read confidently.<br>"
-                              f"Drawings, ruled lines and photos are not counted. Below {int(float(self.ctl.cfg.get('min_readable', 0.5)) * 100)}% "
-                              "is flagged to check; "
-                              "the unread parts are outlined in red on the photo.")
-        self.stats.show()
+            mark, said = badge(read_level(r, self.ctl.cfg), f"{int(r * 100)}% READ"), f"({words} word{'s' if words != 1 else ''})"
+        more = " \u00b7 no matches" if self.ctl.hub.terms and not self.hits else ""
+        self.read = mark, said, more + (" \u00b7 " + "; ".join(m["labels"]) if m["labels"] else "")
 
     # ------------------------------------------------------------ pills
     def _pills(self):
@@ -252,7 +306,7 @@ class TextPanel(QWidget):
             b.clicked.connect(lambda _c=False, g=g: self._next(g))
             self.flow.addWidget(b)
             b.show()                     # a new, not yet shown button measures 0 high, which collapsed the pill row
-        self.pill_area.setVisible(bool(self.groups))
+        self.pill_area.setVisible(bool(self.groups) or self.apart)
         self._fit_pills()
         QTimer.singleShot(0, self._fit_pills)            # and again once the layout has settled
 
@@ -270,18 +324,16 @@ class TextPanel(QWidget):
 
     def _fit_pills(self):
         if not self.groups:
+            if self.apart:
+                self.pill_area.setFixedHeight(32)
             return
         w = max(self.pill_area.viewport().width(), 100)
         need = self.flow.heightForWidth(w)
         row = self.flow.itemAt(0).sizeHint().height() if self.flow.count() else 28
         cap = PILL_ROWS * row + (PILL_ROWS - 1) * self.flow.spacing()
-        self.pill_area.setFixedHeight(min(need, cap) + 2)
+        self.pill_area.setFixedHeight(max(min(need, cap) + 2, 32 if self.apart else 0))
         self.pill_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if need > cap
                                                   else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self._fit_pills()
 
     def _next(self, g):
         cur = self.cursor.get(g["term"], -1) + 1

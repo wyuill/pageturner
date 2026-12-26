@@ -23,10 +23,12 @@ pages mention the names, numbers or units you are looking for.
   a rough time left, e.g. *◆ Deep reading now (area 2 of 4) · about 3 min left*. Its text can be wrong, so always
   check what it reads against the photo.
 - **Review and analysis.** You can go through the pages, accept or reject possible matches, and see every match
-  across a piece. Find (Ctrl+F) steps through hits on the photo and in the text, and **H** switches the outlines
-  between all, matches only and none.
+  across a piece, or only the terms you tick. Find (Ctrl+F) steps through hits on the photo and in the text, with or
+  without similar spellings, and **H** switches the outlines between all, matches only and none. Every page listed can
+  be copied, tagged or cited from the list.
 - **Notes.** Notes, tags and numbered pins on any page. They stay with the page through retake, re-crop, rotate and
-  re-detect, and are exported to `notes.csv` (and, if you wish, into the PDF).
+  re-detect, and are exported to `notes.csv` (and, if you wish, into the PDF). Tags used in any piece are suggested as
+  you type.
 - **New words as you go.** Select a word in the page text to highlight it across the piece or add it to your word list.
 - **Items.** Mark where each item (e.g. a monthly diary) starts, by hand or by accepting a "looks like a cover"
   suggestion. Items can be filtered and become PDF bookmarks.
@@ -37,14 +39,40 @@ pages mention the names, numbers or units you are looking for.
 - **Date index.** Analysis → Dates lists every dated entry in date order, e.g. to find a day in a war diary.
 - **Names and network.** People, places, organisations and dates are found on the pages, with their different spellings
   put together. Analysis → Network draws how they join your documents: bigger means mentioned more often. Sliders set how
-  near two places (town, county, region, country, wider region) or dates (day to year) must be to count as the same.
+  near two places (town, county, region, country, wider region) or dates (the same day, or within a week, a month, 3 months or a
+  year of each other) must be to count as the same.
 - **Search by meaning.** *Apulia* also finds Bari, *March 1945* also finds 12.3.45 and *XIII Corps* also finds 13 Corps.
 - **Translation.** French and German into English on your own computer; other languages through DeepL, with your own key.
-- **Copy citation** (Ctrl+Shift+C). A reference for the page or selected pages, ready to paste into your notes.
+- **Cite** (a button beside the page text, or Ctrl+Shift+C). A reference for the page or selected pages, ready to paste into your notes.
+- **What is going on.** Four signs at the top right show reading, the deep read, finding names and translating; hover over
+  them for how much is left and roughly how long.
 - **Export.** It makes a PDF of the piece, plus CSV files of the text and matches that open in Excel.
 
 Everything runs on your own computer, and no page images or text are sent anywhere, with one exception that is off until
 you set it up: if you add a DeepL key and press **Send to DeepL**, the text of that page is sent to DeepL.
+
+## What to be careful about
+
+PageTurner helps you find things; it does not replace looking at the photo. **Finding nothing does not mean nothing is
+there.** Check the photo before you quote, cite or rule anything out.
+
+- **Reading the text (OCR).** Good with clear print and typing; poor with handwriting, faint carbon copies, stains and
+  tables. "% read" is how sure the reader was, not how much is right.
+- **Deep read.** Better with handwriting, but it guesses, and can write fluent words, names and dates that are not on the
+  page.
+- **Matches and search** look in the text that was read, so a misread name can be missed.
+- **Photo checks and cropping.** Page edges, blur, glare, hands and unturned pages are judged by rules of thumb. A green
+  page can still have a fault, and a crop can be wrong. The whole photo is always kept.
+- **Names.** Some are missed, some are wrong, and two people with the same name are put together.
+- **Places.** Only towns and villages of about 500 people or more are known, not farms, hills, rivers or map references.
+  Where several places share a name, the likeliest is chosen, by size and by the country the documents mention most.
+  Counties, regions and countries are today's, not those of the time, and are areas, not distances: two villages either
+  side of a border only meet at a wider setting.
+- **Dates** are read as day before month, and a missing year is taken from the page if it gives only one.
+- **Translation** is for getting the gist, not for quoting. It is done a sentence at a time by a small model, and misread
+  words are translated as they stand.
+- **Citations** use PageTurner's image numbers, not the archive's folio numbers.
+- **Times left** are estimates, learnt from the pages read on your computer.
 
 ## What you need
 
@@ -55,7 +83,8 @@ times, then Settings → System → Developer options → USB debugging / Wirele
 - [Android platform tools](https://developer.android.com/tools/releases/platform-tools) (`adb`), either on your PATH
   or with its location set in Settings
 - A camera app on the phone: the Pixel camera or Open Camera
-- For the deep read: about 2.3 GB of disk space and a reasonably modern processor (it runs on the CPU)
+- For the deep read: about 2.3 GB of disk space, about 2 GB of free memory while it is reading (given back when it has
+  nothing to do) and a reasonably modern processor (it runs on the CPU)
 
 ## Installing
 
@@ -168,7 +197,7 @@ Photos go to the save folder (default
 | `_replaced\` | photos replaced by a retake |
 | `_export\` | the PDF and its summary |
 | `_notes\`, `notes.csv` | notes, tags, pins and items (in the save folder, not the piece's folder) |
-| `_ocr\`, `ocr_pages.csv`, `matches.csv` | the text read from each page, and every word-list match |
+| `_ocr\`, `ocr_pages.csv`, `matches.csv` | the text read from each page, and every word-list match (`_ocr\_matches.json` only makes starting faster and can be deleted) |
 | `_deep\` | the deep read of each page's hard parts |
 | `_names\` | the names found on each page, and your corrections to them (in the save folder) |
 | `_translations\` | the translations you have made (in the save folder) |

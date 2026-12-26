@@ -8,7 +8,8 @@ CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as yo
 SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
-                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "deepl_agreed")
+                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
+                "deep_read_speeds", "ocr_seconds")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device
@@ -74,7 +75,8 @@ DEFAULTS = {
     "viewfinder_rect": None,       # l, t, r, b fractions of the phone screen holding the 4:3 camera picture
     "view_rotation": 0,            # rotate the live view (0/90/180/270) to match how you see the book
     "window_geometry": "",
-    "theme": "govuk",              # "govuk" (light, GOV.UK Design System style) or "dark" (charcoal and gold)
+    "find_similar": True,          # the Find box in Review and the big viewer also finds similar spellings
+    "live_ratio": 0,               # shape of the camera picture last time, so the panels start the right size
     "capture_split": [],           # remembered panel sizes on the Capture screen
     "side_split": []
 }
@@ -118,6 +120,7 @@ def load_cfg():
                 pass
         else:
             cfg.update(own)
+    cfg.pop("theme", None)                              # a choice of looks, up to 0.2
     if cfg.get("camera_app") == "pixel":
         if cfg.get("camera_dir") == "/sdcard/DCIM/OpenCamera":
             cfg["camera_dir"] = "/sdcard/DCIM/Camera"

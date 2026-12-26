@@ -110,6 +110,15 @@ def _confident(raw):
     return [r for r in raw if r[2] >= KEEP_CONF]
 
 
+SURE = 0.8            # a page read this confidently, with its lines level, is the right way up (upside down, pages reached 0.73 at most)
+
+
+def _right_way_up(raw):
+    """Whether what was read shows that the page need not be tried any other way up (much of it may still be unread)."""
+    good = _confident(raw)
+    return len(good) >= 3 and _vertical_fraction(good) < 0.35 and float(np.mean([c for _, _, c in good])) >= SURE
+
+
 def run_ocr(path, run, opts, rated=True):
     img = imread(path)
     if img is None:
@@ -125,10 +134,20 @@ def run_ocr(path, run, opts, rated=True):
     force_rot = opts.get("force_rot")
 
     forced = {"180": cv2.ROTATE_180, "cw": cv2.ROTATE_90_CLOCKWISE, "ccw": cv2.ROTATE_90_COUNTERCLOCKWISE}
+    # pages are mostly photographed the same way up as the one before (opts["likely"]). Trying that first saves reading
+    # a sideways page three times: as it is, then turned each way
+    likely, seen = opts.get("likely"), {}
+
+    def turned(name):
+        if name not in seen:
+            seen[name] = run(cv2.rotate(work, forced[name]))
+        return seen[name]
     if force_rot in forced:
         raw, rot = run(cv2.rotate(work, forced[force_rot])), force_rot
     elif force_rot == "none":
         raw, rot = run(work), "none"
+    elif likely in forced and _right_way_up(turned(likely)):
+        raw, rot = turned(likely), likely
     else:
         raw, rot = run(work), "none"
         good = _confident(raw)
@@ -141,14 +160,16 @@ def run_ocr(path, run, opts, rated=True):
             # it is sideways, so one of the two quarter turns is right (the other reads upside down, badly). Take the
             # better one even if it doesn't read more than the sideways page did: the sideways read can be as
             # confident, but its lines are in the wrong order. Only stay put if neither turn reads much at all.
-            tries = [(_score(_confident(r)), name, r) for name, r in
-                     (("cw", run(cv2.rotate(work, cv2.ROTATE_90_CLOCKWISE))),
-                      ("ccw", run(cv2.rotate(work, cv2.ROTATE_90_COUNTERCLOCKWISE))))]
+            tries = []
+            for name in ("cw", "ccw") if likely == "cw" else ("ccw", "cw"):
+                tries.append((_score(_confident(turned(name))), name, turned(name)))
+                if _right_way_up(turned(name)):
+                    break
             best = max(tries, key=lambda t: t[0])
             if best[0] >= 0.6 * _score(good):
                 _, rot, raw = best
         elif good and avg_conf < rot_thresh:
-            r = run(cv2.rotate(work, cv2.ROTATE_180))
+            r = turned("180")
             if _score(_confident(r)) > _score(good) * 1.15:
                 rot, raw = "180", r
 
@@ -239,7 +260,7 @@ def _legibility(gray, lines):
 
 def ocr_process_main(in_q, out_q):
     _lower_priority()
-    engines = {}
+    engines, likely = {}, None              # likely: which way up the last page was
     while True:
         job = in_q.get()
         if job is None:
@@ -257,7 +278,10 @@ def ocr_process_main(in_q, out_q):
                     engines[name] = engines.get("rapidocr") or _load_rapid()
                     engines.setdefault("rapidocr", engines[name])
             t0 = time.time()
-            res = run_ocr(path, engines[name], opts, rated=(name != "windows" or engines[name] is engines.get("rapidocr")))
+            live = token[1][0] == "__live__"                         # (job number, token): the phone's screen, not a page
+            res = run_ocr(path, engines[name], {**opts, "likely": None if live else likely}, rated=(name != "windows" or engines[name] is engines.get("rapidocr")))
+            if not live:
+                likely = res["rotation"]
             res["seconds"] = round(time.time() - t0, 1)
             res["engine"] = name if engines[name] is not engines.get("rapidocr") or name == "rapidocr" else "rapidocr"
             out_q.put((token, res, None))
@@ -326,6 +350,8 @@ class OcrService:
     def start(self):
         with self._lock:
             self._spawn()
+            for jid in list(self._jobs):                # handed in before the reader was started
+                self._send(jid)
         threading.Thread(target=self._read, daemon=True).start()
 
     def submit(self, prefix, n, path, force_rot=None, token=None, adjust=None):

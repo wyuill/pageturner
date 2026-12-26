@@ -107,14 +107,20 @@ def test_highlight_states_and_popup(window):
     win.page_dlg.close()
 
 
-def test_phone_banner_shrinks_to_a_chip_outside_capture(window):
+def test_outside_capture_the_banner_is_only_about_photos_being_taken(window):
     app, ctl, win = window
     step = {"key": "phone", "level": "check", "banner": "The phone is not connected"}
     win._step(step)
-    assert not win.banner.isHidden() and win.phone_hdr.isHidden()
+    assert not win.banner.isHidden()
     win.show_workspace(1)
     win._step(step)
-    assert win.banner.isHidden() and not win.phone_hdr.isHidden()
+    assert win.banner.isHidden()
+    ctl.eng.running = True
+    win._step(step)
+    assert win.banner.isHidden()
+    win._step({"key": "auto", "level": "info", "banner": "Turn the page"})
+    assert not win.banner.isHidden()
+    ctl.eng.running = False
 
 
 def test_export_lists_items_and_writes_notes(window):

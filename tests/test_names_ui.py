@@ -77,19 +77,19 @@ def test_network_tab_draws_and_follows_the_sliders(window):      # noqa: F811
     assert labels() == {"J. Smith", "13 Corps"}
     tab.date.slider.setValue(2)
     tab.refresh()
-    assert labels() == {"J. Smith", "13 Corps", "June 1944"} and ctl.cfg["names_date_size"] == "month"
+    assert labels() == {"J. Smith", "13 Corps", "6 Jun \u2013 1 Jul 1944"} and ctl.cfg["names_date_size"] == "month"
     tab.kinds["person"].setChecked(False)
     tab.refresh()
-    assert labels() == {"13 Corps", "June 1944"}
+    assert labels() == {"13 Corps", "6 Jun \u2013 1 Jul 1944"}
     corps = next(k for k, i in tab.view.items_.items() if i.node["label"] == "13 Corps")
     tab.view.choose(corps)
     assert "13 Corps" in tab.title.text() and tab.keys == [("BOOK", 1), ("BOOK", 3)]
-    tab.find.setText("june")
+    tab.find.setText("1 jul")
     tab._find()
-    assert "June 1944" in tab.title.text()
+    assert "1 Jul 1944" in tab.title.text()
     tab.mode.setCurrentIndex(1)
     tab.refresh()
-    assert not tab.docs_shown and len(tab.view.lines) == 1       # both on page 1
+    assert not tab.docs_shown and len(tab.view.lines) == 1       # both on pages 1 and 3
     tab.view.grab()                                              # paints without errors
 
 
@@ -103,10 +103,10 @@ def test_search_by_meaning(window):      # noqa: F811
     tab.refresh()
     assert tab.keys == [("BOOK", 1), ("BOOK", 2)]
     tab.meaning.setChecked(True)
-    tab.date.slider.setValue(3)                                  # quarter: still not July
+    tab.date.slider.setValue(0)                                  # June only
     tab.refresh()
     assert ("BOOK", 3) not in tab.keys
-    tab.date.slider.setValue(4)
+    tab.date.slider.setValue(1)                                  # give or take a week: 1 July too
     tab.refresh()
     assert ("BOOK", 3) in tab.keys
     tab.q.setText("13th Corps")

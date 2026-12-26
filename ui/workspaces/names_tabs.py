@@ -3,6 +3,7 @@ import csv
 import html
 import os
 from collections import Counter
+from functools import partial
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPixmap
@@ -18,7 +19,7 @@ from settings import save_cfg
 from ui import icons, theme
 from ui.widgets.granularity import Granularity
 from ui.widgets.network_view import NetworkView, shape
-from ui.workspaces.analysis import MAX_ROWS, _Tab, piece_label, row
+from ui.workspaces.analysis import _Tab, piece_label
 
 DOUBTFUL_TIP = ("The deep read makes up names and dates where it cannot read a page. Names that only it has seen are left out unless "
                 "you tick this.")
@@ -42,13 +43,13 @@ def swatch(kind, size=16):
 def mention_rows(tab, name, only=None):
     """Fill a tab's list with every mention of a name, in its sentence. only(piece, page) can leave pages out."""
     ctl = tab.ctl
-    tab.keys, tab.links, tab.extra = [], [], {}
+    tab.start_rows()
     out = []
     for key, mentions in entities.pages_of(name) if name else []:
         pg = ctl.hub.get(*key)
         if not pg or (only and not only(*key)):
             continue
-        body = []
+        body, plain = [], []
         for _p, _n, where, li, a, b, text in mentions:
             lines = (pg.get("deep") or {}).get("lines", []) if where == "deep" else pg["ocr"]["lines"]
             if li >= len(lines) or lines[li]["text"][a:b] != text:
@@ -56,15 +57,14 @@ def mention_rows(tab, name, only=None):
             tab.extra.setdefault(key, []).append({"box": span_box(lines[li], a, b), "strength": "SEARCH"})
             before, match, after = sentence_context(lines, li, a, b)
             deep = f" <span style='color:{theme.MUTED}'>(\u25c6 deep read: check the photo)</span>" if where == "deep" else ""
+            plain.append(before + match + after)
             body.append(f"{html.escape(before)}<b>{html.escape(match)}</b>{html.escape(after)}{deep}")
-        if body and len(out) < MAX_ROWS:
+        if body:
             tab.keys.append(key)
-            i = len(tab.links)
-            tab.links.append((key, -1))
-            out.append(row(tab.list.thumb(ctl.page_ref(*key), f"open:{i}"),
-                           f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(ctl, key[0])}Page {key[1]}</b></a><br>"
-                           + "<br>".join(body)))
-    tab.list.set_rows("".join(out))
+            i = tab.add_link(key, text=lambda plain=plain: "\n".join(plain))
+            out.append(partial(tab.page_row, i, f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(ctl, key[0])}Page {key[1]}</b></a>"
+                               "<br>" + "<br>".join(body)))
+    tab.list.show_rows(out, keep=tab.again)
 
 
 class InstallBar(QWidget):

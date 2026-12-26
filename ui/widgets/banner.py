@@ -42,7 +42,7 @@ class Banner(QFrame):
     def _paint(self, bg):
         fg = theme.BANNER.get(self._level, theme.BANNER["idle"])[1]
         # GOV.UK notification style: a strong left edge in the level colour when the background is quiet
-        edge = theme.level_color(self._level) if self._level in ("idle", "info", "ok") and not theme.DARK and \
+        edge = theme.level_color(self._level) if self._level in ("idle", "info", "ok") and \
             bg.name().lower() == "#ffffff" else bg.name()
         self.setStyleSheet(f"Banner {{ background: {bg.name()}; border: none; border-left: 10px solid {edge};"
                            f" border-bottom: 1px solid {theme.BORDER}; }} QLabel {{ color: {fg}; }}")

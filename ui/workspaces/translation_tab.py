@@ -57,7 +57,12 @@ class TranslationTab(_Tab):
         self.busy, self.current, self.models = False, None, {}
         self.languages = {}                  # text -> language, so each page is only looked at once
         self.done.connect(self._done)
-        self.step.connect(lambda i, n: self.info.setText(f"Translating: {i} of {n} sentences\u2026"))
+        self.step.connect(self._stepped)
+
+    def _stepped(self, i, n):
+        self.info.setText(f"Translating: {i} of {n} sentences\u2026")
+        if self.ctl.translating:
+            self.ctl.translating = (self.ctl.translating[0], i, n)
 
     def _detect(self, pg):
         text = " ".join(l["text"] for l in pg["ocr"]["lines"])
@@ -94,7 +99,10 @@ class TranslationTab(_Tab):
     def _show(self):
         key, pg = self._page()
         self.current = key or self.current
-        self.keys, self.links, self.extra = ([key], [(key, -1)], {}) if key else ([], [], {})
+        self.start_rows()
+        if key:
+            self.keys = [key]
+            self.add_link(key)
         self._buttons()
         if not pg:
             self.list.set_rows("")
@@ -107,7 +115,13 @@ class TranslationTab(_Tab):
         cell = "width='50%' valign=top style='padding:4px 10px 8px 0'"
         body = "".join(f"<tr><td {cell}>{html.escape(' '.join(s for s, _e in p))}</td><td {cell}>{html.escape(' '.join(e for _s, e in p))}</td></tr>"
                        for p in paras)
-        self.list.set_rows(f"<p><a href='open:0' style='text-decoration:none'><b>Page {key[1]}</b>: open the photo</a></p>"
+        copy = ""
+        if have:                                             # a second thing to copy
+            self.add_link(key, text=lambda: "\n\n".join(" ".join(e for _s, e in p) for p in paras))
+            copy = " &nbsp;&nbsp; <a href='copy:1' style='text-decoration:none'>Copy translation</a>"
+        self.list.set_rows(f"<p><a href='open:0' style='text-decoration:none'><b>Page {key[1]}</b>: open the photo</a> &nbsp;&nbsp; "
+                           f"<a href='copy:0' style='text-decoration:none'>Copy text</a>{copy} &nbsp;&nbsp; <a href='tag:0' style='text-decoration:none'>"
+                           "Tag\u2026</a> &nbsp;&nbsp; <a href='cite:0' style='text-decoration:none'>Cite</a></p>"
                            f"<table width='100%'><tr><td {cell}><b>As read</b></td><td {cell}><b>English</b></td></tr>{body}</table>")
         if not self.busy:
             self.info.setText(f"Translated by {have['by']}. A machine translation of text that may be misread: check anything you rely on."
@@ -133,6 +147,7 @@ class TranslationTab(_Tab):
         if not pg or self.busy:
             return
         self.busy = True
+        self.ctl.translating = (key[1], 0, 0)               # for the signs at the top of the window
         self._buttons()
         self.info.setText("Translating\u2026")
 
@@ -150,7 +165,7 @@ class TranslationTab(_Tab):
         threading.Thread(target=go, daemon=True).start()
 
     def _done(self, _key, error):
-        self.busy = False
+        self.busy, self.ctl.translating = False, None
         self.refresh()
         if error:
             self.info.setText(f"Not translated: {error}")

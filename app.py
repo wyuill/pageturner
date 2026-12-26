@@ -41,7 +41,6 @@ def main():
     from PySide6.QtWidgets import QApplication
 
     from ui import theme
-    theme.use(cfg.get("theme", "govuk"))         # before the other ui modules: they read the colours on import
     from phone import FakePhone, Phone
     from ui.controller import Controller
     from ui.main_window import MainWindow
@@ -64,6 +63,7 @@ def main():
         phone = FakePhone(cfg, imgs)
     else:
         phone = Phone(cfg)
+    sys.setswitchinterval(0.001)              # the window gets its turn sooner while text is matched in the background
     ctl = Controller(cfg, phone, demo=a.demo)
     win = MainWindow(ctl)
     if a.size:
