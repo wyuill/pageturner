@@ -11,7 +11,7 @@ import html
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
-                               QVBoxLayout)
+                               QVBoxLayout, QApplication, QToolTip)
 
 import page_detect as pd
 from engine import PROBLEM_TEXT
@@ -473,6 +473,7 @@ class PageDialog(QDialog):
         QShortcut(QKeySequence("Ctrl+F"), self).activated.connect(self.find.focus)
         QShortcut(QKeySequence("H"), self).activated.connect(ctl.cycle_highlight)
         QShortcut(QKeySequence("I"), self).activated.connect(self.notes.start_item)
+        QShortcut(QKeySequence("Ctrl+Shift+C"), self).activated.connect(self.cite)
         ctl.page_updated.connect(self._updated)
         self.resize(1200, 820)
 
@@ -536,6 +537,15 @@ class PageDialog(QDialog):
             self.keys = sorted(set(self.keys) | {(prefix, n)})
         self.i = self.keys.index((prefix, n))
         self._show()
+
+    def cite(self):
+        """Copy a citation for the page shown (pages of the open piece)."""
+        prefix, n = self.keys[self.i] if self.keys else (None, 0)
+        text = self.ctl.citation_for([n]) if prefix == self.ctl.eng.prefix else ""
+        if text:
+            QApplication.clipboard().setText(text)
+        QToolTip.showText(self.mapToGlobal(self.rect().center()), f"Copied: {text}" if text else
+                          "Open that piece to copy its citation", self)
 
     def closeEvent(self, e):
         self.notes.flush()

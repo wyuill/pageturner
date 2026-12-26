@@ -102,6 +102,10 @@ class SettingsDialog(QDialog):
               "Only a suggestion: you choose whether to start an item there.")
         check(f, "pdf_notes", "Put my notes and pins in the exported PDF",
               "Adds numbered markers to the pages and a page of notes. The photos are not changed.")
+        add(f, "archive_name", "Archive name:", QLineEdit(c.get("archive_name", "")),
+            "Put at the start of copied citations, e.g. TNA. Leave empty for none.")
+        add(f, "citation_format", "Citation layout:", QLineEdit(c.get("citation_format", "")),
+            "Comma-separated parts using {archive}, {reference}, {title}, {item} and {images}. Empty parts are left out.")
         tabs.addTab(page, "General")
 
         # ---- Phone
@@ -291,6 +295,7 @@ class SettingsDialog(QDialog):
                   "suggest_items", "pdf_notes"):
             c[k] = w[k].isChecked()
         c["deep_read_threads"] = int(w["deep_read_threads"].value())
+        c["archive_name"], c["citation_format"] = w["archive_name"].text().strip(), w["citation_format"].text().strip()
         for k in ("crop_margin", "ocr_rot180_conf", "motion_threshold", "still_threshold", "still_seconds", "cooldown",
                   "duplicate_threshold"):
             c[k] = float(w[k].value())

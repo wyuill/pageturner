@@ -42,6 +42,8 @@ DEFAULTS = {
     "show_text_areas": True,       # (0.1) used until "highlight" is chosen
     "suggest_items": True,         # suggest "this looks like a cover: start a new item?"
     "pdf_notes": False,            # number your pins on the PDF's pages and add a page of notes after each
+    "archive_name": "",            # starts a copied citation, e.g. "TNA"
+    "citation_format": "{archive}, {reference}, {item}, {images}",
     "split_spread": False,         # split each shot into Left (n) and Right (n+1) pages
     "spread_axis": "lr",           # "lr" = Left/Right split, "tb" = Top/Bottom split
     "spread_overlap": 0.03,        # 3% center gutter overlap so inner margin text isn't clipped
