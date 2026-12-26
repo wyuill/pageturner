@@ -13,8 +13,9 @@ from PySide6.QtGui import QColor, QPixmap, QTextDocument
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
+import dates
 from results import all_hits
-from search import page_text, search_pages, sentence_context
+from search import page_text, search_pages, sentence_context, span_box
 from ui import icons, theme
 from ui.widgets.filmstrip import ThumbCache
 from ui.workspaces.base import Workspace
@@ -277,6 +278,64 @@ class MatchesTab(_Tab):
         self.list.set_rows("".join(out))
 
 
+class DatesTab(_Tab):
+    """Every date written on the pages, in date order, with the page it is on."""
+
+    def __init__(self, ctl, main):
+        super().__init__(ctl, main)
+        self.year = QComboBox()
+        self.year.setToolTip("Show one year only")
+        self.year.currentIndexChanged.connect(lambda _i: self.refresh() if not self._filling else None)
+        self._filling = False
+        self.all = QCheckBox("All pieces")
+        self.all.setToolTip("List dates from every piece in the save folder")
+        self.all.toggled.connect(lambda _b: self.refresh())
+        self.top.addWidget(QLabel("Year:"))
+        self.top.addWidget(self.year)
+        self.top.addWidget(self.all)
+        self.top.addStretch()
+
+    def refresh(self):
+        super().refresh()
+        ctl = self.ctl
+        self.keys, self.links, self.extra = [], [], {}
+        with ctl.hub.lock:
+            pages = [(pfx, n, pg["ocr"]["lines"] + (pg.get("deep") or {}).get("lines", []))
+                     for (pfx, n), pg in ctl.hub.pages.items() if self.all.isChecked() or pfx == ctl.eng.prefix]
+        found = dates.index(pages)
+        lines_of = {(pfx, n): lines for pfx, n, lines in pages}
+        cur = self.year.currentData()
+        self._filling = True
+        self.year.clear()
+        self.year.addItem("All years", None)
+        for y in sorted({d[0] for d, *_ in found}):
+            self.year.addItem(str(y), y)
+        self.year.setCurrentIndex(max(0, self.year.findData(cur)))
+        self._filling = False
+        want = self.year.currentData()
+        found = [f for f in found if want is None or f[0][0] == want]
+        out = []
+        for d, prefix, n, line, a, b, assumed in found[:MAX_ROWS]:
+            key = (prefix, n)
+            if key not in self.extra:
+                self.keys.append(key)
+                self.extra[key] = []
+            lines = lines_of[key]
+            self.extra[key].append({"box": span_box(lines[line], a, b), "strength": "SEARCH"})
+            i = len(self.links)
+            self.links.append((key, -1))
+            before, match, after = sentence_context(lines, line, a, b)
+            out.append(row(self.list.thumb(ctl.page_ref(*key), f"open:{i}"),
+                           f"<a href='open:{i}' style='text-decoration:none'><b>{dates.label(d)}</b> &nbsp;\u00b7 "
+                           f"{piece_label(ctl, prefix)}Page {n}</a>{' (year assumed from the page)' if assumed else ''}<br>{html.escape(before)}<b>{html.escape(match)}</b>"
+                           f"{html.escape(after)}"))
+        self.info.setText((f"{len(found)} date{'s' if len(found) != 1 else ''} found. A date without a year is listed only if the page gives one year; "
+                           "check them against the photo." if found else
+                           "No dates found yet. Only pages whose text has been read are included.")
+                          + (f" Showing the first {MAX_ROWS}." if len(found) > MAX_ROWS else ""))
+        self.list.set_rows("".join(out))
+
+
 class FullTextTab(_Tab):
     """All the text of the piece, page by page."""
 
@@ -398,9 +457,11 @@ class AnalysisWorkspace(Workspace):
         self.search = SearchTab(ctl, main)
         self.matches = MatchesTab(ctl, main)
         self.full = FullTextTab(ctl, main)
+        self.dates = DatesTab(ctl, main)
         self.tabs.addTab(self.search, icons.icon("search"), "Search")
         self.tabs.addTab(self.matches, icons.icon("star"), "Matches")
         self.tabs.addTab(self.full, icons.icon("text"), "Full text")
+        self.tabs.addTab(self.dates, icons.icon("text"), "Dates")
         self.tabs.addTab(ComingSoon("Names and places",
                                     "Find the people, places, organisations and dates mentioned in the text automatically "
                                     "(named entity recognition), and list every page each one appears on.", "phone"),
@@ -408,7 +469,8 @@ class AnalysisWorkspace(Workspace):
         self.tabs.addTab(ComingSoon("Translation",
                                     "Translate the text of a page (for example old French, German or Latin) into English, "
                                     "shown beside the original.", "sync"), "Translation")
-        for i in (3, 4):
+        self.tabs.setTabToolTip(3, "Every date written on the pages, in date order")
+        for i in (4, 5):
             self.tabs.setTabToolTip(i, "Coming soon")
         self.tabs.setTabToolTip(0, "Find words in the text of the pages")
         self.tabs.setTabToolTip(1, "Every word-list match, in the sentence it was found in")
@@ -422,7 +484,7 @@ class AnalysisWorkspace(Workspace):
         ctl.page_removed.connect(lambda _n: self._dirty.start())
 
     def _refresh_lists(self):
-        for t in (self.matches, self.full):
+        for t in (self.matches, self.full, self.dates):
             t.mark_dirty()
         if self.search.q.text().strip():
             self.search.mark_dirty()

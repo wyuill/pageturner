@@ -34,6 +34,7 @@ pages mention the names, numbers or units you are looking for.
   "Re-detect all pages" with a before-and-after look and undo.
 - **Before you leave.** One check (settings menu) that the backup of every piece is complete and identical, and that
   nothing in the open piece is still to retake, skipped, missing or unread.
+- **Date index.** Analysis → Dates lists every dated entry in date order, e.g. to find a day in a war diary.
 - **Export.** It makes a PDF of the piece, plus CSV files of the text and matches that open in Excel.
 
 Everything runs on your own computer. No page images or text are sent anywhere.
@@ -178,6 +179,7 @@ Some tests use the example photos in `.examples\` and are skipped if that folder
 | `notes.py`, `geometry.py` | notes, tags, pins and items; mapping pins between the original photo and the page |
 | `covers.py` | suggesting which pages start a new item |
 | `leaving_check.py` | the "before you leave" check of the backup and unresolved pages |
+| `dates.py` | finding dates on pages for the date index |
 | `export_pdf.py` | PDF export |
 | `settings.py` | default settings and the app version |
 | `ui/` | the Qt (PySide6) interface |

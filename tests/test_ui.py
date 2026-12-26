@@ -180,3 +180,17 @@ def test_before_you_leave_repairs_the_backup(window, tmp_path):
     assert "missing from the backup" in wait(d) and d.fix.isEnabled()
     d.run(repair=True)
     assert "are in the backup and identical" in wait(d) and not d.fix.isEnabled()
+
+
+def test_dates_tab_lists_and_opens(window):
+    app, ctl, win = window
+    photo = ctl.pages[1]["path"]
+    ctl.hub.add("BOOK", 1, photo, {"lines": [{"text": "Moved on 6 June 1944.", "box": [0.1, 0.1, 0.9, 0.2], "conf": 0.9}]})
+    win.show_workspace(2)
+    analysis = win.workspace("Analysis")
+    analysis.tabs.setCurrentWidget(analysis.dates)
+    analysis.dates.refresh()
+    assert "6 June 1944" in analysis.dates.list.toPlainText() and analysis.dates.keys == [("BOOK", 1)]
+    analysis.dates._open("open:0")
+    assert win.page_dlg.isVisible() and win.page_dlg.keys == [("BOOK", 1)]
+    win.page_dlg.close()

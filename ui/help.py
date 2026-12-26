@@ -185,6 +185,9 @@ puts the pages back (until PageTurner is closed; pages you have changed since ar
 small mistakes or that sound alike (Smith / Smyth). <i>All pieces</i> searches everything in the save folder.</td></tr>
 <tr><td><b>Matches</b></td><td>Every word-list match, shown in the sentence it was found in, with a picture of the page.</td></tr>
 <tr><td><b>Full text</b></td><td>All the text of the piece, page by page. <i>Save as text file</i> writes it to one file.</td></tr>
+<tr><td><b>Dates</b></td><td>Every date written on the pages, in date order, so you can go straight to (say) 6 June 1944.
+Day before month. A date without a year (12 Mar) is listed
+only where the page gives exactly one year elsewhere, and is marked as assumed; so a date missing here may still be in the diary. Read errors happen, so check against the photo.</td></tr>
 <tr><td><b>Names and places, Translation</b></td><td>Coming soon.</td></tr>
 </table>
 <p>Click a page picture or name to open it big, with its text beside it. Use <b>Previous</b> / <b>Next</b> (or &larr; &rarr;) to move
