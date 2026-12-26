@@ -2,19 +2,22 @@
 
 Each pill is one word-list term with how often it was found, e.g. "★ Smith (3)". Clicking a pill jumps to the next
 place that term was found (and the photo, if it is listening to hit_focused, outlines it). Clicking a highlighted
-word does the same. The pills wrap and scroll in their own area, so a long list never squeezes the text out."""
+word does the same. The pills wrap and scroll in their own area, so a long list never squeezes the text out.
+
+"Correct" turns the text into a box to type in (text_editor.py); a right-click corrects or removes one line."""
 import html
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QTextDocument
-from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QPushButton, QScrollArea, QSizePolicy, QTextBrowser, QToolTip,
+from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTextBrowser, QToolTip,
                                QVBoxLayout, QWidget)
 
-from results import all_hits
+from results import all_hits, as_read, corrected
 from search import page_text
 from ui import icons, theme
 from ui.widgets.common import badge, eta_text
 from ui.widgets.flow import FlowLayout
+from ui.widgets.text_editor import TextEditor
 
 PILL_ROWS = 2              # pills shown before the pill area scrolls
 
@@ -65,6 +68,8 @@ class PillArea(QScrollArea):
 
 class TextPanel(QWidget):
     hit_focused = Signal(int)            # index into the page's match hits, -1 = none
+    line_shown = Signal(object)          # the box of the line being corrected, or None
+    editing_changed = Signal(bool)       # correcting has begun or ended
 
     def __init__(self, ctl, stats=True, pills_in=None, parent=None):
         """stats: say how much was read in the heading (see set_title). pills_in: a layout under the photo to put the match
@@ -96,7 +101,15 @@ class TextPanel(QWidget):
         self.browser.setPlaceholderText("The text of the selected page appears here once it has been read.")
         self.browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.browser.customContextMenuRequested.connect(self._menu)
-        lay.addWidget(self.browser, 1)
+        self.editor = TextEditor(ctl)
+        self.editor.line_shown.connect(self.line_shown.emit)
+        self.editor.finished.connect(self._edited)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.browser)
+        self.stack.addWidget(self.editor)
+        lay.addWidget(self.stack, 1)
+        self.edit_elsewhere = None       # fn(reader, line): correct in a bigger window, where this panel is too small to type in
+        self.show_left_out = False       # the lines the deep read seemed to make up are listed only when asked for
         self.words_lbl = QLabel()        # words highlighted while working, with remove / save links
         self.words_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.words_lbl.setWordWrap(True)
@@ -107,6 +120,76 @@ class TextPanel(QWidget):
         for name in ("words_changed", "pages_reset"):
             if hasattr(ctl, name):
                 getattr(ctl, name).connect(self._words)
+        ctl.text_changed.connect(self._changed)
+
+    # ------------------------------------------------------------ correcting
+    def edit_button(self, text=""):
+        self.edit_btn = small_button("edit", text, "<b>Correct the text</b><br>Type over mistakes, or take out lines that should not be there. "
+                                     "The corrected text is used everywhere; what was read is kept, so you can put it back.<br>"
+                                     "Right-click a line to correct or remove just that one.", self.toggle_edit)
+        self.edit_btn.setAccessibleName("Correct the text")
+        self.edit_btn.setCheckable(True)
+        self.edit_btn.setEnabled(False)
+        return self.edit_btn
+
+    @property
+    def editing(self):
+        return self.editor.editing
+
+    def toggle_edit(self):
+        self.editor.save() if self.editing else self.edit()
+        self._edit_state()
+
+    def edit(self, reader="ocr", line=0):
+        """Correct the page shown, starting at a line."""
+        if self.edit_elsewhere:
+            self._edit_state()
+            self.edit_elsewhere(reader, line)
+            return
+        if self.key and self.editor.start(*self.key, reader, line):
+            self.stack.setCurrentWidget(self.editor)
+            self.editing_changed.emit(True)
+        self._edit_state()
+
+    def flush(self):
+        """Save what is being corrected (before the page or the window goes)."""
+        if self.editing and not self.editor.save():
+            self.editor._close()             # said why already; the page is going, so there is nothing to stay open for
+
+    def _edited(self):
+        self.stack.setCurrentWidget(self.browser)
+        self._edit_state()
+        self.editing_changed.emit(False)
+        if self.key:
+            self.show(*self.key)
+
+    def _edit_state(self):
+        if hasattr(self, "edit_btn"):
+            self.edit_btn.setChecked(self.editing)
+
+    def _changed(self, prefix, n):
+        """The text of a page was corrected, maybe in another window."""
+        if self.key == (prefix, n) and prefix != self.ctl.eng.prefix and self.isVisible():      # the open piece has its own signal
+            self.show(prefix, n)
+
+    def _line_at(self, pos):
+        """(reader, line) of the text under the mouse, or None."""
+        block = self.browser.cursorForPosition(pos).block()
+        it = block.begin()
+        while not it.atEnd():
+            for name in it.fragment().charFormat().anchorNames():
+                if name.startswith("line:"):
+                    _l, reader, i = name.split(":")
+                    return reader, int(i)
+            it += 1
+        return None
+
+    def _set_line(self, reader, line, texts):
+        """Put these texts in place of one line."""
+        base = self.ctl.text_base(*self.key)
+        lines = [l["text"] for l in base[reader][1]]
+        if line < len(lines):
+            self.ctl.correct_text(*self.key, {reader: lines[:line] + texts + lines[line + 1:]}, base)
 
     # ------------------------------------------------------------ copying
     def copy_button(self, text=""):
@@ -134,7 +217,7 @@ class TextPanel(QWidget):
         return " ".join(self.browser.textCursor().selectedText().split())
 
     def _menu(self, pos):
-        menu = self.browser.createStandardContextMenu()
+        menu, at = self.browser.createStandardContextMenu(), self._line_at(pos)
         cur = self.browser.textCursor()
         if not cur.hasSelection():
             cur = self.browser.cursorForPosition(pos)
@@ -150,7 +233,17 @@ class TextPanel(QWidget):
                 a.triggered.connect(lambda _c=False, fn=fn: fn(word))
                 menu.insertAction(first, a)
             menu.insertSeparator(first)
-        menu.exec(self.browser.viewport().mapToGlobal(pos))
+        if at:
+            first = menu.actions()[0] if menu.actions() else None
+            for label, fn in (("Correct this line\u2026", lambda: self.edit(*at)), ("Remove this line", lambda: self._set_line(*at, []))):
+                a = menu.addAction(label)
+                a.triggered.connect(lambda _c=False, fn=fn: fn())
+                menu.insertAction(first, a)
+            menu.insertSeparator(first)
+        self._popup(menu, self.browser.viewport().mapToGlobal(pos))
+
+    def _popup(self, menu, at):
+        menu.exec(at)
 
     def _words(self):
         words = self.ctl.notes.words(self.ctl.eng.prefix) if self.ctl.eng.prefix else []
@@ -233,6 +326,9 @@ class TextPanel(QWidget):
 
     def show(self, prefix, n):
         same = self.key == (prefix, n)
+        if not same:
+            self.flush()                     # corrections typed on the page being left
+            self.show_left_out = False
         self.key = (prefix, n)
         if not same:
             self.cursor, self.focus = {}, -1
@@ -242,6 +338,8 @@ class TextPanel(QWidget):
         self.hits, self.groups = [], []
         if hasattr(self, "copy_btn"):
             self.copy_btn.setEnabled(bool(pg))
+        if hasattr(self, "edit_btn"):
+            self.edit_btn.setEnabled(bool(pg))
         if not n or (state is None and pg is None):
             self._pills()
             self._update_title()
@@ -289,6 +387,8 @@ class TextPanel(QWidget):
         else:
             mark, said = badge(read_level(r, self.ctl.cfg), f"{int(r * 100)}% READ"), f"({words} word{'s' if words != 1 else ''})"
         more = " \u00b7 no matches" if self.ctl.hub.terms and not self.hits else ""
+        k = corrected(self.ctl.hub.get(*self.key))
+        more += f" \u00b7 {k} line{'s' if k != 1 else ''} corrected" if k else ""
         self.read = mark, said, more + (" \u00b7 " + "; ".join(m["labels"]) if m["labels"] else "")
 
     # ------------------------------------------------------------ pills
@@ -364,6 +464,15 @@ class TextPanel(QWidget):
             if g:
                 self.cursor[g["term"]] = g["idx"].index(i)
             self.focus_hit(i)
+        elif s.startswith("guess:"):
+            what = s[6:]
+            if what in ("show", "hide"):
+                self.show_left_out = what == "show"
+                self._render()
+            else:
+                self.ctl.keep_guess(*self.key, None if what == "all" else [int(what)])
+        elif s == "lost:drop":
+            self.ctl.drop_lost(*self.key)
 
     # ------------------------------------------------------------ text
     def _render(self):
@@ -374,17 +483,39 @@ class TextPanel(QWidget):
             return
         lines = pg["ocr"]["lines"]
         out = self._lines_html(lines, [(i, h) for i, h in enumerate(self.hits) if not h.get("deep")],
-                               {li: self.search[("ocr", li)] for li in range(len(lines)) if ("ocr", li) in self.search})
+                               {li: self.search[("ocr", li)] for li in range(len(lines)) if ("ocr", li) in self.search}, "ocr")
         if not lines:
             out.append(f"<p style='color:{theme.MUTED}'>No text was found on this page.</p>")
-        out += self._deep_html(pg)
+        out += self._deep_html(pg) + self._left_out_html(pg) + self._lost_html(pg)
         sb = self.browser.verticalScrollBar().value()
         self.browser.setHtml("".join(out))
         self.browser.verticalScrollBar().setValue(sb)
 
-    def _lines_html(self, lines, hits, found=None):
+    def _left_out_html(self, pg):
+        """What the deep read was probably making up: out of the way, but not hidden."""
+        left = pg.get("left_out")
+        if not left:
+            return []
+        read, k, muted = as_read(pg, "deep")["lines"], len(left), theme.MUTED
+        head = (f"<p style='color:{muted}'>Left out: {k} line{'s' if k != 1 else ''} the deep read was probably making up. "
+                f"<a href='guess:{'hide' if self.show_left_out else 'show'}'>{'Hide' if self.show_left_out else 'Show'}</a>")
+        if not self.show_left_out:
+            return [head + "</p>"]
+        rows = "".join(f"<div style='color:{muted}'>{html.escape(read[i]['text'])} &nbsp;<a href='guess:{i}'>put back</a></div>" for i in left)
+        return [head + (" \u00b7 <a href='guess:all'>Put them all back</a>" if k > 1 else "") + "</p>" + rows]
+
+    def _lost_html(self, pg):
+        """Corrections that no longer fit, as the page was read differently since."""
+        lost = [f for fs in pg.get("lost", {}).values() for f in fs]
+        if not lost:
+            return []
+        rows = "".join(f"<div>{html.escape(f['was'] or '(nothing)')} \u2192 <b>{html.escape(' / '.join(f['now']) or '(removed)')}</b></div>" for f in lost)
+        return [f"<hr><p><b>{len(lost)} of your corrections no longer fit{'s' if len(lost) == 1 else ''}</b>, as this page has been read again and "
+                f"came out differently. Make them again if they are still needed, then <a href='lost:drop'>clear this list</a>.</p>{rows}"]
+
+    def _lines_html(self, lines, hits, found=None, reader="ocr", numbers=None):
         """Lines as HTML with the given (index, hit) pairs highlighted as clickable links, and the search box's
-        hits (found: {line: [(a, b, current)]}) on top of them."""
+        hits (found: {line: [(a, b, current)]}) on top of them. numbers: the lines' places in the reader's text, if not in order."""
         by_line = {}
         for i, h in hits:
             by_line.setdefault(h["line"], []).append((i, h))
@@ -415,7 +546,8 @@ class TextPanel(QWidget):
                                  f"color:{fg}; font-weight:700'>&nbsp;{word}&nbsp;</a>")
                 pos = b
             parts.append(html.escape(t[pos:]))
-            out.append("<div>" + "".join(parts) + "</div>")
+            mine = f" <span style='color:{theme.MUTED}'>\u270e</span>" if l.get("edited") else ""
+            out.append(f"<div><a name='line:{reader}:{numbers[li] if numbers else li}'></a>" + "".join(parts) + mine + "</div>")
         return out
 
     def _deep_html(self, pg):
@@ -439,12 +571,14 @@ class TextPanel(QWidget):
         for k, c in enumerate(deep["chunks"]):
             idx = [li for li, l in enumerate(deep["lines"]) if l["chunk"] == k]
             if not idx:
-                out.append(f"<p style='color:{muted}'>Area {k + 1}: nothing read.</p>")
+                was = [li for li, l in enumerate(as_read(pg, "deep")["lines"]) if l["chunk"] == k]
+                why = "nothing read" if not was else "left out, see below" if set(was) & set(pg.get("left_out", ())) else "taken out"
+                out.append(f"<p style='color:{muted}'>Area {k + 1}: {why}.</p>")
                 continue
             sub_lines = [deep["lines"][li] for li in idx]
             remap = {li: j for j, li in enumerate(idx)}
             sub_hits = [(i, {**h, "line": remap[h["line"]]}) for i, h in hits if h["line"] in remap]
             out.append(f"<div style='margin-top:6px; color:{muted}; font-size:9pt'>Area {k + 1}</div>")
             out += self._lines_html(sub_lines, sub_hits, {j: self.search[("deep", li)] for li, j in remap.items()
-                                                          if ("deep", li) in self.search})
+                                                          if ("deep", li) in self.search}, "deep", idx)
         return out

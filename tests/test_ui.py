@@ -1,4 +1,6 @@
 """The real window, offscreen: notes, pins, highlight states, search, items and filters are wired together."""
+import copy
+import hashlib
 import os
 import time
 from pathlib import Path
@@ -11,8 +13,21 @@ QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 from test_engine import Phone2, make_photos      # noqa: E402
 
 
+_edges = {}
+
+
 @pytest.fixture
-def window(cfg, tmp_path):
+def window(cfg, tmp_path, monkeypatch):
+    import page_detect
+    find = page_detect.find_page
+
+    def once(img, *a, **kw):
+        """The page's edges in a photo seen before are the same again: finding them takes most of the time of these tests."""
+        key = hashlib.sha1(img.tobytes()).hexdigest(), repr((a, kw))
+        if key not in _edges:
+            _edges[key] = find(img, *a, **kw)
+        return copy.deepcopy(_edges[key])
+    monkeypatch.setattr(page_detect, "find_page", once)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     from ui.controller import Controller
     from ui.main_window import MainWindow

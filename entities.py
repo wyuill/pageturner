@@ -11,7 +11,6 @@ import bisect
 import hashlib
 import json
 import re
-import shutil
 import threading
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -19,6 +18,7 @@ from pathlib import Path
 from rapidfuzz import fuzz, process
 from rapidfuzz.distance import Levenshtein
 
+import backup
 import dates
 import places
 from pages import replace_file
@@ -686,13 +686,7 @@ class NameStore:
             path = self.folder() / "_corrections.json"
             self._write(path, fixes)
             self.fixes = fixes
-            if self.cfg.get("backup_dir"):
-                try:
-                    dst = Path(self.cfg["backup_dir"]) / "_names"
-                    dst.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(path, dst / path.name)
-                except OSError:
-                    pass
+            backup.copy_soon(self.cfg, path)
 
 
 def pages_of(name):

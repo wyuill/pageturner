@@ -1,4 +1,4 @@
-"""Install the small models behind Analysis > Names, Network and Translation (the app can also do this itself).
+"""Install the small models behind Analysis > Entities, Network and Translation (the app can also do this itself).
 
     python tools/get_language_models.py                    everything (about 350 MB)
     python tools/get_language_models.py names places       only these parts: names, places, fr, de

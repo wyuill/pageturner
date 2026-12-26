@@ -1,5 +1,5 @@
 """The signs at the top right for what is going on in the background: reading, the deep read, finding names, translating.
-A sign is bright, with a dot under it, while its work is going on. Hover (or tap) for how much is left of each."""
+A sign is white, with a dot under it, while its work is going on. Hover (or tap) for how much is left of each."""
 import html
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer
@@ -20,7 +20,7 @@ class WorkSigns(QWidget):
         self.setFixedSize(CELL * len(SIGNS), 38)
         self.setCursor(Qt.CursorShape.WhatsThisCursor)
         self.setAccessibleName("Work going on in the background")
-        self.pics = {k: (icons.pixmap(ic, "#ffffff", 20), icons.pixmap(ic, "#6f777b", 20)) for k, ic in SIGNS.items()}
+        self.pics = {k: (icons.pixmap(ic, "#ffffff", 20), icons.pixmap(ic, "#b1b4b6", 20)) for k, ic in SIGNS.items()}
         self._blink = QTimer(self, interval=700, timeout=self._tick)
         ctl.work.connect(self.show_work)
         self.show_work(ctl.work_list())
@@ -69,7 +69,7 @@ class WorkSigns(QWidget):
         for i, k in enumerate(SIGNS):
             w = self.work.get(k, {"on": False, "off": False})
             x = i * CELL
-            p.setOpacity(0.55 if w["off"] else 1.0)
+            p.setOpacity(0.6 if w["off"] else 1.0)
             p.drawPixmap(x + 5, 5, self.pics[k][0 if w["on"] else 1])
             p.setOpacity(1.0)
             if w["on"]:

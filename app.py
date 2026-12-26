@@ -9,6 +9,7 @@ from pathlib import Path
 
 
 def main():
+    import applog
     import settings
     ap = argparse.ArgumentParser(description=f"PageTurner {settings.VERSION}")
     ap.add_argument("--version", action="version", version=f"PageTurner {settings.VERSION}")
@@ -18,6 +19,7 @@ def main():
     ap.add_argument("--screenshot", help="save a screenshot of the window to this file after a few seconds, then quit")
     a = ap.parse_args()
 
+    applog.start(settings.VERSION)
     if a.demo:                                    # never touch the real settings or save folder in demo mode
         settings.CFG_PATH = settings.APP_DIR / "demo_config.json"
     cfg = settings.load_cfg()
@@ -58,6 +60,8 @@ def main():
     app.setStyleSheet(theme.QSS)
     from ui.touch_help import TouchTips
     app._touch_tips = TouchTips(app)          # press and hold for help on touch screens (no hover there)
+    from ui.key_focus import KeyFocus
+    app._key_focus = KeyFocus(app, lambda: app._touch_tips.by_key)        # show where the keyboard is
     if a.demo:
         imgs = sorted(Path(a.demo_images).glob("*.jpg"))
         phone = FakePhone(cfg, imgs)

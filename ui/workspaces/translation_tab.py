@@ -14,6 +14,9 @@ from ui.workspaces.analysis import _Tab
 from ui.workspaces.names_tabs import InstallBar
 
 
+HERE = "this computer (OPUS-MT)"
+
+
 class TranslationTab(_Tab):
     done = Signal(object, str)               # (piece, page), what went wrong ("" = fine)
     step = Signal(int, int)
@@ -81,7 +84,7 @@ class TranslationTab(_Tab):
             have = tr.saved(self.ctl.cfg, prefix, pg)
             if self.foreign.isChecked() and lang in ("en", "") and not have:
                 continue
-            it = QListWidgetItem(f"Page {n} \u00b7 {tr.LANGUAGES.get(lang, 'language not clear')}" + (" \u00b7 \u2713 translated" if have else ""))
+            it = QListWidgetItem(f"Page {n} \u00b7 {tr.LANGUAGES.get(lang, 'language not clear')}" + ("" if not have else f" \u00b7 {have['left']} changed" if have["left"] else " \u00b7 \u2713 translated"))
             it.setData(Qt.ItemDataRole.UserRole, (prefix, n))
             self.pages.addItem(it)
             if (prefix, n) == self.current:
@@ -113,18 +116,20 @@ class TranslationTab(_Tab):
         have = tr.saved(self.ctl.cfg, key[0], pg)
         paras = have["paragraphs"] if have else [[[s, ""] for s in p] for p in tr.segments(pg["ocr"]["lines"])]
         cell = "width='50%' valign=top style='padding:4px 10px 8px 0'"
-        body = "".join(f"<tr><td {cell}>{html.escape(' '.join(s for s, _e in p))}</td><td {cell}>{html.escape(' '.join(e for _s, e in p))}</td></tr>"
+        new = f"<span style='color:{theme.MUTED}'>[changed since]</span>" if have else ""
+        body = "".join(f"<tr><td {cell}>{html.escape(' '.join(s for s, _e in p))}</td><td {cell}>{' '.join(html.escape(e) or new for _s, e in p)}</td></tr>"
                        for p in paras)
         copy = ""
         if have:                                             # a second thing to copy
-            self.add_link(key, text=lambda: "\n\n".join(" ".join(e for _s, e in p) for p in paras))
+            self.add_link(key, text=lambda: "\n\n".join(" ".join(e or f"[not translated: {s}]" for s, e in p) for p in paras))
             copy = " &nbsp;&nbsp; <a href='copy:1' style='text-decoration:none'>Copy translation</a>"
         self.list.set_rows(f"<p><a href='open:0' style='text-decoration:none'><b>Page {key[1]}</b>: open the photo</a> &nbsp;&nbsp; "
                            f"<a href='copy:0' style='text-decoration:none'>Copy text</a>{copy} &nbsp;&nbsp; <a href='tag:0' style='text-decoration:none'>"
                            "Tag\u2026</a> &nbsp;&nbsp; <a href='cite:0' style='text-decoration:none'>Cite</a></p>"
                            f"<table width='100%'><tr><td {cell}><b>As read</b></td><td {cell}><b>English</b></td></tr>{body}</table>")
         if not self.busy:
-            self.info.setText(f"Translated by {have['by']}. A machine translation of text that may be misread: check anything you rely on."
+            changed = f" The text has changed since: translate again to do the {have['left']} that are new." if have and have["left"] else ""
+            self.info.setText(f"Translated by {have['by']}.{changed} A machine translation of text that may be misread: check anything you rely on."
                               if have else "Not translated yet.")
 
     def _source(self, pg):
@@ -171,7 +176,7 @@ class TranslationTab(_Tab):
             self.info.setText(f"Not translated: {error}")
 
     def _local(self):
-        _key, pg = self._page()
+        key, pg = self._page()
         lang = self._source(pg) if pg else ""
         folder = lm.path(self.ctl.cfg, lang) if lang in tr.LOCAL else None
         if not folder:
@@ -180,18 +185,21 @@ class TranslationTab(_Tab):
         def work(pg):
             if lang not in self.models:
                 self.models = {lang: tr.LocalTranslator(folder)}     # one at a time: each takes some memory
-            total, i = sum(len(p) for p in tr.segments(pg["ocr"]["lines"])), 0
+            done = tr.known(tr.saved(self.ctl.cfg, key[0], pg), HERE, lang)
+            total, i = sum(s not in done for p in tr.segments(pg["ocr"]["lines"]) for s in p), 0
 
             def one(s):
                 nonlocal i
+                if s in done:
+                    return done[s]
                 i += 1
                 self.step.emit(i, total)
                 return self.models[lang].translate(s)
-            return "this computer (OPUS-MT)", lang, tr.translate_page(pg, one)
+            return HERE, lang, tr.translate_page(pg, one)
         self._start(work)
 
     def _online(self):
-        key = secret.load("deepl")
+        key, where = secret.load("deepl"), self._page()[0]
         if not key:
             QMessageBox.information(self, "DeepL", "Add your DeepL key first, in Settings, Entities and translation.\n\nA free key (DeepL API Free) "
                                     "comes with an account at deepl.com and has a monthly allowance.")
@@ -206,8 +214,10 @@ class TranslationTab(_Tab):
             save_cfg(self.ctl.cfg)
 
         def work(pg):
-            paras = tr.segments(pg["ocr"]["lines"])
-            english, found = tr.deepl([s for p in paras for s in p], key)
-            it = iter(english)
-            return "DeepL", found, [[[s, next(it)] for s in p] for p in paras]
+            paras, have = tr.segments(pg["ocr"]["lines"]), tr.saved(self.ctl.cfg, where[0], pg)
+            done = tr.known(have, "DeepL")
+            new = list(dict.fromkeys(s for p in paras for s in p if s not in done))         # only what it has not seen is sent
+            english, found = tr.deepl(new, key)
+            done.update(zip(new, english))
+            return "DeepL", found or (have or {}).get("language", ""), [[[s, done[s]] for s in p] for p in paras]
         self._start(work)

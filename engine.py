@@ -13,18 +13,19 @@ UI only through `events` (a queue of plain dicts):
   {"type": "info", "text": str, "level": "info"|"ok"|"check"|"problem"}
   {"type": "prefix", "prefix": str}
 """
-import csv, hashlib, math, os, queue, re, shutil, threading, time
+import csv, hashlib, logging, math, os, queue, re, shutil, threading, time
 from datetime import datetime
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+import backup
 import geometry
 import page_detect as pd
 from image_checks import imwrite, is_duplicate, shifted_diff, similarity, load_upright, make_thumb, sharpness, small_gray, thumb_diff, work_gray
 from notes import NotesStore, new_uid, page_uid
-from pages import load_meta, meta_path, page_path, save_meta, update_meta
+from pages import load_meta, read_meta, meta_path, page_path, save_meta, update_meta
 from phone import PhoneError
 from settings import CAPT, ERR, IDLE, LOG_COLS, RETAKE, SAVED, WAIT, next_number, safe_prefix, save_cfg
 
@@ -224,35 +225,23 @@ class Engine:
             self.info(f"Backup of page {n} is now done.", "ok")
 
     def sync_backup(self):
-        """Copy every saved photo that is missing from the backup folder. Returns (copied, failed), or None if no backup folder."""
+        """Copy everything that is missing from the backup folder or differs from its copy there. Returns (copied, failed), or None if no backup folder."""
         if not self.cfg.get("backup_dir"):
             return None
-        base, copied, failed = Path(self.cfg["base_dir"]), 0, 0
-        folders = sorted(d for d in base.iterdir() if d.is_dir() and not d.name.startswith("_")) if base.exists() else []
-        for d in folders:
-            pat = re.compile(rf"^{re.escape(d.name)}_\d+\.jpe?g$", re.I)
-            files = [(f, "") for f in d.glob("*.jpg") if pat.match(f.name)]
-            for sub in ("_spreads", "_originals", "_meta"):
-                files += [(f, sub) for f in (d / sub).glob("*.*") if f.suffix.lower() in (".jpg", ".json")]
-            for f, sub in files:
-                dst = Path(self.cfg["backup_dir"]) / d.name / sub / f.name
-                try:
-                    if dst.exists() and dst.stat().st_size == f.stat().st_size:
-                        continue
-                    self._backup_copy(f, d.name, sub)
-                    copied += 1
-                except Exception:
-                    failed += 1
-        bd = Path(self.cfg["backup_dir"])
-        self.backup_todo = {(p, n) for (p, n) in self.backup_todo if not (bd / p / f"{p}_{n:04d}.jpg").exists()}
-        for f in sorted((base / "_notes").glob("*.json")) if (base / "_notes").exists() else []:
-            dst = Path(self.cfg["backup_dir"]) / "_notes" / f.name
+        base, bd, copied, failed = Path(self.cfg["base_dir"]), Path(self.cfg["backup_dir"]), 0, 0
+        for src, dst in backup.wanted_all(base, bd):
+            if backup.same(src, dst, thorough=False):
+                continue
             try:
-                if not (dst.exists() and dst.stat().st_mtime >= f.stat().st_mtime):
-                    self._backup_copy(f, "_notes")
-                    copied += 1
-            except Exception:
+                with self.backup_lock:
+                    backup.copy(src, dst, keep_earlier=backup.newer(dst, src))
+                copied += 1
+            except OSError:
                 failed += 1
+        log = base / "capture_log.csv"
+        if log.exists() and not backup.same(log, bd / log.name):
+            backup.copy_soon(self.cfg, log)                    # a copy to go by; it changes with every photo, so it is not counted
+        self.backup_todo = {(p, n) for (p, n) in self.backup_todo if not (bd / p / f"{p}_{n:04d}.jpg").exists()}
         return copied, failed
 
     def _backup_quiet(self, path, prefix, sub=""):
@@ -322,7 +311,11 @@ class Engine:
         if self.paused and self.pause_reason:
             self.paused, self.pause_reason = False, ""
         if meta_path(self.cfg["base_dir"], self.prefix, n).exists():
-            update_meta(self.cfg["base_dir"], self.prefix, n, approved=True)
+            try:
+                update_meta(self.cfg["base_dir"], self.prefix, n, approved=True)
+            except OSError as e:
+                self.info(f"Page {n}: not kept, as {e}. Try again in a moment.", "check")
+                return False
         self.log(self.prefix, n, f"{self.prefix}_{n:04d}.jpg", "", "APPROVED", "", "kept by user", "", "")
         self.info(f"Page {n}: kept as it is.", "ok")
         return True
@@ -522,6 +515,20 @@ class Engine:
                     and similarity(self.live_same) >= int(self.cfg.get("live_same_percent", 60)))
 
     def loop(self):
+        """Watch the phone until the program ends. Whatever goes wrong, it is said and written in the log, and the watching goes on."""
+        failed = 0.0
+        while not self.stop:
+            try:
+                self._watch()
+            except Exception as e:
+                logging.getLogger("pageturner").exception("watching the phone")
+                if time.time() - failed > 60:              # not the same line over and over
+                    self.info(f"Something went wrong while watching the camera ({type(e).__name__}: {e}). Trying again.", "problem")
+                failed = time.time()
+                self.bar("stopped", "The camera picture stopped - trying again", ERR, force=True)
+                time.sleep(2)
+
+    def _watch(self):
         self.preflight()
         prev, still_since, cooldown_until, last_live, last_stats, last_detect, last_check = None, None, 0.0, 0.0, 0.0, 0.0, time.time()
         blocked_since = None
@@ -689,7 +696,10 @@ class Engine:
         settings = self.settings(prefix)
         raw, codes = codes, piece_rules(codes, settings)
         if set(raw) & set(FAILED_CODES) and meta_path(self.cfg["base_dir"], prefix, n).exists():
-            update_meta(self.cfg["base_dir"], prefix, n, approved=False)
+            try:
+                update_meta(self.cfg["base_dir"], prefix, n, approved=False)
+            except OSError as e:                           # the warning is still shown; only "kept" could not be taken back
+                self.info(f"Page {n}: {e}.", "check")
         level = page_level(codes)
         adv = advice_for(codes, self.rot())
         if level == "ok":
@@ -801,6 +811,7 @@ class Engine:
         for page_n, im, side in pieces:
             if only is not None and page_n not in only:
                 continue
+            old_meta = read_meta(self.cfg["base_dir"], prefix, page_n)     # first: without it nothing is replaced
             final = folder / f"{prefix}_{page_n:04d}.jpg"
             tmp = folder / f"{prefix}_{page_n:04d}.part.jpg"
             imwrite(tmp, im, [cv2.IMWRITE_JPEG_QUALITY, 95])
@@ -824,7 +835,6 @@ class Engine:
             if self.cfg.get("check_blur", True) and sh < self.cfg["min_sharpness"]:
                 pcodes.append("blurry")
                 pnotes.append(f"sharpness {sh:.0f} (needs {self.cfg['min_sharpness']:.0f})")
-            old_meta = load_meta(self.cfg["base_dir"], prefix, page_n)
             same_page = replacing or not phone_name            # a retake or re-crop keeps the page's id
             uid = old_meta.get("uid") if same_page else None
             if uid and phone_name:

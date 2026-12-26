@@ -165,7 +165,7 @@ QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({chevron_up}); width:
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({chevron}); width: 11px; height: 11px; }}
 QComboBox#book {{ font-size: 13pt; font-weight: 700; min-width: 300px; }}
 QLabel#bookLabel {{ font-size: 13pt; font-weight: 700; }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 3px solid #ffdd00; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {{ border: 3px solid #ffdd00; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {DISABLED}; background: {PANEL}; border: 1px dashed {DISABLED}; }}
 QLineEdit QToolButton, QLineEdit QToolButton:hover {{ background: transparent; border: none; padding: 0; min-height: 0; }}
 QLineEdit#wrong {{ border: 3px solid {LEVELS['problem'][0]}; }}

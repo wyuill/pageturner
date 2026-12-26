@@ -22,8 +22,8 @@ PRIMARY = {
 
 
 PAGES = ("1 page", "2 L/R", "2 T/B")
-# what gives way as the window narrows: the page choices' words, the overlap's word and its width
-FITS = ((PAGES, "% overlap", 104), (("1", *PAGES[1:]), "% overlap", 104), (("1", *PAGES[1:]), "%", 56), (("", "", ""), "%", 56))
+# what gives way as the window narrows: the page choices' words, then the overlap's word
+FITS = ((PAGES, "% overlap"), (("1", *PAGES[1:]), "% overlap"), (("1", *PAGES[1:]), "%"), (("", "", ""), "%"))
 
 
 def _seg(options, icon_size=22):
@@ -65,7 +65,8 @@ class Stepper(QWidget):
         self.box.setSuffix(suffix)
         self.box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         self.box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.box.setFixedSize(104, 38)
+        self.box.setStyleSheet("QSpinBox { padding: 5px 2px; }")           # no room is needed for arrows
+        self.box.setFixedHeight(38)
         self.box.setToolTip(tip)
         for icon, d, name in (("minus", -1, "Less"), ("plus", 1, "More")):
             b = QPushButton()
@@ -197,11 +198,11 @@ class ActionBar(QFrame):
         self._word(next((k for k, w in enumerate(self.needs) if w <= self.width()), len(FITS) - 1))
 
     def _word(self, k):
-        texts, suffix, wide = FITS[k]
+        texts, suffix = FITS[k]
         for (b, _v), text in zip(self.lay_b, texts):
             b.setText(text)
         self.ov.setSuffix(suffix)
-        self.ov.setFixedWidth(wide)
+        self.ov.setFixedWidth(self.ov.fontMetrics().horizontalAdvance(f"25{suffix}") + 18)       # never cut off
         for w in (self.lay_w, self.stepper):
             w.layout().invalidate()
             w.updateGeometry()                   # or the bar goes on using the size it had

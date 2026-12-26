@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+import backup
 from pages import replace_file
 from search import page_text
 
@@ -112,7 +113,7 @@ def deepl(texts, key, url=None):
             with urllib.request.urlopen(req, timeout=30) as r:
                 got = json.load(r)["translations"]
         except urllib.error.HTTPError as e:
-            raise DeepLError({403: "DeepL did not accept the key. Check it in Settings, Names and translation.",
+            raise DeepLError({403: "DeepL did not accept the key. Check it in Settings, Entities and translation.",
                               456: "This month's free DeepL allowance is used up.",
                               429: "DeepL is busy. Try again in a minute."}.get(e.code, f"DeepL answered with an error ({e.code}).")) from e
         except (OSError, ValueError, KeyError) as e:
@@ -134,13 +135,26 @@ def _key(pg):
 
 
 def saved(cfg, prefix, pg):
-    """{"by", "language", "paragraphs": [[[original, English], ...], ...]}, or None if the page has not been translated
-    or has been read again since."""
+    """{"by", "language", "paragraphs": [[[original, English], ...], ...], "left"}, or None if the page has not been translated.
+    If its text was corrected or read again since, the sentences that are still the same keep their translation, the others have
+    "" and are counted in "left"."""
     try:
         d = json.loads(_file(cfg, prefix, pg).read_text(encoding="utf-8"))
-        return d if d["key"] == _key(pg) else None
+        if d["key"] == _key(pg):
+            return {**d, "left": 0}
+        known = {s: e for p in d["paragraphs"] for s, e in p if e}
+        paras = [[[s, known.get(s, "")] for s in p] for p in segments(pg["ocr"]["lines"])]
+        left = sum(not e for p in paras for _s, e in p)
+        return {**d, "paragraphs": paras, "left": left} if any(e for p in paras for _s, e in p) else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def known(have, by, language=None):
+    """{sentence: English} that need not be translated again: the same translator's, when only part of the page is left to do."""
+    if not have or not have["left"] or have["by"] != by or language not in (None, have["language"]):
+        return {}
+    return {s: e for p in have["paragraphs"] for s, e in p if e}
 
 
 def save(cfg, prefix, pg, by, language, paragraphs):
@@ -150,6 +164,7 @@ def save(cfg, prefix, pg, by, language, paragraphs):
     tmp = p.with_name(p.name + ".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     replace_file(tmp, p)
+    backup.copy_soon(cfg, p)
     return d
 
 

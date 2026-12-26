@@ -3,9 +3,16 @@
 def load_file_list(path):
     import openpyxl
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        return _read(wb)
+    finally:
+        wb.close()                       # or Excel cannot save the file while PageTurner is open
+
+
+def _read(wb):
     ws = next((s for s in wb.worksheets if "order" in s.title.lower()), wb.worksheets[0])
     rows = ws.iter_rows(values_only=True)
-    header = [str(h or "").strip().lower() for h in next(rows)]
+    header = [str(h or "").strip().lower() for h in next(rows, ())]
     col = lambda *names: next((i for i, h in enumerate(header) if any(h.startswith(n) for n in names)), None)
     ci = {"rank": col("rank"), "ref": col("reference"), "title": col("title"), "dates": col("dates"), "day": col("day"), "importance": col("importance")}
     if ci["ref"] is None:

@@ -1,5 +1,5 @@
-"""Everything you add to a piece: page notes, tags and pins, the items inside it, extra words to highlight and the
-piece's own settings. One JSON file per piece, _notes/<piece>.json, saved atomically and copied to the backup.
+"""Everything you add to a piece: page notes, tags and pins, your corrections to the text (see textfix.py), the items inside
+it, extra words to highlight and the piece's own settings. One JSON file per piece, _notes/<piece>.json, saved atomically and copied to the backup.
 
 Pages are identified by a "uid" kept in the page's _meta file, not by their number: it survives retake and re-crop,
 and a new page that reuses the number of a discarded one does not inherit its notes. Pin positions are in pixels of
@@ -9,7 +9,7 @@ import copy, csv, json, os, shutil, threading, time, uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from pages import load_meta, update_meta
+from pages import load_meta, read_meta, replace_file, update_meta
 
 STARTER_TAGS = ("cover", "war diary", "nominal roll", "follow up")
 CSV_COLS = ["piece", "number", "kind", "text", "tags", "item"]
@@ -23,16 +23,22 @@ def new_uid():
 
 
 def page_uid(base, prefix, n, create=True):
-    """The permanent id of page n (given one now if it has none, e.g. a page saved by version 0.1)."""
-    uid = load_meta(base, prefix, n).get("uid")
-    if not uid and create:
-        uid = new_uid()
-        update_meta(base, prefix, n, uid=uid)
-    return uid
+    """The permanent id of page n (given one now if it has none, e.g. a page saved by version 0.1). None if its record
+    cannot be read just now: a new id would cut the page off from its notes."""
+    if not create:
+        return load_meta(base, prefix, n).get("uid")
+    try:
+        uid = read_meta(base, prefix, n).get("uid")
+        if not uid:
+            uid = new_uid()
+            update_meta(base, prefix, n, uid=uid)
+        return uid
+    except OSError:
+        return None
 
 
 def _blank():
-    return {"version": 1, "pages": {}, "items": [], "words": [], "settings": {}, "rejected_covers": [], "discarded": {}}
+    return {"version": 1, "pages": {}, "text": {}, "items": [], "words": [], "settings": {}, "rejected_covers": [], "discarded": {}}
 
 
 def clean_tags(tags):
@@ -119,7 +125,7 @@ class NotesStore:
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, p)
+            replace_file(tmp, p)
             _cache.pop(p, None)
             self._backup(p)
 
@@ -186,12 +192,27 @@ class NotesStore:
         if e["pins"]:
             self.update(prefix, uid, e.get("n", 0), needs_review=True)
 
+    # ------------------------------------------------------------ corrections to the text
+    def text_fixes(self, prefix, uid):
+        """Your corrections to a page's text: {"ocr": [...], "deep": [...]} (see textfix.py), or {}."""
+        return self.doc(prefix)["text"].get(uid) or {} if uid else {}
+
+    def set_text_fixes(self, prefix, uid, fixes):
+        """Returns whether they were saved."""
+        fixes = {k: v for k, v in fixes.items() if v}
+        with self.edit(prefix) as d:
+            if fixes:
+                d["text"][uid] = fixes
+            else:
+                d["text"].pop(uid, None)
+        return self.text_fixes(prefix, uid) == fixes
+
     # ------------------------------------------------------------ discard / undo
     def discard(self, prefix, uid, next_uid=None):
         """Set a discarded page's notes aside. An item that started there now starts on the next page (next_uid),
         unless that one starts an item of its own."""
         with self.edit(prefix) as d:
-            stash = {"page": d["pages"].pop(uid, None), "items": [], "moved": []}
+            stash = {"page": d["pages"].pop(uid, None), "text": d["text"].pop(uid, None), "items": [], "moved": []}
             taken = any(i["start_uid"] == next_uid for i in d["items"])
             for item in [i for i in d["items"] if i["start_uid"] == uid]:
                 if next_uid and not taken:
@@ -200,7 +221,7 @@ class NotesStore:
                 else:
                     stash["items"].append(item)
                     d["items"].remove(item)
-            if stash["page"] or stash["items"] or stash["moved"]:
+            if stash["page"] or stash["text"] or stash["items"] or stash["moved"]:
                 d["discarded"][uid] = stash
 
     def restore(self, prefix, uid):
@@ -209,6 +230,8 @@ class NotesStore:
             if stash:
                 if stash["page"]:
                     d["pages"][uid] = stash["page"]
+                if stash.get("text"):
+                    d["text"][uid] = stash["text"]
                 d["items"] += stash["items"]
                 for item in d["items"]:
                     if item["id"] in stash.get("moved", []):

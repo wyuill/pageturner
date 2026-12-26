@@ -4,17 +4,20 @@ with - mostly handwriting, and form entries written over dotted lines.
 It runs Qwen3-VL 2B (a small vision-language model) through llama.cpp's llama-server, on the CPU, in the background:
  - only when the fast reader has nothing waiting, so captured pages are still read within seconds;
  - at idle priority and with a capped number of threads (cfg deep_read_threads), so capture never slows;
- - on bands of the page around the poorly read lines, the full width of the page, so a form's printed label and its
-   handwritten entry are read together; a long job is resumed chunk by chunk, never lost.
+ - on bands of the page around the poorly read lines, as wide as the writing there, so a form's printed label and its
+   handwritten entry are read together; a long job is resumed chunk by chunk, never lost. Not the whole width of the photo:
+   with the desk and other papers in it the writing came out about 5 pixels high, too small to read, and was made up.
 
 Its text is kept beside the fast reader's (never replacing it): the fast reader still gives the % read, the
 outlines and the positions on the photo. A model like this can also guess plausibly wrong words, so its text is
-always shown as "deep read - check against the photo".
+always shown as "deep read - check against the photo". Shown writing it cannot make out at all (upside down, showing through
+the paper), it makes something up, often about our own time. So how sure it was of each word is kept too, and what it was
+only guessing is left out (see guesses).
 
-Tested on the examples (see the deep-read notes in the help): handwriting 68% -> 92% of words right, handwritten
+Tested on the examples with version 1, before the areas were cut to the writing: handwriting 68% -> 92% of words right, handwritten
 form entries 25% -> 75%, at about 20-60 s per chunk on 2 threads.
 """
-import base64, json, os, socket, subprocess, threading, time, urllib.request
+import base64, json, math, os, re, socket, subprocess, threading, time, urllib.request
 from collections import OrderedDict
 from pathlib import Path
 
@@ -26,6 +29,7 @@ from image_checks import imread
 from ocr import _unrotate
 
 ENGINE = "qwen3-vl-2b"
+VERSION = 2               # 2: cut to where the writing is, and with how sure the model was
 FILES = {"server": ("llama", "llama-server.exe" if os.name == "nt" else "llama-server"),
          "model": ("qwen", "Qwen3VL-2B-Instruct-Q8_0.gguf"),
          "mmproj": ("qwen", "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf")}
@@ -35,6 +39,8 @@ POOR_CONF = 0.85          # fast-reader lines less sure than this are read again
 MAX_CHUNKS = 10           # per page; more poor areas than this are merged into bigger bands
 MAX_BAND = 0.22           # a band covers at most this share of the page height (before merging)
 CHUNK_WIDTH = 1024        # pixels: chunks are sent at most this wide (keeps each one quick)
+WIDEST = 1600             # unless the writing would then be too small to read:
+LETTERS = 24              # pixels: a line should be at least this high
 IDLE_PRIORITY = 0x40      # Windows priority class: only uses the CPU when nothing else wants it
 NO_WINDOW = 0x08000000
 
@@ -130,7 +136,7 @@ def usual_seconds(band, line_h):
 
 
 def plan_chunks(ocr, poor_conf=POOR_CONF, max_chunks=MAX_CHUNKS, must=(), poor_lines=True):
-    """Bands (upright page coordinates [0, y0, 1, y1]) around the lines the fast reader read poorly or not at all,
+    """Bands (upright page coordinates [x0, y0, x1, y1]) around the lines the fast reader read poorly or not at all,
     and around the boxes in `must` (lines with a possible word-list match, however confidently read).
     Specks and tall narrow marks (a spiral binding, a ruled margin) don't count."""
     rot = ocr.get("rotation", "none")
@@ -141,7 +147,8 @@ def plan_chunks(ocr, poor_conf=POOR_CONF, max_chunks=MAX_CHUNKS, must=(), poor_l
     h = float(np.median([b[3] - b[1] for b in every])) or 0.02
     poor = [to_upright(l["box"], rot) for l in lines if l["conf"] < poor_conf] if poor_lines else []
     poor += [to_upright(b, rot) for b in ocr.get("unread", [])] if poor_lines else []
-    poor = [b for b in poor if 0.4 * h <= b[3] - b[1] <= 3 * h and (b[2] - b[0]) >= 0.6 * (b[3] - b[1])]
+    writing = lambda b: 0.4 * h <= b[3] - b[1] <= 3 * h and (b[2] - b[0]) >= 0.6 * (b[3] - b[1])
+    poor = [b for b in poor if writing(b)]
     poor += [to_upright(b, rot) for b in must]
     if not poor:
         return []
@@ -166,7 +173,12 @@ def plan_chunks(ocr, poor_conf=POOR_CONF, max_chunks=MAX_CHUNKS, must=(), poor_l
     while len(merged) > max_chunks:                     # too many: join the two closest neighbours
         i = min(range(len(merged) - 1), key=lambda k: merged[k + 1][0] - merged[k][1])
         merged[i:i + 2] = [[merged[i][0], merged[i + 1][1]]]
-    return [[0.0, round(y0, 4), 1.0, round(y1, 4)] for y0, y1 in merged]
+    out = []
+    for y0, y1 in merged:                               # as wide as all the writing there, with a margin
+        there = [b for b in every if (writing(b) or b in poor) and y0 <= (b[1] + b[3]) / 2 <= y1] or [[0.0, y0, 1.0, y1]]
+        out.append([round(max(0.0, min(b[0] for b in there) - 0.02), 4), round(y0, 4),
+                    round(min(1.0, max(b[2] for b in there) + 0.02), 4), round(y1, 4)])
+    return out
 
 
 def covers(deep, box, rot):
@@ -176,21 +188,30 @@ def covers(deep, box, rot):
     return any(c["band"][1] <= cy <= c["band"][3] for c in (deep or {}).get("chunks", []))
 
 
-def chunk_image(img, rot, band, width=CHUNK_WIDTH):
-    """The band cut from the (already adjusted) page photo, turned upright and scaled for the model."""
+def chunk_image(img, rot, band, line_h=0):
+    """The band cut from the (already adjusted) page photo, turned upright and scaled for the model. line_h: the height of a
+    line of writing (of the page)."""
     code = {"cw": cv2.ROTATE_90_CLOCKWISE, "ccw": cv2.ROTATE_90_COUNTERCLOCKWISE, "180": cv2.ROTATE_180}.get(rot)
     if code is not None:
         img = cv2.rotate(img, code)
     H, W = img.shape[:2]
     crop = img[int(band[1] * H):max(int(band[3] * H), int(band[1] * H) + 2), int(band[0] * W):int(band[2] * W)]
-    s = min(1.0, width / max(crop.shape[1], 1))
+    s = CHUNK_WIDTH / max(crop.shape[1], 1)
+    if line_h and s * line_h * H < LETTERS:
+        s = min(LETTERS / (line_h * H), WIDEST / max(crop.shape[1], 1))
+    s = min(1.0, s)
     return cv2.resize(crop, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else crop
 
 
 def text_lines(text):
     """The model's answer as lines; drops empty lines, code fences and runaway repeats."""
-    out = []
-    for t in (text or "").replace("\r", "").split("\n"):
+    return [t for _i, t in _good_lines(text)]
+
+
+def _good_lines(text):
+    """[(which line of the answer, its text)]"""
+    out, at = [], []
+    for i, t in enumerate((text or "").replace("\r", "").split("\n")):
         t = t.strip()
         if not t or t.startswith("```"):
             continue
@@ -200,6 +221,66 @@ def text_lines(text):
         if len(words) >= 12 and max(words.count(w) for w in set(words)) > 0.5 * len(words):
             continue                                     # "5 5 5 5 5 ...": stuck on one word
         out.append(t)
+        at.append(i)
+    return list(zip(at, out))
+
+
+# ---------------------------------------------------------------- how sure the model was
+OPENING = 40              # pieces of words: once it is making things up it soon believes itself, so the start tells the most
+SURE_OPENING = 0.5
+SURE_LINE = 0.45
+
+
+def certainty(tokens):
+    """tokens: [(piece of text, log of its probability)] as the model gave them. Returns (how sure it was at the start, [how
+    sure it was of each line]), 0 to 1."""
+    mean = lambda ps: math.exp(sum(ps) / len(ps)) if ps else 0.0
+    lines = [[]]
+    for text, p in tokens:
+        for k, part in enumerate(text.split("\n")):
+            if k:
+                lines.append([])
+            if part.strip():
+                lines[-1].append(p)
+    return mean([p for _t, p in tokens[:OPENING]]), [mean(ps) for ps in lines]
+
+
+_MODERN = re.compile(
+    r"www\.|https?:|\.(?:com|org|edu|gov|net)\b|\.(?:co|ac)\.uk|\w@\w|[\u00a9]|all rights reserved|"                # our own time
+    r"\b\d\d?[/.\-]\d\d?[/.\-](?:199\d|20[0-4]\d)\b|\b(?:199\d|20[0-4]\d)[/.\-]\d\d?(?:[/.\-]\d\d?)?\b|"
+    r"\b(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?,?\s+(?:\d\d?(?:st|nd|rd|th)?,?\s+)?(?:199\d|20[0-4]\d)\b|"
+    r"\b(?:the (?:image|handwritten text)|text (?:in|appears|is handwritten)|transcription|not possible to determine)\b|"   # talks about its task
+    r"\ba b c d e f g\b|\b1 2 3 4 5 6 7 8\b|0123456789|\*\*|"
+    r"[\u0590-\u06ff\u0900-\u0e7f\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", re.I)                                      # other scripts
+
+
+_STUCK = re.compile(r"([^\W_])\1{9,}")                       # "40000000000": stuck on one letter or figure
+
+
+def guesses(deep, ocr):
+    """{line index: why} of the lines that were probably made up: the model was not sure of them, or they say something that no
+    paper of the time could. An area that starts like that is left out whole, unless the fast reader saw the same words there."""
+    lines, out = deep.get("lines", []), {}
+    if not lines:
+        return out
+    seen = " ".join(l["text"].lower() for l in ocr.get("lines", []))
+    areas = {}
+    for i, l in enumerate(lines):
+        areas.setdefault(l.get("chunk", 0), []).append(i)
+    for k, idx in areas.items():
+        opening = deep["chunks"][k].get("sure") if k < len(deep.get("chunks", [])) else None
+        words = re.findall(r"[^\W\d_]{4,}", " ".join(lines[i]["text"].lower() for i in idx))
+        agreed = sum(w in seen for w in words) / len(words) if words else 0.0
+        modern = [i for i in idx if _MODERN.search(lines[i]["text"])]
+        if opening is not None and opening < SURE_OPENING and agreed < 0.5:
+            out.update((i, "it was guessing") for i in idx)
+        elif modern and agreed < 0.3:
+            out.update((i, "not of the time") for i in idx)
+        else:
+            out.update((i, "not of the time") for i in modern)
+            out.update((i, "it was guessing") for i in idx if lines[i].get("sure", 1) < SURE_LINE or _STUCK.search(lines[i]["text"]))
+            again = {lines[i]["text"] for i in idx if i in out}
+            out.update((i, "it was guessing") for i in idx if lines[i]["text"] in again and i not in out)
     return out
 
 
@@ -235,6 +316,7 @@ class Server:
     def __init__(self, paths, threads, log_path=None):
         self.paths, self.threads, self.log_path = paths, int(threads), log_path
         self.proc, self.port = None, None
+        self.tokens = []                    # what was read last, piece by piece, with how sure the model was (see certainty)
 
     def alive(self):
         return self.proc is not None and self.proc.poll() is None
@@ -270,10 +352,11 @@ class Server:
         body = {"messages": [{"role": "user", "content": [
                     {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}},
                     {"type": "text", "text": PROMPT}]}],
-                "temperature": 0, "max_tokens": int(max_tokens), "repeat_penalty": 1.15, "repeat_last_n": 64, "stream": True}
+                "temperature": 0, "max_tokens": int(max_tokens), "repeat_penalty": 1.15, "repeat_last_n": 64, "stream": True,
+                "logprobs": True, "top_logprobs": 1}
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
-        text, checked, end = "", 0, time.time() + timeout
+        text, checked, end, self.tokens = "", 0, time.time() + timeout, []
         with urllib.request.urlopen(req, timeout=timeout) as r:      # closing it stops the model
             for line in r:
                 if not line.startswith(b"data:") or line.strip() == b"data: [DONE]":
@@ -281,7 +364,9 @@ class Server:
                 d = json.loads(line[5:])
                 if "error" in d:
                     raise RuntimeError(str(d["error"])[:200])
-                text += ((d.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
+                answer = (d.get("choices") or [{}])[0]
+                text += (answer.get("delta") or {}).get("content") or ""
+                self.tokens += [(t.get("token", ""), t.get("logprob", 0.0)) for t in (answer.get("logprobs") or {}).get("content") or []]
                 if len(text) - checked >= 20:
                     checked, keep = len(text), stuck(text)
                     if keep is not None:
@@ -310,7 +395,7 @@ class DeepReader:
     submit() plans a page's chunks (pages with none are finished at once). The worker reads chunks only while
     can_run() says yes (the fast reader is idle), so new pages are never held up for long; a page part-way through
     keeps the chunks already read. Each finished page goes to on_result(prefix, n, result) on the worker thread:
-      {"engine", "v", "chunks": [{"band", "text", "seconds"}], "lines": [{"text", "box", "chunk"}], "seconds"}
+      {"engine", "v", "chunks": [{"band", "text", "seconds"}], "lines": [{"text", "box", "chunk", "sure"}], "seconds"}
     on_state(text) reports problems (not installed, crashed) for the activity list.
     """
     RESTARTS = 3
@@ -371,7 +456,7 @@ class DeepReader:
         result to the page's earlier deep read (result["extra"] is True) instead of replacing it."""
         chunks = plan_chunks(ocr, float(self.cfg.get("deep_read_conf", POOR_CONF)), must=must, poor_lines=not extra)
         if not chunks:
-            self.on_result(prefix, n, {"engine": ENGINE, "v": 1, "chunks": [], "lines": [], "seconds": 0.0,
+            self.on_result(prefix, n, {"engine": ENGINE, "v": VERSION, "chunks": [], "lines": [], "seconds": 0.0,
                                        "rotation": ocr.get("rotation", "none"), "extra": extra})
             return 0
         job = {"prefix": prefix, "n": n, "path": str(path), "rot": ocr.get("rotation", "none"), "adjust": adjust,
@@ -518,7 +603,7 @@ class DeepReader:
                         break                    # another page is now first (moved up, or the open piece has one)
                 t = time.time()
                 try:
-                    text = self.server.read(chunk_image(img, job["rot"], band),
+                    text = self.server.read(chunk_image(img, job["rot"], band, job["line_h"]),
                                             max_tokens=token_budget(band, job["line_h"]))
                 except Exception as e:
                     if not self.server.alive():
@@ -530,7 +615,8 @@ class DeepReader:
                     ratio = min(4.0, max(0.25, took / usual_seconds(band, job["line_h"])))
                     self.speed = 0.8 * self.speed + 0.2 * ratio
                     self.cfg["deep_read_speeds"] = {**learnt(self.cfg), self.using: round(self.speed, 2)}       # saved with the other settings
-                job["done"].append({"i": i, "band": band, "text": text, "seconds": round(took, 1)})
+                job["done"].append({"i": i, "band": band, "text": text, "seconds": round(took, 1),
+                                    "tokens": list(getattr(self.server, "tokens", ())) if text else []})
             with self.lock:
                 finished = self.jobs.get(key) is job and len(job["done"]) == len(job["chunks"])
                 if finished:
@@ -543,9 +629,11 @@ class DeepReader:
     def _result(self, job):
         chunks, lines = [], []
         for d in sorted(job["done"], key=lambda d: d["i"]):
-            ls = text_lines(d["text"])
-            for l in chunk_lines(d["band"], ls, job["rot"]):
-                lines.append({**l, "chunk": len(chunks)})
-            chunks.append({"band": d["band"], "text": "\n".join(ls), "seconds": d["seconds"]})
-        return {"engine": ENGINE, "v": 1, "chunks": chunks, "lines": lines, "rotation": job["rot"],
+            good = _good_lines(d["text"])
+            opening, sure = certainty(d["tokens"]) if d.get("tokens") else (None, [])
+            for (i, _t), l in zip(good, chunk_lines(d["band"], [t for _i, t in good], job["rot"])):
+                lines.append({**l, "chunk": len(chunks), **({"sure": round(sure[i], 2)} if i < len(sure) else {})})
+            chunks.append({"band": d["band"], "text": "\n".join(t for _i, t in good), "seconds": d["seconds"],
+                           **({"sure": round(opening, 2)} if opening is not None else {})})
+        return {"engine": ENGINE, "v": VERSION, "chunks": chunks, "lines": lines, "rotation": job["rot"],
                 "seconds": round(sum(c["seconds"] for c in chunks), 1), "extra": job["extra"]}

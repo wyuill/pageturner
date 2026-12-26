@@ -281,6 +281,10 @@ class SettingsDialog(QDialog):
         other = check(s, "deep_read_other", "When the open piece is done, deep read other pieces",
                       "Uses the computer while it would otherwise be idle. The open piece always goes first.")
         other.setChecked(bool(c.get("deep_read_other", True)))
+        out = check(s, "deep_leave_out", "Leave out what the deep read seems to have made up",
+                    "Text it was only guessing at, or that cannot be of the time (websites, much later years). It is left out of the text, search and "
+                    "matches. The page text says how many lines were left out, and can show them or put them back.")
+        out.setChecked(bool(c.get("deep_leave_out", True)))
         gpu = check(s, "deep_read_graphics", "Use the graphics chip for the deep read",
                     "Often faster, and leaves the processor freer. It reads differently: on hard areas it made up more in a small test, so check it "
                     "against the photo. If it does not work here, the processor is used as before." + ("" if deep_read.graphics_server(c) else f" The first time, {language_models.GRAPHICS_MB} MB is "
@@ -432,11 +436,11 @@ class SettingsDialog(QDialog):
         except ValueError as e:
             QMessageBox.warning(self, "Settings", str(e) if str(e) and not str(e).startswith("could not") else "Please check the numbers.")
             return
-        old_base, old_dir = c.get("base_dir"), c.get("camera_dir")
+        old_base, old_dir, old_out = c.get("base_dir"), c.get("camera_dir"), bool(c.get("deep_leave_out", True))
         c["base_dir"], c["backup_dir"] = base, self.backup.text().strip()
         for k in ("auto_crop", "audio_cues", "check_framing", "check_obstruction", "check_blur", "check_duplicate",
                   "pause_on_problem", "pause_on_warning", "wait_for_whole_page", "wait_for_turn", "phone_banner", "deep_read", "deep_read_other",
-                  "deep_read_graphics",                  "suggest_items", "pdf_notes", "find_names"):
+                  "deep_read_graphics", "deep_leave_out", "suggest_items", "pdf_notes", "find_names"):
             c[k] = w[k].isChecked()
         try:
             if self.deepl.text().strip() or self.forget.isChecked():
@@ -464,6 +468,8 @@ class SettingsDialog(QDialog):
         if c["deep_read_graphics"] and not deep_read.graphics_server(c):
             self.ctl.install_graphics()
         save_cfg(c)
+        if c["deep_leave_out"] != old_out:
+            self.ctl.leave_out_again()
         self.ctl.names.changed()
         self.ctl.eng.vf = None
         if self.words.text().strip() and self.words.text().strip() != (c.get("word_list") or "") or \

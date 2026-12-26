@@ -1,6 +1,6 @@
 """Main window: header (logo, piece, tabs, menu), the status banner, and the workspaces."""
-from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QMainWindow, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
@@ -122,6 +122,7 @@ class MainWindow(QMainWindow):
         m.aboutToShow.connect(lambda: self.leaving_action.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting))
         m.addAction("Copy citation\tCtrl+Shift+C", self.copy_citation)
         m.addAction("Open the piece's folder", ctl.open_folder)
+        m.addAction("Show the log of errors", self._show_log)
         menu_btn.setMenu(m)
         hl.addWidget(menu_btn)
         help_btn = QPushButton()
@@ -153,7 +154,7 @@ class MainWindow(QMainWindow):
         self.deep_finds = None
         ctl.deep_found.connect(self._deep_found)
         ctl.busy.connect(self._busy)
-        ctl.toast.connect(lambda msg, cb: self.toast.show_message(msg, cb, "Undo" if "discarded" in msg else "Open folder"))
+        ctl.toast.connect(lambda msg, cb: self.toast.show_message(msg, cb, "Undo" if "discarded" in msg or "corrected" in msg else "Open folder"))
         self._shortcuts()
         g = ctl.cfg.get("window_geometry")
         if g:
@@ -347,6 +348,11 @@ class MainWindow(QMainWindow):
             QApplication.clipboard().setText(text)
             self.toast.show_message(f"Copied: {text}")
 
+    def _show_log(self):
+        import applog
+        if not (applog.path().exists() and QDesktopServices.openUrl(QUrl.fromLocalFile(str(applog.path())))):
+            self.toast.show_message(f"The log is {applog.path()}, but it could not be opened")
+
     def _find(self):
         if self.current == 1:
             self.workspace("Review").find.focus()
@@ -371,8 +377,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------ keys
     def _typing(self):
         w = QApplication.focusWidget()
-        from PySide6.QtWidgets import QAbstractSpinBox, QLineEdit, QTextEdit
-        return isinstance(w, (QLineEdit, QTextEdit, QAbstractSpinBox))
+        from PySide6.QtWidgets import QAbstractSpinBox, QLineEdit, QPlainTextEdit, QTextEdit
+        return isinstance(w, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox))
 
     def _shortcuts(self):
         ctl = self.ctl
@@ -411,6 +417,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self.workspace("Review").notes.flush()          # anything typed in the last moment
+        for w in (self.workspace("Review"), self.workspace("Capture"), self.page_dlg):
+            if w:
+                w.text.flush()
         if self.page_dlg:
             self.page_dlg.notes.flush()
         self.ctl.cfg["window_geometry"] = bytes(self.saveGeometry().toBase64()).decode()

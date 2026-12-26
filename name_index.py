@@ -1,4 +1,4 @@
-"""Finds names on every page in the background, and keeps the grouped list the Names and Network tabs show."""
+"""Finds names on every page in the background, and keeps the grouped list the Entities and Network tabs show."""
 import ctypes
 import os
 import threading

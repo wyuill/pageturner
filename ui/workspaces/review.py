@@ -155,6 +155,8 @@ class ReviewWorkspace(Workspace):
         self.text.set_title(t2)
         self.text.hit_focused.connect(self.page.set_focus)
         self.text.hit_focused.connect(self.maybe.focus_hit)
+        self.text.line_shown.connect(self.page.set_line)
+        self.text.editing_changed.connect(lambda on: [w.setVisible(not on) for w in (gw, self.find)])       # room to type in
         # "this looks like a cover": only ever a suggestion
         self.cover_bar = QWidget()
         cv = QHBoxLayout(self.cover_bar)
@@ -177,7 +179,7 @@ class ReviewWorkspace(Workspace):
         tl.addWidget(self.find)
         self.notes = NotesPanel(ctl, self.view)
         self.page.after_draw = self.notes._draw
-        tl.addWidget(text_and_notes(self.text, self.notes, (self.text.copy_button("Copy text"), small_button(
+        tl.addWidget(text_and_notes(self.text, self.notes, (self.text.edit_button("Correct"), self.text.copy_button("Copy text"), small_button(
             "cite", "Cite", "Copy a citation for this page, or the pages selected above, ready to paste (Ctrl+Shift+C)",
             main.copy_citation))), 1)
         right.addWidget(gw)
@@ -208,6 +210,7 @@ class ReviewWorkspace(Workspace):
         self._fit_tools()
 
     def deactivated(self):
+        self.text.flush()
         self.notes.flush()
 
     # ------------------------------------------------------------ filters, selection, search

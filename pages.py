@@ -13,11 +13,34 @@ def meta_path(base, prefix, n):
     return Path(base) / prefix / "_meta" / f"{prefix}_{n:04d}.json"
 
 
-def load_meta(base, prefix, n):
+def read_meta(base, prefix, n):
+    """A page's record: {} if it has none. Raises OSError if there is one but it cannot be read just now (a sync program can
+    hold a file for a moment), so that nobody mistakes it for an empty one and writes over it."""
     p = meta_path(base, prefix, n)
+    for wait in (0.05, 0.1, 0.2, 0):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+            raise ValueError("not a page record")
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
+            error = e
+            if wait:
+                time.sleep(wait)
+    if isinstance(error, ValueError):                    # damaged: kept under another name, and a new one is started
+        kept = p.with_name(f"{p.name}.unreadable-{time.strftime('%Y%m%d_%H%M%S')}")
+        os.replace(p, kept)
+        return {}
+    raise OSError(f"the record of page {n} cannot be read just now ({error})")
+
+
+def load_meta(base, prefix, n):
+    """A page's record to look at, or {} if it has none or it cannot be read. To change it, use update_meta."""
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
+        return read_meta(base, prefix, n)
+    except OSError:
         return {}
 
 
@@ -42,7 +65,8 @@ def save_meta(base, prefix, n, meta):
 
 
 def update_meta(base, prefix, n, **kw):
-    m = load_meta(base, prefix, n)
+    """Change some of a page's record and keep the rest. Raises OSError, changing nothing, if it cannot be read."""
+    m = read_meta(base, prefix, n)
     m.update(kw)
     save_meta(base, prefix, n, m)
     return m

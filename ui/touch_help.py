@@ -15,10 +15,13 @@ class TouchTips(QObject):
         super().__init__(app)
         self.timer = QTimer(self, singleShot=True, interval=HOLD_MS, timeout=self._fire)
         self.widget, self.local, self.glob, self.swallow = None, QPoint(), QPoint(), None
+        self.by_key = False              # the last thing used was the keyboard, not the mouse (for key_focus.py)
         app.installEventFilter(self)
 
     def eventFilter(self, obj, e):
         t = e.type()
+        if t == QEvent.Type.KeyPress or t == QEvent.Type.MouseButtonPress:
+            self.by_key = t == QEvent.Type.KeyPress
         if t == QEvent.Type.MouseButtonPress and isinstance(obj, QWidget) and obj.isWindow() is False:
             if e.source() != Qt.MouseEventSource.MouseEventNotSynthesized and e.button() == Qt.MouseButton.LeftButton:
                 self.widget, self.local, self.glob = obj, e.position().toPoint(), e.globalPosition().toPoint()

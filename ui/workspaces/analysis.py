@@ -32,6 +32,7 @@ THUMB_W, THUMB_H = 78, 105
 ADDED = {"note": ("In your note", "also in your note"), "tag": ("Your tag", "also your tag"), "pin": ("In your pin note", "also in your pin note"),
          "item": ("Item title", "also the item's title")}
 NOTHING_YET = "Searches the text of pages that have been read, and your notes, tags, pin notes and item titles. Click a page to open it."
+DEEP = "\u25c6 deep read: check the photo"
 DRAW = 40                   # rows drawn at first, and again each time the end of them is reached
 
 
@@ -293,7 +294,9 @@ class SearchTab(_Tab):
             return
         with self.ctl.hub.lock:
             # the deep read's text is searched too (it reads handwriting the fast reader could not)
-            pages = [(pfx, n, {"lines": pg["ocr"]["lines"] + (pg.get("deep") or {}).get("lines", [])})
+            pages = [(pfx, n, {"lines": pg["ocr"]["lines"] + [{**l, "source": "deep"} for l in (pg.get("deep") or {}).get("lines", [])
+                                                             if not l.get("edited")]
+                               + [l for l in (pg.get("deep") or {}).get("lines", []) if l.get("edited")]})
                      for (pfx, n), pg in self.ctl.hub.pages.items() if self.all.isChecked() or pfx == self.ctl.eng.prefix]
         found = {(pfx, n): o for pfx, n, o in pages}
         for pfx in ({self.ctl.eng.prefix} | set(self.ctl.notes.pieces() if self.all.isChecked() else ())) - {""}:
@@ -306,7 +309,7 @@ class SearchTab(_Tab):
         self.info.setText((f"\u201c{q}\u201d taken as {meant}, which adds {more_pages} page{'s' if more_pages != 1 else ''}. " if more_pages else "")
                           + f"{len(res)} page{'s' if len(res) != 1 else ''} found in {len(pages)} page{'s' if len(pages) != 1 else ''}"
                           + (f", {yours} of them in what you added (notes, tags and titles)." if (
-                              yours := sum(any(r["sources"]) for r in res)) else "."))
+                              yours := sum(any(s in ADDED for s in r["sources"]) for r in res)) else "."))
         out = []
         for r in res:
             key = (r["prefix"], r["n"])
@@ -320,10 +323,12 @@ class SearchTab(_Tab):
             if r.get("meant"):
                 a, b = r["meant"]
                 text = mark(line, a, b)
-            if r["source"]:                                  # not on the page itself: say so, plainly
+            if r["source"] in ADDED:                         # not on the page itself: say so, plainly
                 tag = f" &nbsp;<span style='background:{theme.SEARCH_C}; color:white; font-weight:700'>&nbsp;{ADDED[r['source']][0]}&nbsp;</span>" + tag
-            tag += "".join(f" <span style='color:{theme.MUTED}'>\u00b7 {ADDED[s][1]}</span>" for s in r["sources"] if s and s != r["source"])
-            if r["source"] and "" in r["sources"]:
+            tag += "".join(f" <span style='color:{theme.MUTED}'>\u00b7 {ADDED[s][1]}</span>" for s in r["sources"] if s in ADDED and s != r["source"])
+            if r["source"] == "deep":
+                tag += f" <span style='color:{theme.MUTED}'>({DEEP})</span>"
+            if r["source"] in ADDED and {"", "deep"} & set(r["sources"]):
                 tag += f" <span style='color:{theme.MUTED}'>\u00b7 also on the page</span>"
             more = f" <span style='color:{theme.MUTED}'>\u00b7 {r['lines']} lines</span>" if r["lines"] > 1 else ""
             out.append(partial(self.page_row, i, f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, r['prefix'])}"
@@ -354,13 +359,13 @@ class SearchTab(_Tab):
                 if li < len(lines) and lines[li]["text"][a:b] == text:
                     boxes.append({"box": span_box(lines[li], a, b), "strength": "SEARCH"})
                     first = first or (lines[li]["text"], a, b, text)
-                    sources.append("")
+                    sources.append("deep" if where == "deep" and not lines[li].get("edited") else "")
             if first is None and sources:
                 text = next(m[6] for m in ms if m[2] == "tag")
                 first = (text, 0, len(text), text)
             if first:
                 new.append({"prefix": prefix, "n": n, "score": 95, "tag": first[3], "line": first[0], "meant": first[1:3], "boxes": boxes,
-                            "lines": len(boxes), "source": "" if boxes else "tag", "sources": list(dict.fromkeys(sources))})
+                            "lines": len(boxes), "source": "tag" if not boxes else "" if "" in sources else "deep", "sources": list(dict.fromkeys(sources))})
         added = {(r["prefix"], r["n"]) for r in new}
         res[:] = [r for r in res if r["tag"] == "exact"] + new + [r for r in res if r["tag"] != "exact" and (r["prefix"], r["n"]) not in added]
         return meant, len(new)
@@ -423,7 +428,7 @@ class MatchesTab(_Tab):
         before, match, after = sentence_context(lines, h["line"], h["a"], h["b"])
         bg, fg = theme.HIT_HL if h["strength"] == "HIT" else theme.MAYBE_HL
         word = "\u2605 Found" if h["strength"] == "HIT" else "? Maybe"
-        note = "; ".join(x for x in (h.get("notes"), "\u25c6 deep read: check the photo" if h.get("deep") else "") if x)
+        note = "; ".join(x for x in (h.get("notes"), DEEP if h.get("deep") and not lines[h["line"]].get("edited") else "") if x)
         notes = f" <span style='color:{theme.MUTED}'>({html.escape(note)})</span>" if note else ""
         return self.page_row(i, f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, key[0])}Page {key[1]}</b></a>"
                        f" &nbsp;<span style='background:{bg}; color:{fg}; font-weight:700'>&nbsp;{word}: {html.escape(h['term'])}&nbsp;</span>{notes}"
@@ -497,7 +502,7 @@ class DatesTab(_Tab):
         super().refresh()
         ctl = self.ctl
         with ctl.hub.lock:
-            pages = [(pfx, n, pg["ocr"]["lines"] + (pg.get("deep") or {}).get("lines", []))
+            pages = [(pfx, n, pg["ocr"]["lines"] + [l if l.get("edited") else {**l, "source": "deep"} for l in (pg.get("deep") or {}).get("lines", [])])
                      for (pfx, n), pg in ctl.hub.pages.items() if self.all.isChecked() or pfx == ctl.eng.prefix]
         self.found = dates.index(pages)
         self.lines_of = {(pfx, n): lines for pfx, n, lines in pages}
@@ -565,8 +570,9 @@ class DatesTab(_Tab):
     def _date_row(self, i, d, lines, line, a, b, assumed):
         prefix, n = self.links[i][0]
         before, match, after = sentence_context(lines, line, a, b)
+        deep = f" <span style='color:{theme.MUTED}'>({DEEP})</span>" if lines[line].get("source") == "deep" else ""
         return self.page_row(i, f"<a href='open:{i}' style='text-decoration:none'><b>{dates.label(d)}</b> &nbsp;\u00b7 "
-                             f"{piece_label(self.ctl, prefix)}Page {n}</a>{' (year assumed from the page)' if assumed else ''}<br>"
+                             f"{piece_label(self.ctl, prefix)}Page {n}</a>{' (year assumed from the page)' if assumed else ''}{deep}<br>"
                              f"{html.escape(before)}<b>{html.escape(match)}</b>{html.escape(after)}")
 
 

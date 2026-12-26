@@ -1,9 +1,12 @@
 """The search box above the page text: "3 of 7", previous / next, similar spellings or exact, on this page or the whole piece."""
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from settings import save_cfg
 from ui import icons
+
+
+NARROW = 520                    # pixels
 
 
 class FindBar(QWidget):
@@ -15,9 +18,15 @@ class FindBar(QWidget):
         super().__init__(parent)
         self.ctl, self.current = ctl, current
         self.hits, self.i = [], -1
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(4)
+        both = QVBoxLayout(self)
+        both.setContentsMargins(0, 0, 0, 0)
+        both.setSpacing(4)
+        lay, self.under = QHBoxLayout(), QHBoxLayout()
+        for row in (lay, self.under):
+            row.setSpacing(4)
+            both.addLayout(row)
+        self.under.addStretch()
+        self.top = lay
         self.q = QLineEdit()
         self.q.setPlaceholderText("Find (Ctrl+F)\u2026")
         self.q.setClearButtonEnabled(True)
@@ -45,6 +54,7 @@ class FindBar(QWidget):
         self.scope.addItem("This page", "page")
         self.set_scope(scope)
         lay.addWidget(self.scope)
+        self.two_rows = False
         self._t = QTimer(self, singleShot=True, interval=250, timeout=self.search)
         self.q.textChanged.connect(lambda _t: self._t.start())
         self.q.returnPressed.connect(self._enter)
@@ -52,6 +62,15 @@ class FindBar(QWidget):
         self._re = QTimer(self, singleShot=True, interval=600, timeout=self.refresh)
         ctl.page_updated.connect(lambda _n: self._re.start() if self.q.text().strip() else None)
         ctl.pages_changed.connect(lambda: self._re.start() if self.q.text().strip() else None)
+
+    def resizeEvent(self, e):
+        """In a narrow panel the choices go on a second row, so there is always room to see what you type."""
+        super().resizeEvent(e)
+        two = self.width() < NARROW
+        if two != self.two_rows:
+            self.two_rows = two
+            for w in (self.similar, self.scope):
+                (self.under if two else self.top).addWidget(w)          # takes it out of the other row
 
     def set_scope(self, scope):
         self.scope.setCurrentIndex(self.scope.findData(scope))

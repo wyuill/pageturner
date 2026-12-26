@@ -280,6 +280,7 @@ def text_and_notes(text_panel, notes_panel, buttons=()):
         tabs.setCornerWidget(corner)
     tabs.addTab(text_panel, "Page text")
     tabs.addTab(notes_panel, "Notes")
+    text_panel.editing_changed.connect(lambda on: tabs.setCurrentIndex(0) if on else None)
 
     def label(_n=0):
         e = notes_panel.ctl.entry(notes_panel.n) if notes_panel.n else None

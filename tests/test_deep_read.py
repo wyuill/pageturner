@@ -22,14 +22,15 @@ def line(y, conf, x0=0.1, x1=0.6, h=0.03, text="some words"):
     return {"text": text, "conf": conf, "box": [x0, y, x1, y + h]}
 
 
-def test_chunks_cover_poor_lines_full_width_and_skip_good_pages():
+def test_chunks_cover_poor_lines_as_wide_as_the_writing_and_skip_good_pages():
     good = {"rotation": "none", "lines": [line(0.1 * i, 0.97) for i in range(1, 9)], "unread": []}
     assert dr.plan_chunks(good) == []
-    ocr = {"rotation": "none", "lines": [line(0.1, 0.97), line(0.3, 0.6), line(0.34, 0.7), line(0.7, 0.95)],
+    ocr = {"rotation": "none", "lines": [line(0.1, 0.97), line(0.3, 0.6), line(0.34, 0.7), line(0.34, 0.97, x0=0.65, x1=0.8), line(0.7, 0.95)],
            "unread": [[0.2, 0.8, 0.5, 0.83]]}
     ch = dr.plan_chunks(ocr)
     assert len(ch) == 2                                   # the two neighbouring poor lines share a band
-    assert all(c[0] == 0 and c[2] == 1 for c in ch)       # full width: a form's label goes with its entry
+    assert ch[0][0] == 0.08 and ch[0][2] == 0.82          # a form's label goes with its entry, but not the desk beside the page
+    assert ch[1][0] == 0.18 and ch[1][2] == 0.52
     assert ch[0][1] < 0.3 and ch[0][3] > 0.37 and ch[1][1] < 0.8 and ch[1][3] > 0.83
 
 

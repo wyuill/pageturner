@@ -6,7 +6,9 @@ matches found are kept in _ocr/_matches.json, so starting up does not match ever
 import csv, hashlib, json, os, threading, time
 from pathlib import Path
 
-from pages import load_meta
+import deep_read
+import textfix
+from pages import load_meta, replace_file
 from wordlist import RANK, match_page, word_term
 
 
@@ -52,12 +54,38 @@ def new_deep_terms(pg, strength="HIT"):
     return sorted({h["term"] for h in (pg.get("deep_match") or {}).get("hits", [])
                    if h["strength"] == strength and h["term"] not in fast}, key=str.lower)
 
+
+def as_read(pg, reader="ocr"):
+    """What a reader made of a page, before your corrections: {"lines": ...}, or None."""
+    return pg.get("read", pg).get(reader)
+
+
+def corrected(pg):
+    """How many lines of a page you have corrected, added or removed."""
+    return sum(textfix.changes(as_read(pg, r)["lines"], pg[r]["lines"], pg.get("left_out", ()) if r == "deep" else ()) for r in textfix.READERS if pg.get(r) and as_read(pg, r))
+
+
+def best_status(pg):
+    """The page's matches of both readers together: HIT, MAYBE, NONE or NOLIST."""
+    found = {pg["match"]["status"], (pg.get("deep_match") or {}).get("status")}
+    return next((s for s in ("HIT", "MAYBE") if s in found), pg["match"]["status"])
+
+
 MATCH_VERSION = 1            # raise it when wordlist.match_page finds different things
 
 
+def _save(path, data):
+    """Written whole or not at all."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    replace_file(tmp, path)
+
+
 class Results:
-    def __init__(self, cfg, words_for=lambda prefix: []):
+    def __init__(self, cfg, words_for=lambda prefix: [], fixes_for=lambda prefix, uid: {}):
         self.words_for = words_for       # extra words highlighted while working on a piece
+        self.fixes_for = fixes_for       # your corrections to a page's text, by its permanent id (see textfix.py)
+        self.uids = {}                   # (prefix, n) -> that id
         self.cfg, self.terms, self.pages, self.lock = cfg, None, {}, threading.RLock()
         self._dirty, self._last_write, self._timer = False, 0.0, None
         self.verdicts = {}               # (prefix, n) -> {term: "yes" / "no"}, kept in the page's _meta file
@@ -118,8 +146,48 @@ class Results:
     def verdicts_for(self, prefix, n):
         key = (prefix, n)
         if key not in self.verdicts:
-            self.verdicts[key] = load_meta(self.cfg["base_dir"], prefix, n).get("verdicts") or {}
+            meta = load_meta(self.cfg["base_dir"], prefix, n)
+            self.verdicts[key], self.uids[key] = meta.get("verdicts") or {}, meta.get("uid")
         return self.verdicts[key]
+
+    # ------------------------------------------------------------ your corrections
+    def _corrected(self, prefix, n, ocr, deep):
+        """What was read with your corrections laid over it: {"ocr", "deep", "read" (as read), "lost" (corrections that no
+        longer fit the text)}."""
+        self.verdicts_for(prefix, n)                             # looks up the page's id too
+        fixes = self.fixes_for(prefix, self.uids.get((prefix, n)))
+        out = {"ocr": ocr, "read": {"ocr": ocr, "deep": deep}, "lost": {}}
+        if deep:
+            out["deep"] = deep
+        for reader in textfix.READERS:
+            if fixes.get(reader) and out.get(reader):
+                lines, lost = textfix.apply(out[reader]["lines"], fixes[reader], reader)
+                out[reader] = {**out[reader], "lines": lines}
+                if lost:
+                    out["lost"][reader] = lost
+        guessed = deep_read.guesses(deep, ocr) if deep and self.cfg.get("deep_leave_out", True) else {}
+        if guessed:                                              # unless you have said what the line should be
+            lines = [{"src": i, **l} for i, l in enumerate(out["deep"]["lines"])]
+            left = [l["src"] for l in lines if l["src"] in guessed and not l.get("yours")]
+            out["deep"] = {**out["deep"], "lines": [l for l in lines if l["src"] not in left]}
+            out["left_out"] = {i: guessed[i] for i in left}      # line as read -> why
+        return out
+
+    def correct(self, prefix, n, uid):
+        """Use a page's corrections as they are now (already saved with the notes by the caller). Returns the page."""
+        with self.lock:
+            page = self.pages.get((prefix, n))
+            if not page:
+                return None
+            self.uids[(prefix, n)] = uid
+            new = {k: v for k, v in page.items() if k not in ("deep", "deep_match", "left_out")}
+            new.update(self._corrected(prefix, n, as_read(page), as_read(page, "deep")))
+            new["match"] = self._match(new["ocr"], prefix, n)
+            if new.get("deep"):
+                new["deep_match"] = self._match(new["deep"], prefix, n)
+            self.pages[(prefix, n)] = new                        # a new one, so nobody sees half of the change
+            self.write_soon()
+            return new
 
     def set_verdicts(self, prefix, n, verdicts):
         """Use new decisions for a page (already saved in its _meta file by the caller) and match it again."""
@@ -143,7 +211,7 @@ class Results:
             if not page:
                 return None
             if deep.pop("extra", False):
-                old = page.get("deep")
+                old = as_read(page, "deep")
                 if old:                          # more areas of a page already deep read: add them to it
                     k = len(old["chunks"])
                     deep = {**old, "chunks": old["chunks"] + deep["chunks"],
@@ -153,8 +221,11 @@ class Results:
                     return None                  # nothing to add, and no deep read to add it to
             d = self._deep_dir(prefix)
             d.mkdir(parents=True, exist_ok=True)
-            (d / f"{Path(page['file']).stem}.json").write_text(json.dumps(deep), encoding="utf-8")
-            page["deep"], page["deep_match"] = deep, self._match(deep, prefix, n)
+            _save(d / f"{Path(page['file']).stem}.json", deep)
+            page["deep_before"] = {h["term"] for h in (page.get("deep_match") or {}).get("hits", [])}
+            page.pop("left_out", None)
+            page.update(self._corrected(prefix, n, as_read(page), deep))
+            page["deep_match"] = self._match(page["deep"], prefix, n)
             self.write_soon()
             return page
 
@@ -162,11 +233,12 @@ class Results:
         with self.lock:
             d = self._dir(prefix)
             d.mkdir(parents=True, exist_ok=True)
-            (d / f"{Path(path).stem}.json").write_text(json.dumps({"prefix": prefix, "n": n, "file": Path(path).name, "ocr": ocr}), encoding="utf-8")
+            _save(d / f"{Path(path).stem}.json", {"prefix": prefix, "n": n, "file": Path(path).name, "ocr": ocr})
             stale = self._deep_dir(prefix) / f"{Path(path).stem}.json"      # read again: its deep read is out of date
             if stale.exists():
                 stale.unlink()
-            page = {"prefix": prefix, "n": n, "file": Path(path).name, "ocr": ocr, "match": self._match(ocr, prefix, n)}
+            page = {"prefix": prefix, "n": n, "file": Path(path).name, **self._corrected(prefix, n, ocr, None)}
+            page["match"] = self._match(page["ocr"], prefix, n)
             self.pages[(prefix, n)] = page
             self.write_soon()
             return page
@@ -178,6 +250,7 @@ class Results:
         """Forget a page's OCR (its photo was replaced)."""
         with self.lock:
             had = self.pages.pop((prefix, n), None)
+            self.uids.pop((prefix, n), None)
             self.verdicts.pop((prefix, n), None)        # a new photo: the engine has cleared its decisions too
             for f in (self._dir(prefix) / f"{prefix}_{n:04d}.json", self._deep_dir(prefix) / f"{prefix}_{n:04d}.json"):
                 if f.exists():
@@ -220,16 +293,22 @@ class Results:
                     self.write_soon()
 
     def _load_piece(self, folder):
+        try:
+            photos = {f.name for f in os.scandir(Path(self.cfg["base_dir"]) / folder.name)}
+        except OSError:                                          # all the photos are elsewhere: the text can still be searched
+            photos = None
         for i, f in enumerate(sorted(folder.glob("*.json"))):
             try:
                 j = json.loads(f.read_text(encoding="utf-8"))
                 prefix, n = j["prefix"], j["n"]
+                if photos is not None and j["file"] not in photos:
+                    continue                                     # its photo was discarded
                 deep_file = self._deep_dir(prefix) / f.name
                 deep = json.loads(deep_file.read_text(encoding="utf-8")) if deep_file.exists() else None
-                page = dict(j)
-                page["match"], deep_match = self._match_saved(prefix, n, j["ocr"], deep)
+                page = {**j, **self._corrected(prefix, n, j["ocr"], deep)}
+                page["match"], deep_match = self._match_saved(prefix, n, page["ocr"], page.get("deep"))
                 if deep:
-                    page["deep"], page["deep_match"] = deep, deep_match
+                    page["deep_match"] = deep_match
                 with self.lock:                                  # unless it was read again, or discarded, meanwhile
                     if (prefix, n) not in self.pages and f.exists():
                         self.pages[(prefix, n)] = page
@@ -254,6 +333,15 @@ class Results:
                 notify(p)
         self._save_known()
         return True
+
+    def leave_out_again(self, notify=None):
+        """What the deep read seems to have made up is now to be left out, or shown (cfg deep_leave_out)."""
+        with self.lock:
+            keys = [k for k, p in self.pages.items() if as_read(p, "deep")]
+        for key in keys:
+            page = self.correct(*key, self.uids.get(key))
+            if page and notify:
+                notify(page)
 
     def rematch_piece(self, prefix, notify=None):
         """Match one piece again (a word was added to or removed from it)."""
@@ -310,13 +398,16 @@ class Results:
         pr, mr = [], []
         for (prefix, n), p in pages:
             m, o = p["match"], p["ocr"]
-            pr.append([prefix, n, p["file"], m["status"], m["summary"], len(m["hits"]), "; ".join(m["labels"]),
+            hits, status = all_hits(p), best_status(p)
+            terms = [h["term"] for h in sorted(hits, key=lambda h: -RANK[h["strength"]])]
+            pr.append([prefix, n, p["file"], status, ", ".join(dict.fromkeys(terms)), len(hits), "; ".join(m["labels"]),
                        "" if o.get("readable") is None else o["readable"], o.get("rated", True), o.get("engine", ""),
-                       o.get("seconds", ""), o.get("rotation", "")])
-            for h in all_hits(p):
+                       o.get("seconds", ""), o.get("rotation", ""), ", ".join(dict.fromkeys(h["term"] for h in hits if h.get("deep"))),
+                       corrected(p)])
+            for h in hits:
                 notes = "; ".join(x for x in (h["notes"], "deep read (check the photo)" if h.get("deep") else "") if x)
-                mr.append([prefix, n, p["file"], m["status"], h["term"], h["group"], h["strength"], h["form"], notes, h["text"]])
-        for name, header, rows in (("ocr_pages.csv", ["prefix", "number", "file", "status", "terms", "hit_count", "page_type", "legibility", "legibility_rated", "engine", "seconds", "rotation"], pr),
+                mr.append([prefix, n, p["file"], status, h["term"], h["group"], h["strength"], h["form"], notes, h["text"]])
+        for name, header, rows in (("ocr_pages.csv", ["prefix", "number", "file", "status", "terms", "hit_count", "page_type", "legibility", "legibility_rated", "engine", "seconds", "rotation", "found_by_deep_read", "lines_corrected"], pr),
                                    ("matches.csv", ["prefix", "number", "file", "page_status", "term", "group", "strength", "matched_text", "notes", "line_text"], mr)):
             tmp = base / (name + ".tmp")
             with open(tmp, "w", newline="", encoding="utf-8-sig") as f:

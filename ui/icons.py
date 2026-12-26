@@ -14,7 +14,7 @@ GLYPH = {
     "search": 0xE721, "folder": 0xE8B7, "photo": 0xE91B, "zoom": 0xE71E, "cancel": 0xE711, "sync": 0xE895,
     "lines": 0xE8E4, "back": 0xE72B, "next": 0xE72A, "whole": 0xE7C3,
     "brightness": 0xE706, "calendar": 0xE787, "highlight": 0xE7E6, "copy": 0xE8C8, "cite": 0xE9B2, "tag": 0xE8EC,
-    "people": 0xE716, "translate": 0xE8C1, "minus": 0xE738, "plus": 0xE710, "up": 0xE70E, "down": 0xE70D,
+    "people": 0xE716, "translate": 0xE8C1, "minus": 0xE738, "plus": 0xE710, "up": 0xE70E, "down": 0xE70D, "edit": 0xE70F,
 }
 DRAWN = ("page1", "page_lr", "page_tb", "network", "deep")
 _font = None

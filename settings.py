@@ -54,6 +54,7 @@ DEFAULTS = {
     "ocr_rot180_conf": 0.75,       # if upright OCR confidence is below this, test rotating 180 degrees
     "deep_read": True,             # read the hard parts again in the background with Qwen3-VL 2B (see deep_read.py)
     "deep_read_other": True,       # when the open piece is done, carry on with other pieces
+    "deep_leave_out": True,        # leave out what the deep read seems to have made up (see deep_read.guesses)
     "deep_read_graphics": False,   # deep read on the graphics chip (needs a download, see Settings)
     "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
     "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again

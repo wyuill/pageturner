@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPushButton
 import page_detect as pd
 from engine import PROBLEM_TEXT
 from ocr import READ_CONF
-from results import all_hits
+from results import all_hits, corrected
 from ui import icons, theme
 from ui.widgets.aspect_box import AspectBox
 from ui.widgets.find_bar import FindBar
@@ -106,6 +106,9 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None):
     elif deep_wait:
         out.append(("idle", f"Deep read waiting ({deep_wait})", f"{deep_wait} hard-to-read area(s) of this page are "
                     "waiting for the deep reader, which works in the background when the fast reader is idle."))
+    k = corrected(pg) if pg else 0
+    if k:
+        out.append(("info", f"Text corrected ({k})", f"You have corrected, added or removed {k} line{'s' if k != 1 else ''} of this page's text."))
     return out                               # the word-list matches have their own pills
 
 
@@ -226,6 +229,7 @@ class PagePanel(QFrame):
         self.show_original = False
         self.n, self.focus = 0, -1
         self.extra = {}                  # (prefix, n) -> extra boxes (Search results)
+        self.line = None                 # the box of the line being corrected in the page text
         self.find = None                 # a FindBar searching this panel's pages (Review)
         self.after_draw = lambda: None   # e.g. put the pins back
         self.setObjectName("panel")
@@ -363,7 +367,7 @@ class PagePanel(QFrame):
         ref = self.ctl.page_ref(self.ctl.eng.prefix, self.n)
         render_page(self.ctl, self.view, ref, original=self.show_original, focus=self.focus, load=load,
                     extra_boxes=[b["box"] for b in self.extra.get((self.ctl.eng.prefix, self.n), [])],
-                    find_boxes=self.find.boxes(self.ctl.eng.prefix, self.n) if self.find else ())
+                    find_boxes=(self.find.boxes(self.ctl.eng.prefix, self.n) if self.find else []) + ([(self.line, True)] if self.line else []))
         self.after_draw()
 
     def redraw(self):
@@ -376,6 +380,13 @@ class PagePanel(QFrame):
         self.focus = i
         if self.ctl.page(self.n) and not self.show_original:
             self._draw(load=False)
+
+    def set_line(self, box):
+        """Outline the line being corrected and, where the photo can be zoomed, go to it. None: finished."""
+        self.line = box
+        if self.ctl.page(self.n) and not self.show_original:
+            self._draw(load=False)
+            self.view.show_box(rot_box(box, self.ctl.page(self.n)["rotation"]) if box else None)
 
     def _toggle_original(self, on):
         self.show_original = on
@@ -396,7 +407,7 @@ class PageDialog(QDialog):
     def __init__(self, ctl, main):
         super().__init__(main)
         self.ctl, self.main = ctl, main
-        self.keys, self.i, self.follow, self.focus = [], 0, False, -1
+        self.keys, self.i, self.follow, self.focus, self.line = [], 0, False, -1, None
         self.extra = {}
         self.setWindowTitle("Page")
         lay = QVBoxLayout(self)
@@ -459,8 +470,10 @@ class PageDialog(QDialog):
         self.text = TextPanel(ctl, stats=True, pills_in=self.pills)
         self.text.set_title(t)
         self.text.hit_focused.connect(self._focus)
+        self.text.line_shown.connect(self._line)
+        self.finished.connect(lambda _r: self.text.flush())
         self.notes = NotesPanel(ctl, self.view)
-        rl.addWidget(text_and_notes(self.text, self.notes, (self.text.copy_button("Copy text"), small_button(
+        rl.addWidget(text_and_notes(self.text, self.notes, (self.text.edit_button("Correct"), self.text.copy_button("Copy text"), small_button(
             "cite", "Cite", "Copy a citation for this page, ready to paste (Ctrl+Shift+C)", self.cite))), 1)
         split.addWidget(right)
         split.setSizes([700, 420])
@@ -526,7 +539,7 @@ class PageDialog(QDialog):
             prefix, n = self.keys[self.i]
             render_page(self.ctl, self.view, self.ctl.page_ref(prefix, n), focus=self.focus, load=False,
                         extra_boxes=[b["box"] for b in self.extra.get((prefix, n), [])],
-                        find_boxes=self.find.boxes(prefix, n))
+                        find_boxes=self.find.boxes(prefix, n) + ([(self.line, True)] if self.line else []))
 
     def _found(self):
         if self.keys:
@@ -549,7 +562,14 @@ class PageDialog(QDialog):
             QApplication.clipboard().setText(text)
             QToolTip.showText(self.mapToGlobal(self.rect().center()), f"Copied: {text}", self)
 
+    def _line(self, box):
+        """The line being corrected: outlined, and the photo goes to it."""
+        self.line = box
+        self.redraw()
+        self.view.show_box(rot_box(box, self.ctl.page_ref(*self.keys[self.i])["rotation"]) if box else None)
+
     def closeEvent(self, e):
+        self.text.flush()
         self.notes.flush()
         super().closeEvent(e)
 

@@ -8,6 +8,7 @@ are the date-time groups of signals ("121900A DEC 44") and common misreadings of
 import heapq
 import re
 from datetime import date
+from functools import lru_cache
 
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -25,16 +26,20 @@ _M = (rf"(?P<mon>{_ANY}|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun
 _LOOSE = _M.replace("(?P<mon>", "(?P<mon>" + "|".join(_MISREAD) + "|")      # only between a day and a year
 _DAY = r"(?P<day>[0-3]?\d)(?:\s?(?:st|nd|rd|th))?"
 _YEAR = r"(?P<year>(?:18|19|20)\d\d|'?\d\d)(?!\d)"
-_RANGE = re.compile(rf"(?<![\w/]){_DAY}\s?(?:-|\u2013|to)\s?(?P<day2>[0-3]?\d)(?:\s?(?:st|nd|rd|th))?[\s.]*{_M}"
+_OF = r"(?:[\s.\-]*|\s+of\s+(?:the\s+month\s+of\s+)?)"                       # "5 June", "5-Jun", "the 5th of June"
+_RANGE = re.compile(rf"(?<![\w/]){_DAY}\s?(?:-|\u2013|to)\s?(?P<day2>[0-3]?\d)(?:\s?(?:st|nd|rd|th))?{_OF}{_M}"
                     rf"[\s,.\-]*{_YEAR}", re.I)
-_WORDS = re.compile(rf"(?<![\w/]){_DAY}[\s.\-]*{_LOOSE}[\s,.\-]*{_YEAR}", re.I)
+_WORDS = re.compile(rf"(?<![\w/]){_DAY}{_OF}{_LOOSE}[\s,.\-]*{_YEAR}", re.I)
+# two days in different months with the year only once: "30 Apr/1 May 44", "28th of May to 3rd of June 1944"
+_TWO = re.compile(rf"(?<![\w/]){_DAY}{_OF}{_M}\s?(?:[-\u2013/&]|to|and|until)\s?" + rf"{_DAY}{_OF}{_M}".replace("day>", "day2>").replace(
+    "mon>", "mon2>") + rf"[\s,.\-]*{_YEAR}", re.I)
 _SIGNAL = re.compile(rf"(?<![\w/])(?P<day>[0-3]\d)[0-2]\d[0-5]\d\s?[A-Z]?\s?{_LOOSE}\s?{_YEAR}", re.I)      # day, hour, minute, zone
 _MONTH_FIRST = re.compile(rf"(?<![a-z]){_M}\s*{_DAY}(?!\d)[\s,.]*(?P<year>(?:18|19|20)\d\d|'\d\d)(?!\d)", re.I)
 _MONTH_YEAR = re.compile(rf"(?<![a-z]){_M}[\s,.\-]*{_YEAR}", re.I)
 _NUMBERS = re.compile(r"(?<![\w/.\-])(?P<day>[0-3]?\d)(?P<sep>[/.\-])(?P<mon>[01]?\d)(?P=sep)"
                       r"(?P<year>(?:18|19|20)\d\d|\d\d)(?![\w/]|[.\-]\d)")
-_BARE = re.compile(rf"(?<![\w/.]){_DAY}[\s.\-]*{_M}(?!\s*'?\d)", re.I)
-_DASH_BETWEEN_DATES = re.compile(r"(?<=\d[/.]\d\d)\s?[-\u2013]\s?(?=\d{1,2}[/.]\d)")
+_BARE = re.compile(rf"(?<![\w/.]){_DAY}{_OF}{_M}(?!\s*'?\d)", re.I)
+_DASH_BETWEEN_DATES = re.compile(r"(?<=\d[/.]\d\d)\s?[-\u2013]\s?(?=\d{1,2}[/.]\d)|(?<=[a-z][\s.\-]\d\d)\s?/\s?(?=\d{1,2}\s?[a-z]{3})", re.I)
 _UNIT = re.compile(r"\s*(?:miles?|yards?|yds?|hrs|hours|men|ors|offrs|rounds|tons|feet|ft)\b", re.I)
 
 
@@ -59,8 +64,23 @@ def _month(text):
 
 def find_dates(text):
     """[((year, month, day), a, b)] in the order written; day is 0 for "March 1944"."""
-    text = _DASH_BETWEEN_DATES.sub(lambda m: " " * len(m.group()), text)     # "1.4.44-30.4.44" is two dates
+    return list(_find_dates(text)) if _FIGURE.search(text) else []
+
+
+_FIGURE = re.compile(r"\d")                              # most lines have no figure in them, so no date
+
+
+@lru_cache(maxsize=1 << 15)                              # the same lines are looked at each time the Dates tab is shown
+def _find_dates(text):
+    text = _DASH_BETWEEN_DATES.sub(lambda m: " " * len(m.group()), text)     # "1.4.44-30.4.44" and "31 Dec 44/1 Jan 45" are two dates
     out, taken = [], []
+    for m in _TWO.finditer(text):
+        first, last = _month(m["mon"]), _month(m["mon2"])
+        end = _make(m["year"], last, int(m["day2"]), text[m.end():]) if int(m["day2"]) else None
+        start = _make(str(end[0] - (first > last)), first, int(m["day"])) if end and int(m["day"]) else None      # 31 Dec/1 Jan 45
+        if start:
+            taken.append(m.span())
+            out += [(start, m.start(), m.end()), (end, m.start(), m.end())]
     for pattern in (_RANGE, _SIGNAL, _WORDS, _NUMBERS, _MONTH_FIRST, _MONTH_YEAR):
         for m in pattern.finditer(text):
             if any(m.start() < b and m.end() > a for a, b in taken):
@@ -79,7 +99,7 @@ def find_dates(text):
 def find_without_year(text, taken=()):
     """[((month, day), a, b)] for "12 Mar" style entries. The month must be capitalised ("march 2 miles" is not one)."""
     out = []
-    for m in _BARE.finditer(text):
+    for m in _BARE.finditer(text) if _FIGURE.search(text) else ():
         if m["mon"][0].isupper() and int(m["day"]) and not _UNIT.match(text[m.end():]) \
                 and not any(m.start() < b and m.end() > a for a, b in taken):
             out.append(((_month(m["mon"]), int(m["day"])), m.start(), m.end()))

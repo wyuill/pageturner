@@ -4,7 +4,7 @@ Owns the Engine, OcrService and Results; keeps one dict per saved page; drains t
 a timer (so all widget updates happen on the GUI thread) and works out the single "next step" for the
 big primary button and the banner.
 """
-import csv, os, queue, re, threading, time
+import csv, logging, os, queue, re, threading, time
 from collections import Counter
 from pathlib import Path
 
@@ -23,6 +23,7 @@ import ocr
 import phone_banner
 import results
 import search
+import textfix
 import wordlist
 from engine import FAILED_CODES, keeps_whole, Engine, advice_for, page_level, piece_rules
 from notes import page_uid
@@ -72,7 +73,7 @@ class Controller(QObject):
         self.phone_banner = None if demo else phone_banner.PhoneBanner(
             phone, cfg, on_error=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))
         self.notes = self.eng.notes
-        self.hub = results.Results(cfg, words_for=self.notes.words)
+        self.hub = results.Results(cfg, words_for=self.notes.words, fixes_for=self.notes.text_fixes)
         self.svc = ocr.OcrService(cfg, self._on_ocr)
         # the slower, better reader for handwriting: only when the fast reader is idle, at idle priority
         self.settled = 0                 # when the slow background work may start (see start)
@@ -83,6 +84,7 @@ class Controller(QObject):
                                           on_error=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))
         self.installing = False
         self.queued, self.seen_errors = set(), set()
+        self.photo_read = {}             # (prefix, n) -> when the photo sent to the reader was taken
         self.crop_wanted = {}            # n -> True / False: pages whose crop is being turned on or off
         try:                             # seconds per page for the fast reader, learnt as it goes and kept (time estimates)
             self.ocr_avg = min(120.0, max(0.5, float(cfg.get("ocr_seconds") or 5.0)))
@@ -570,69 +572,21 @@ class Controller(QObject):
     def _pump(self):
         changed = False
         live_ev, again = None, []
-        try:
-            for _ in range(200):
+        for _ in range(200):
+            try:
                 e = self.ev.get_nowait()
-                t = e["type"]
-                if t == "live":
-                    live_ev = e                              # only the newest frame is worth drawing
-                elif t == "bar":
-                    self.bar_state, self.bar_text = e.get("state", ""), e["text"]
-                    self.bar.emit(self.bar_state, self.bar_text)
-                    changed = True
-                elif t == "motion":
-                    self.motion.emit(e["value"])
-                elif t == "info":
-                    self.log.emit(e["text"], e.get("level", "info"))
-                elif t == "prefix":
-                    self._load_pages()
-                    if self.cfg.get("auto_ocr", True) and not self.hub.loading and any(
-                            not self.hub.get(self.eng.prefix, n)["ocr"].get("rv") for n in self.pages if self.hub.get(self.eng.prefix, n)):
-                        threading.Thread(target=self.ocr_backlog, kwargs={"quiet": True}, daemon=True).start()
-                    self.deep_backlog()
-                    self.pages_reset.emit()
-                    self.book_changed.emit(e["prefix"])
-                    self.selected.emit(self.sel)
-                    changed = True
-                elif t == "page":
-                    self._on_page(e)
-                    changed = True
-                elif t == "deep":
-                    self._on_deep_done(e)
-                elif t == "match" and not e.get("fresh"):
-                    again.append(e)                          # matched again: often every page of the piece at once
-                elif t == "match":
-                    self._on_match(e)
-                elif t == "phone":
-                    self.phone_info.update(connected=e["connected"], camera=e["camera"])
-                    self.phone.emit(dict(self.phone_info))
-                    changed = True
-                elif t == "dev_stats":
-                    pct, tc, free = e["stats"]
-                    self.phone_info.update(battery=pct, temp=tc, free_gb=free)
-                    self.phone.emit(dict(self.phone_info))
-                elif t == "export_done":
-                    self.exporting = False
-                    self.busy.emit("", 0, 0)
-                    if e.get("error"):
-                        self._log(f"Export failed: {e['error']}", "problem")
-                    else:
-                        self._log(f"Export complete: {', '.join(Path(p).name for p in e['pdfs'])} and the summary.", "ok")
-                        self.toast.emit("PDF exported", lambda d=e["dir"]: os.startfile(d) if hasattr(os, "startfile") else None)
-                elif t == "busy":
-                    self.busy.emit(e["text"], e["done"], e["total"])
-                elif t == "live_snap":
-                    self._live_snap(e)
-                elif t == "live_ocr":
-                    self.live_ocr_busy = False
-                    self.live_ocr_last = time.time()
-                    if e.get("res") is not None or e.get("err"):
-                        self.live_ocr = e
-                        self.live_text.emit(e)
-                elif t == "call":
-                    e["fn"]()
-        except queue.Empty:
-            pass
+            except queue.Empty:
+                break
+            if e["type"] == "live":
+                live_ev = e                                  # only the newest frame is worth drawing
+            elif e["type"] == "match" and not e.get("fresh"):
+                again.append(e)                              # matched again: often every page of the piece at once
+            else:
+                try:                                         # one that goes wrong must not hold up the ones after it
+                    changed = bool(self._event(e)) or changed
+                except Exception as ex:
+                    logging.getLogger("pageturner").exception("handling %s", e["type"])
+                    self._log(f"Something went wrong ({type(ex).__name__}: {ex}). The details are in the log: see Help, If something goes wrong.", "problem")
         self._matched_again(again)
         if live_ev is not None:
             img = live_ev["img"]
@@ -643,6 +597,64 @@ class Controller(QObject):
             self.live.emit(qimg, info)
         if changed:
             self._emit_step()
+
+    def _event(self, e):
+        """Act on one thing the background work has sent. True if the next step may have changed."""
+        t = e["type"]
+        if t == "bar":
+            self.bar_state, self.bar_text = e.get("state", ""), e["text"]
+            self.bar.emit(self.bar_state, self.bar_text)
+            return True
+        elif t == "motion":
+            self.motion.emit(e["value"])
+        elif t == "info":
+            self.log.emit(e["text"], e.get("level", "info"))
+        elif t == "prefix":
+            self._load_pages()
+            if self.cfg.get("auto_ocr", True) and not self.hub.loading and any(
+                    not self.hub.get(self.eng.prefix, n)["ocr"].get("rv") for n in self.pages if self.hub.get(self.eng.prefix, n)):
+                threading.Thread(target=self.ocr_backlog, kwargs={"quiet": True}, daemon=True).start()
+            self.deep_backlog()
+            self.pages_reset.emit()
+            self.book_changed.emit(e["prefix"])
+            self.selected.emit(self.sel)
+            return True
+        elif t == "page":
+            self._on_page(e)
+            return True
+        elif t == "deep":
+            self._on_deep_done(e)
+        elif t == "match":
+            self._on_match(e)
+        elif t == "phone":
+            self.phone_info.update(connected=e["connected"], camera=e["camera"])
+            self.phone.emit(dict(self.phone_info))
+            return True
+        elif t == "dev_stats":
+            pct, tc, free = e["stats"]
+            self.phone_info.update(battery=pct, temp=tc, free_gb=free)
+            self.phone.emit(dict(self.phone_info))
+        elif t == "export_done":
+            self.exporting = False
+            self.busy.emit("", 0, 0)
+            if e.get("error"):
+                self._log(f"Export failed: {e['error']}", "problem")
+            else:
+                self._log(f"Export complete: {', '.join(Path(p).name for p in e['pdfs'])} and the summary.", "ok")
+                self.toast.emit("PDF exported", lambda d=e["dir"]: os.startfile(d) if hasattr(os, "startfile") else None)
+        elif t == "busy":
+            self.busy.emit(e["text"], e["done"], e["total"])
+        elif t == "live_snap":
+            self._live_snap(e)
+        elif t == "live_ocr":
+            self.live_ocr_busy = False
+            self.live_ocr_last = time.time()
+            if e.get("res") is not None or e.get("err"):
+                self.live_ocr = e
+                self.live_text.emit(e)
+        elif t == "call":
+            e["fn"]()
+        return False
 
     def _second(self):
         self.ocr_queue.emit(self.ocr_waiting, len(self.hub.terms) if self.hub.terms else 0)
@@ -718,9 +730,17 @@ class Controller(QObject):
             self.ocr_failed.discard((prefix, n))
         if (prefix, n) not in self.queued:
             self.queued.add((prefix, n))
+            self.photo_read[(prefix, n)] = self._taken(path)
             # the page's own brightness / contrast settings (from Review) are used for reading too
             adjust = load_meta(self.cfg["base_dir"], prefix, n).get("adjust") if prefix != "__live__" else None
             self.svc.submit(prefix, n, path, force_rot=force_rot, adjust=adjust)
+
+    @staticmethod
+    def _taken(path):
+        try:
+            return Path(path).stat().st_mtime_ns
+        except OSError:
+            return None
 
     # ------------------------------------------------------------------ text test on the live picture
     def _maybe_live_ocr(self):
@@ -760,6 +780,9 @@ class Controller(QObject):
             self.ev.put({"type": "live_ocr", "res": res, "match": m, "err": err})
             return
         self.queued.discard((prefix, n))
+        taken, now = self.photo_read.pop((prefix, n), None), self._taken(path)
+        if now is None or taken not in (None, now):
+            return                                       # discarded or taken again while it was being read
         if err:
             if err == ocr.GAVE_UP:
                 self.ocr_failed.add((prefix, n))
@@ -948,14 +971,20 @@ class Controller(QObject):
         """Pages of this piece that have been read but not deep read yet (e.g. after a restart). Pages of other
         pieces already queued stay queued, behind these."""
         self.deep.set_focus(self.eng.prefix)
-        for n in sorted(self.pages):
+        for n in sorted(self.pages, key=lambda n: (self.deep_outdated(self.hub.get(self.eng.prefix, n)), n)):
             pg = self.hub.get(self.eng.prefix, n)
             if not pg or self.deep.waiting(self.eng.prefix, n) is not None:
                 continue
-            if "deep" not in pg:
+            if "deep" not in pg or self.deep_outdated(pg):
                 self.deep_submit(n, pg)
             elif self.maybes_unread(pg):         # possible matches outside what was deep read: read just those lines
                 self.deep_submit(n, pg, extra=True)
+
+    @staticmethod
+    def deep_outdated(pg):
+        """Deep read by an older version, which often made text up. It is read again when there is time; until then the old text stays."""
+        d = (pg or {}).get("deep")
+        return bool(d and d["chunks"] and d.get("v", 1) < deep_read.VERSION)
 
     def deep_other_pieces(self, limit=20):
         """When the deep read has nothing left to do, give it a page from another piece, the most recently
@@ -967,7 +996,7 @@ class Controller(QObject):
         with self.hub.lock:
             todo = [(k, pg) for k, pg in self.hub.pages.items()
                     if k[0] != self.eng.prefix and k not in self.deep_tried and pg["ocr"].get("rv")
-                    and ("deep" not in pg or self.maybes_unread(pg))]
+                    and ("deep" not in pg or self.deep_outdated(pg) or self.maybes_unread(pg))]
         if not todo:
             return
 
@@ -978,12 +1007,12 @@ class Controller(QObject):
             except OSError:
                 ages[prefix] = 0.0
         until = time.time() + 0.03                   # the window is waiting: the rest next time
-        for (prefix, n), pg in sorted(todo, key=lambda item: (ages[item[0][0]], item[0]))[:limit]:
+        for (prefix, n), pg in sorted(todo, key=lambda item: (self.deep_outdated(item[1]), ages[item[0][0]], item[0]))[:limit]:
             self.deep_tried.add((prefix, n))     # once per run: a page that cannot be read is not retried for ever
             path = base / prefix / pg["file"]
             if path.exists():
                 self.deep.submit(prefix, n, path, pg["ocr"], adjust=load_meta(base, prefix, n).get("adjust"),
-                                 must=self.maybe_boxes(pg), extra="deep" in pg)
+                                 must=self.maybe_boxes(pg), extra="deep" in pg and not self.deep_outdated(pg))
                 if self.deep.pending() or time.time() > until:
                     break
 
@@ -1003,8 +1032,9 @@ class Controller(QObject):
         if here:
             self._apply_ocr(self.pages[n], pg)
         page = f"Page {n}" if here else f"In {prefix}, page {n}"      # the activity list opens the right piece from this
-        found = results.new_deep_terms(pg, "HIT")
-        maybe = [t for t in results.new_deep_terms(pg, "MAYBE") if t not in found]
+        known = pg.get("deep_before", ())                # read again: only what is new is worth saying
+        found = [t for t in results.new_deep_terms(pg, "HIT") if t not in known]
+        maybe = [t for t in results.new_deep_terms(pg, "MAYBE") if t not in found and t not in known]
         if found:
             self._log(f"{page}: the deep read found {', '.join(found)} (missed by the fast reader) - check the photo", "hit")
             self._chime("hit")
@@ -1113,6 +1143,11 @@ class Controller(QObject):
             self.ev.put({"type": "call", "fn": self.deep_backlog})     # new possible matches: deep read their lines
         threading.Thread(target=go, daemon=True).start()
         return True
+
+    def leave_out_again(self):
+        """The setting for text the deep read seems to have made up was changed: use it on every page."""
+        threading.Thread(target=self.hub.leave_out_again, daemon=True, args=(
+            lambda pg: self.ev.put({"type": "match", "prefix": pg["prefix"], "n": pg["n"], "fresh": False}),)).start()
 
     def load_file_list(self, path, quiet=False):
         try:
@@ -1287,13 +1322,23 @@ class Controller(QObject):
         p = self.pages.get(n)
         if not p:
             return
+        if not self._set_meta(n, rotation=next_rotation(p["rotation"]), rotation_set=True):
+            return
         p["rotation"], p["rotation_set"] = next_rotation(p["rotation"]), True
-        update_meta(self.cfg["base_dir"], self.eng.prefix, n, rotation=p["rotation"], rotation_set=True)
         self.page_updated.emit(n)
         self.selected.emit(n)
         self.hub.discard(self.eng.prefix, n)
         self.deep.cancel(self.eng.prefix, n)
         self.submit_ocr(self.eng.prefix, n, p["path"], force_rot=p["rotation"], force=True)
+
+    def _set_meta(self, n, **changes):
+        """Change a page's record. If it cannot be done just now, say so and change nothing."""
+        try:
+            update_meta(self.cfg["base_dir"], self.eng.prefix, n, **changes)
+            return True
+        except OSError as e:
+            self._log(f"Page {n} was not changed: {e}. Try again in a moment.", "check")
+            return False
 
     def set_adjust(self, n, adjust, reread=True):
         """Save a page's brightness / contrast / clean-background settings (None = back to normal). The photo file is
@@ -1305,8 +1350,9 @@ class Controller(QObject):
         a = None if adj.is_default(adjust) else adj.normalise(adjust)
         if a == (adj.normalise(p["adjust"]) if p.get("adjust") else None) or self._wait_for_redetect():
             return
+        if not self._set_meta(n, adjust=a):
+            return
         p["adjust"] = a
-        update_meta(self.cfg["base_dir"], self.eng.prefix, n, adjust=a)
         self.page_updated.emit(n)
         if reread:
             self.reread(n)
@@ -1564,6 +1610,62 @@ class Controller(QObject):
     def delete_pin(self, n, pin_id):
         self.notes.delete_pin(self.eng.prefix, self.uid(n), n, pin_id)
         self._notes_saved(n)
+
+    # ------------------------------------------------------------------ correcting the text (see textfix.py)
+    def text_base(self, prefix, n):
+        """What there is to correct on a page: {reader: (lines as read, lines as shown, indexes left out)}."""
+        pg = self.hub.get(prefix, n)
+        return {r: (results.as_read(pg, r)["lines"], pg[r]["lines"], tuple(pg.get("left_out", ())) if r == "deep" else ())
+                for r in textfix.READERS if pg and pg.get(r) and results.as_read(pg, r)}
+
+    def correct_text(self, prefix, n, texts, base=None):
+        """Make the text of a page say this. texts: {reader: [its lines]}; base: the text_base they were typed over, in case the
+        page has been read again since. What was read is kept, so it can be put back. Returns whether it was saved."""
+        pg, base = self.hub.get(prefix, n), base or self.text_base(prefix, n)
+        lost = pg.get("lost", {}) if pg else {}
+        return self._save_fixes(prefix, n, {r: textfix.compare(*base[r][:2], texts[r], base[r][2]) + lost.get(r, []) for r in texts if r in base})
+
+    def keep_guess(self, prefix, n, lines=None):
+        """Lines the deep read seemed to have made up (indexes as read, or None for all of them) are right: put them back."""
+        pg = self.hub.get(prefix, n)
+        if pg:
+            read = results.as_read(pg, "deep")["lines"]
+            self._save_fixes(prefix, n, {"deep": self._fixes(prefix, n).get("deep", []) + [
+                textfix.fix(read[i], [read[i]["text"]], kept=True) for i in pg.get("left_out", {}) if lines is None or i in lines]})
+
+    def drop_lost(self, prefix, n):
+        """Forget the corrections that no longer fit the text of a page."""
+        pg = self.hub.get(prefix, n)
+        if pg:
+            self._save_fixes(prefix, n, {r: [f for f in self._fixes(prefix, n).get(r, []) if f not in lost] for r, lost in pg.get("lost", {}).items()})
+
+    def as_it_was_read(self, prefix, n):
+        """Forget every correction of a page."""
+        self._save_fixes(prefix, n, {r: [] for r in textfix.READERS})
+
+    def _page_id(self, prefix, n, create=False):
+        return self.uid(n, create) if prefix == self.eng.prefix and n in self.pages else page_uid(self.cfg["base_dir"], prefix, n, create)
+
+    def _fixes(self, prefix, n):
+        return self.notes.text_fixes(prefix, self._page_id(prefix, n))
+
+    def _save_fixes(self, prefix, n, changed, undoing=False):
+        uid = self._page_id(prefix, n, create=True)
+        before = dict(self.notes.text_fixes(prefix, uid)) if uid else {}
+        after = {**before, **changed}
+        if uid and {k: v for k, v in after.items() if v} == before:
+            return True                                      # nothing has changed
+        if not uid or not self.notes.set_text_fixes(prefix, uid, after):
+            self._log(f"Page {n}: your corrections were NOT saved, as its files cannot be read just now. Try again in a moment.", "problem")
+            return False
+        pg = self.hub.correct(prefix, n, uid)
+        if prefix == self.eng.prefix and n in self.pages:
+            self._apply_ocr(self.pages[n], pg)
+            self.page_updated.emit(n)
+        self.text_changed.emit(prefix, n)
+        if not undoing:
+            self.toast.emit(f"Text of page {n} corrected", lambda: self._save_fixes(prefix, n, {r: before.get(r, []) for r in textfix.READERS}, True))
+        return True
 
     # ------------------------------------------------------------------ highlighting, search and words
     HIGHLIGHTS = ("all", "matches", "none")

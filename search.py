@@ -1,5 +1,6 @@
 """Search the OCR text of saved pages: exact, fuzzy (spelling slips) and sounds-alike matches."""
 import re
+from functools import lru_cache
 
 try:
     from rapidfuzz import fuzz
@@ -7,8 +8,9 @@ except ImportError:                     # fuzzy matching is skipped without rapi
     fuzz = None
 
 
+@lru_cache(maxsize=1 << 16)
 def phonetic_key(word):
-    """A rough sounds-alike key: Smyth ~ Smith, Phillips ~ Filips."""
+    """A rough sounds-alike key: Smyth ~ Smith, Phillips ~ Filips. "" if there is nothing to go by."""
     w = re.sub(r"[^a-z]", "", word.lower())
     if len(w) <= 2:
         return w
@@ -16,59 +18,75 @@ def phonetic_key(word):
     w = w.replace("ph", "f").replace("ck", "k").replace("c", "k").replace("q", "k")
     w = w.replace("y", "i").replace("z", "s").replace("gh", "")
     w = re.sub(r"([a-z])\1+", r"\1", w)
-    return w[0] + re.sub(r"[aeiou]", "", w[1:])
-
-
-def score_line(q, text, fuzzy=True):
-    """(score 0-100, tag) for how well one OCR line matches the query."""
-    low = text.lower()
-    if q in low:
-        return 100, "exact"
-    if not fuzzy:
-        return 0, ""
-    q_words = re.findall(r"[a-z0-9]+", q)
-    if not q_words:
-        return 0, ""
-    best, tag = 0, ""
-    line_words = re.findall(r"[a-z0-9]+", low)
-    if fuzz is not None:
-        for lw in line_words:
-            if abs(len(lw) - len(q_words[0])) > 3:
-                continue
-            sc = fuzz.ratio(q_words[0], lw)
-            if sc >= 72 and sc > best:
-                best, tag = int(sc), f"~{int(sc)}%"
-    if best < 85 and len(q_words[0]) >= 3:
-        qk = phonetic_key(q_words[0])
-        if any(len(lw) >= 3 and phonetic_key(lw) == qk for lw in line_words):
-            best, tag = 85, "sounds like"
-    return best, tag
+    return w[:1] + re.sub(r"[aeiou]", "", w[1:])
 
 
 _WORD = re.compile(r"[^\W_]+")
 
 
+class Query:
+    """What was typed in a search box, looked for in one line after another. The same words come up again and again, so how
+    alike each is to the words typed is worked out once."""
+
+    def __init__(self, text, fuzzy=True):
+        self.q = text.strip().lower()
+        self.words = _WORD.findall(self.q) if fuzzy else []
+        self.keys = [phonetic_key(w) if len(w) >= 3 else "" for w in self.words]
+        self.known = {}                 # a word on the page -> how alike it is to each word typed: [(score, how)]
+
+    def _alike(self, w):
+        got = self.known.get(w)
+        if got is None:
+            got = []
+            for q, key in zip(self.words, self.keys):
+                score, how = 0, ""
+                if q == w:
+                    score = 100
+                elif len(q) >= 3 or len(self.words) == 1:                # short words in a longer search must be the same
+                    if fuzz is not None and abs(len(w) - len(q)) <= 3 and (r := fuzz.ratio(q, w)) >= 72:
+                        score, how = int(r), f"~{int(r)}%"
+                    if score < 85 and key and len(w) >= 3 and phonetic_key(w) == key:
+                        score, how = 85, "sounds like"
+                got.append((score, how))
+            self.known[w] = got = got if any(s for s, _h in got) else ()
+        return got
+
+    def find(self, text):
+        """(score 0-100, how, [(a, b)]) for one line. 100 only when it has exactly what was typed; else every word typed has
+        to be there, or one like it, and the score is their average."""
+        low = text.lower()
+        spans, k = [], low.find(self.q)
+        while k >= 0 and self.q:
+            spans.append((k, k + len(self.q)))
+            k = low.find(self.q, k + len(self.q))
+        if spans:
+            return 100, "exact", spans
+        if not self.words:
+            return 0, "", []
+        best = [(0, "")] * len(self.words)
+        for m in _WORD.finditer(low):
+            got = self._alike(m.group())
+            if got:
+                spans.append(m.span())
+                best = [max(b, g, key=lambda t: t[0]) for b, g in zip(best, got)]
+        if not all(s for s, _h in best):
+            return 0, "", []
+        if len(best) == 1:
+            return min(best[0][0], 99), best[0][1] or "same word", spans
+        hows = {h for _s, h in best if h}
+        score = min(97, sum(s for s, _h in best) // len(best))
+        return score, "all the words" if not hows else hows.pop() if hows == {"sounds like"} else f"~{score}%", spans
+
+
+def score_line(q, text, fuzzy=True):
+    """(score 0-100, tag) for how well one OCR line matches the query."""
+    return Query(q, fuzzy).find(text)[:2]
+
+
 def line_spans(q, text, fuzzy=True):
-    """[(a, b)] character ranges of a line that match the query (lower case): every exact occurrence, else the
-    words that are spelled like it or sound alike."""
-    low = text.lower()
-    spans, k = [], low.find(q)
-    while k >= 0:
-        spans.append((k, k + len(q)))
-        k = low.find(q, k + len(q))
-    if spans or not fuzzy:
-        return spans
-    sc, _ = score_line(q, text, fuzzy)
-    q_words = re.findall(r"[a-z0-9]+", q)
-    if not sc or not q_words:
-        return []
-    first, key = q_words[0], phonetic_key(q_words[0])
-    for m in _WORD.finditer(low):
-        w = m.group()
-        alike = fuzz is not None and abs(len(w) - len(first)) <= 3 and fuzz.ratio(first, w) >= 72
-        if alike or (len(first) >= 3 and len(w) >= 3 and phonetic_key(w) == key):
-            spans.append((m.start(), m.end()))
-    return spans
+    """[(a, b)] character ranges of a line that match the query: every exact occurrence, else the words that are spelled
+    like it or sound alike."""
+    return Query(q, fuzzy).find(text)[2]
 
 
 def span_box(line, a, b):
@@ -85,38 +103,36 @@ def find_hits(query, pages, fuzzy=True):
     """Every place the query is found, in reading order, for "3 of 7" style stepping.
     pages: iterable of (prefix, n, {"ocr": lines, "deep": lines, "notes": [text]}).
     Returns [{"prefix", "n", "source": "ocr"/"deep"/"note", "line", "a", "b", "box" or None}]."""
-    q = query.strip().lower()
-    out = []
-    if not q:
+    q, plain, out = Query(query, fuzzy), Query(query, False), []
+    if not q.q:
         return out
     for prefix, n, parts in sorted(pages, key=lambda p: (p[0], p[1])):
         for source in ("ocr", "deep"):
             for i, line in enumerate(parts.get(source) or []):
                 out += [{"prefix": prefix, "n": n, "source": source, "line": i, "a": a, "b": b,
-                         "box": span_box(line, a, b)} for a, b in line_spans(q, line["text"], fuzzy)]
+                         "box": span_box(line, a, b)} for a, b in q.find(line["text"])[2]]
         for i, text in enumerate(parts.get("notes") or []):
             out += [{"prefix": prefix, "n": n, "source": "note", "line": i, "a": a, "b": b, "box": None}
-                    for a, b in line_spans(q, text, False)]
+                    for a, b in plain.find(text)[2]]
     return out
 
 
 def search_pages(query, pages, fuzzy=True):
     """pages: iterable of (prefix, n, ocr dict). Returns results sorted best first:
     [{"prefix", "n", "score", "tag", "line", "boxes": [{"box", "strength": "SEARCH"}], "source", "sources"}]. A line can have
-    a "source" ("note", "tag"...): that of the best line, and those of every line found, are given back."""
-    q = query.strip().lower()
-    if not q:
+    a "source" ("deep", "note", "tag"...): that of the best line, and those of every line found, are given back."""
+    q = Query(query, fuzzy)
+    if not q.q:
         return []
     out = []
     for prefix, n, ocr in pages:
         best, best_line, best_tag, boxes, matched, source, sources = 0, "", "", [], 0, "", []
         for l in ocr.get("lines", []):
-            sc, tag = score_line(q, l["text"], fuzzy)
+            sc, tag, spans = q.find(l["text"])
             if sc:
                 matched += 1
                 sources.append(l.get("source", ""))
-                boxes += [{"box": span_box(l, a, b), "strength": "SEARCH"} for a, b in line_spans(q, l["text"], fuzzy)] \
-                    or [{"box": l["box"], "strength": "SEARCH"}]
+                boxes += [{"box": span_box(l, a, b), "strength": "SEARCH"} for a, b in spans]
                 if sc > best:
                     best, best_line, best_tag, source = sc, l["text"], tag, sources[-1]
         if best:

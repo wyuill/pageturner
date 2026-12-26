@@ -162,6 +162,19 @@ class ImageView(QGraphicsView):
             self.fitInView(self.pix, Qt.AspectRatioMode.KeepAspectRatio)
         self.zoomed = False
 
+    def show_box(self, box):
+        """Zoom to a line of writing (as fractions of the picture), with some of what is around it. None: the whole picture."""
+        if not (self.interactive and self.has_image()):
+            return
+        if box is None:
+            self.fit()
+            return
+        r = self.pix.boundingRect()
+        w = min(1.0, max(1.15 * (box[2] - box[0]), 0.35))
+        x = min(max((box[0] + box[2] - w) / 2, 0.0), 1.0 - w)
+        self.zoomed = True
+        self.fitInView(QRectF(r.width() * x, r.height() * (box[1] + box[3]) / 2, r.width() * w, 1), Qt.AspectRatioMode.KeepAspectRatio)
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if not self.zoomed:

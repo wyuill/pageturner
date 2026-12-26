@@ -27,10 +27,10 @@ p, li {{ font-size: 11.5pt; line-height: 140%; }}
 <h1>PageTurner help <span style="font-size:small; font-weight:normal">version {VERSION}</span></h1>
 <p><a href='#start'>Getting started</a> &middot; <a href='#capture'>The Capture screen</a> &middot;
 <a href='#bar'>The buttons under the pictures</a> &middot; <a href='#colours'>Colours and warnings</a> &middot;
-<a href='#text'>Reading the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
+<a href='#text'>Reading the text</a> &middot; <a href='#correct'>Correcting the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
 <a href='#find'>Find and highlight</a> &middot; <a href='#items'>Items and covers</a> &middot; <a href='#loose'>Loose sheets and cropping</a> &middot; <a href='#analysis'>Analysis</a> &middot;
 <a href='#lists'>Word list and file list</a> &middot; <a href='#phonebanner'>Phone banner</a> &middot; <a href='#keys'>Keys</a> &middot; <a href='#touch'>Tablets and touch screens</a> &middot;
-<a href='#files'>Where things are saved</a> &middot; <a href='#limits'>What to be careful about</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
+<a href='#files'>Where things are saved</a> &middot; <a href='#limits'>What to be careful about</a> &middot; <a href='#leaving'>Before you leave</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
 
 <a name='start'></a><h2>Getting started</h2>
 <ol>
@@ -60,7 +60,7 @@ word-list words before you take the photo ({_tag('hit', 'FOUND')}). The test use
 <b>why</b> a page is red, amber or green (hover over or tap them for details). Buttons: the pen (<b>highlight</b>: what is outlined, key H),
 <b>Original</b> the photo as taken, &#8635; rotate, &#10530; bigger. Click the page to open it big next to its text.</td></tr>
 <tr><td><b>Page text</b></td><td>The words read from the page. Beside the heading is how much of the writing could be read, and the number of words
-in brackets. <b>Copy</b> (the two sheets) copies the text. The pills are the word-list terms found, with how many
+in brackets. <b>Copy</b> (the two sheets) copies the text, and the pencil <a href='#correct'>corrects</a> it. The pills are the word-list terms found, with how many
 times, e.g. <span style='background:{L['hit'][0]}; color:{theme.on('hit')}'>&nbsp;&#9733; Smith (3)&nbsp;</span>. Click a pill to
 jump to the next place it was found; it is outlined on the photo too. If there are many pills they scroll on their own.</td></tr>
 <tr><td><b>Activity</b></td><td>Everything that has happened, newest at the bottom. Click a line to see all of it and to show
@@ -146,6 +146,26 @@ a loading bar shows in its place. You can carry on working meanwhile.</p>
 found only by the deep read), on the photo, and in Analysis. <b>When it finds a word-list term the fast reader missed, a small
 window pops up</b> listing the page; press Show to see it. It doesn't take the keyboard, so you can keep capturing. This model
 can guess plausibly but wrongly (e.g. a place name), so always check a deep-read find against the photo.</p>
+<p><b>Made-up text.</b> Where the writing is too small, too faint or upside down, this kind of reader does not stop: it writes something
+that looks right. PageTurner keeps how sure it was of each word, and <b>leaves out</b> what it was only guessing at, and what cannot be of the time
+(websites, much later years). Left-out text is not searched or matched. Under the deep read's text, &ldquo;Left out: 3 lines&rdquo; can <b>Show</b> them and
+<b>put back</b> any that are right. This catches most of it, <b>not all</b>: check the photo, and <a href='#correct'>correct or remove</a> what is wrong.
+You can turn leaving out off in Settings, Reading the text.</p>
+<p>Pages deep read by an older version of PageTurner, which sent the writing in too small, are deep read again by themselves when there is nothing else
+to read. Until then their old text stays, with the plainly impossible lines left out.</p>
+
+<a name='correct'></a><h2>Correcting the text</h2>
+<p>Press <b>Correct</b> (the pencil) above the page text. Each line in the box is a line on the page, and the one you are on is outlined on the photo.</p>
+<ul>
+<li><b>Type over</b> a mistake, <b>delete</b> a line that should not be there, or press Enter to <b>add</b> one that was missed.</li>
+<li>The deep read's text has a box of its own. <b>Remove it all</b> takes out everything it wrote for the page.</li>
+<li><b>Save</b> (Ctrl+S) uses the corrected text; <b>Cancel</b> (Esc) leaves it as it was. Going to another page saves too.</li>
+<li>For a single line, <b>right-click</b> it in the page text: <i>Correct this line</i> or <i>Remove this line</i>.</li>
+</ul>
+<p>The corrected text is used everywhere: search, word-list matches, dates, entities, translation, the CSV files and the PDF summary. Corrected lines are marked &#9998;, and
+the page gets a <i>Text corrected</i> tag.</p>
+<p>What the reader read is kept, so nothing is lost: <b>Undo</b> takes back the last change, and <b>Put back what was read</b>, then Save, takes back all of them on that page. If the
+page is read again, your corrections are put on the same lines. Any that no longer fit are listed under the text, never put in the wrong place.</p>
 
 <a name='review'></a><h2>Review</h2>
 <p>Look at any page closely: scroll to zoom, drag to move, double-click to zoom in and out. Under the photo are the page's
@@ -233,8 +253,8 @@ count as one in Entities, Network and searching by meaning, also on pages you ad
 <p><b>Your tags</b> are listed as a kind of their own, on every page you gave them to, read or not. A tag stays separate from a name found on
 the pages, even with the same spelling, until you combine them: combine the tag <i>Tito</i> with the person <i>Tito</i>, and the pages you
 tagged count as mentions. The tag on the page is not changed.</p>
-<p><b>Corrections&hellip;</b> lists what you have changed, and any of it can be taken back. You can also add words that mean the same there. The text
-of the pages is never changed.</p>
+<p><b>Corrections&hellip;</b> lists what you have changed, and any of it can be taken back. You can also add words that mean the same there. This changes names, not the text of the pages; to change that, see
+<a href='#correct'>Correcting the text</a>.</p>
 <p>The deep read makes up names and dates where it cannot read a page. Names that only it has seen are left out unless you tick
 <b>Include deep-read only</b>.</p>
 <h3>Network</h3>
@@ -255,7 +275,8 @@ to within a week, a month, 3 months and a year. This is the time between them, n
 <p>French and German are translated <b>on this computer</b>, after one download (about 225 MB). For other languages, add a <b>DeepL</b>
 key in Settings, Entities and translation. DeepL is a website with a free allowance: when you press <b>Send to DeepL</b>, <b>the
 text of that page is sent to them</b>, and with a free key they may keep it. Nothing is sent unless you press that button, and photos never are.
-Misread words give odd translations, so check anything you rely on.</p>
+Misread words give odd translations, so check anything you rely on. If you then correct the page's text, the sentences you did not touch keep their translation; the others
+say <i>changed since</i>, and translating again does (or sends) only those.</p>
 
 <a name='lists'></a><h2>Word list and file list</h2>
 <p>From the &#9881; menu: <b>Save blank word list and file list templates</b>, fill them in, then <b>Load</b> them.</p>
@@ -316,6 +337,8 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 <tr><td><b>H</b></td><td>Highlight: all / matches / none</td></tr>
 <tr><td><b>I</b></td><td>Start an item on this page</td></tr>
 <tr><td><b>Ctrl+E</b></td><td>Export PDF</td></tr>
+<tr><td><b>Ctrl+S</b>, <b>Esc</b></td><td>While correcting the text: save, or leave it as it was</td></tr>
+<tr><td><b>Tab</b></td><td>To the next button or box; a yellow edge shows where you are</td></tr>
 <tr><td><b>Ctrl+Shift+C</b></td><td>Copy a citation for the page (or the pages selected in Review), like the <b>Cite</b> buttons, e.g. &ldquo;TNA, ABC 12/345,
 War Diary, images 4&ndash;6&rdquo;. Type the reference with its slash (WO 170/692) once, or load a file list, so
 it is quoted properly. The numbers are PageTurner's image numbers, not folio numbers on the documents. Set the
@@ -342,8 +365,9 @@ archive name and layout in Settings.</td></tr>
 <tr><td><b>_names</b></td><td>the names found on each page, and your corrections to them (corrections are also copied to the backup)</td></tr>
 <tr><td><b>_translations</b></td><td>the translations you have made</td></tr>
 <tr><td><b>capture_log.csv</b></td><td>a line for every photo taken</td></tr>
-<tr><td><b>_notes</b>, <b>notes.csv</b></td><td>your notes, tags, pins and items (also copied to the backup)</td></tr>
+<tr><td><b>_notes</b>, <b>notes.csv</b></td><td>your notes, tags, pins, items and corrections to the text (also copied to the backup)</td></tr>
 </table>
+<p>In the lists that open in Excel, <b>ocr_pages.csv</b> also says which terms only the deep read found, and how many lines you have corrected.</p>
 
 <a name='limits'></a><h2>What to be careful about</h2>
 <p>PageTurner helps you find things. It does not replace looking at the photo, and <b>finding nothing does not mean nothing is there</b>.
@@ -351,7 +375,8 @@ Check the photo before you quote, cite or rule anything out.</p>
 <table>
 <tr><td><b>Reading the text</b></td><td>The fast reader is good with clear print and typing, and poor with handwriting, faint carbon copies, stains and
 tables. <i>% read</i> says how sure the reader was, not how much is right: it can be sure and wrong, above all with numbers and names.</td></tr>
-<tr><td><b>Deep read</b></td><td>Better with handwriting, but it guesses. It can write fluent words, names and dates that are not on the page. It is stopped
+<tr><td><b>Deep read</b></td><td>Better with handwriting, but it guesses. It can write fluent words, names and dates that are not on the page. Most of that is
+noticed and left out, not all of it; and now and then a line that was right is left out too. It is stopped
 when it starts repeating itself, so its text of a hard area can end early.</td></tr>
 <tr><td><b>Matches and search</b></td><td>They look in the text that was read, so a misread name can be missed. <i>Maybe</i> and <i>Fuzzy</i> find
 more, with more false finds.</td></tr>
@@ -373,7 +398,7 @@ are translated as they stand. The language is guessed from common words, so shor
 
 <a name='leaving'></a><h2>Before you leave</h2>
 <p>From the &#9881; menu, <b>Before you leave&hellip;</b> checks your work while you can still photograph pages again. Every
-page, original photo and note of <b>every piece</b> is compared, byte for byte, with the backup copy. For the <b>open
+page, original photo, note, correction and translation of <b>every piece</b> is compared, byte for byte, with the backup copy. For the <b>open
 piece</b> it also lists red and amber pages, files missing from the computer, gaps in the page numbers and pages not yet read.
 <b>Copy to the backup</b> copies what is missing or different; a backup copy that differs is renamed and kept, never
 overwritten.</p>
@@ -391,6 +416,10 @@ unread pages are read then.</td></tr>
 <tr><td><b>Low % read</b></td><td>Look at the red outlines: blurry, in shadow or very faint writing reads badly. More even light
 and holding still help; handwriting is often hard to read whatever you do. For faint or stained pages, try
 <b>Image</b> in Review.</td></tr>
+<tr><td><b>The text is wrong</b></td><td><a href='#correct'>Correct it</a>.</td></tr>
+<tr><td><b>&ldquo;Something went wrong&rdquo;</b></td><td>PageTurner carries on where it can. What happened is written in a log: &#9881; menu, <b>Show the log of errors</b>
+(<i>pageturner.log</i> in <code>%LOCALAPPDATA%\\PageTurner</code>). It holds error messages and file names, not the text of your pages, and is not sent
+anywhere. If you report a problem, the last lines of it help most.</td></tr>
 <tr><td><b>Page read sideways or upside down</b></td><td>The reader turns pages it finds sideways or upside down by itself.
 If it gets one wrong, press <b>Rotate</b> until the page is the right way up; it is read again that way.</td></tr>
 </table>

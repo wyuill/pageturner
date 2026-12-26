@@ -1,7 +1,8 @@
-"""The optional files behind Names, Network and Translation: what they are, whether they are here, and fetching them.
+"""The optional files behind Entities, Network and Translation: what they are, whether they are here, and fetching them.
 
 They live beside the deep reader's files (%LOCALAPPDATA%/PageTurner/engines/language), outside the app folder. Every
-download is a plain file from a fixed version on Hugging Face or from GeoNames; nothing about you or your pages is sent.
+download is a plain file: a fixed version from Hugging Face, checked against its published fingerprint, or the current list of places from
+GeoNames; nothing about you or your pages is sent.
 """
 import hashlib
 import io
@@ -26,6 +27,18 @@ MODELS = {
 }
 PARTS = {"names": ("Name finder", 110), "places": ("List of places", 17), "fr": ("French to English", 113),
          "de": ("German to English", 112)}               # name, download size in MB
+SHA = {                                                   # SHA-256 of each file of those versions, as published
+    "names/config.json": "a73a2eccc921bbdea95a94b49a157d3694b5c2abbae7a6f3000e14404a9c31a8",
+    "names/tokenizer.json": "343989712a36cd8b253efeaf8baf6a08b9d2583f78e395e83832e8ee9f8d8ee1",
+    "names/model_quantized.onnx": "caaee70a5518ec7f9e46e5308fcc9263a8c227703a9ce46cf61c69a552349648",
+    "fr/config.json": "6c2851f154d7b88c7767e4fdcf8a5694a36a456bfa6cbcde1b13fdbade3b56f6",
+    "fr/tokenizer.json": "8391785c1a2139e7af4678571ccd8dc654ecbb72e4be186940f65d7c604f0246",
+    "fr/encoder_model_quantized.onnx": "e727cb26ac6bf816394c49671af69c9ae5798868fed1e40849872415dffc1772",
+    "fr/decoder_model_merged_quantized.onnx": "73bc7ac8e29c42e6f212ebcc29a2991d3646a04aabb642c0036aa54b40e4e1a9",
+    "de/config.json": "6754743ec4754957d8552dad869d1314f3af6626b67446ec4cebe5e2fbaa0fc4",
+    "de/tokenizer.json": "8e0fcf45621ea87fa680c7f9969c37a7f819c1f4c7658a2e6e0879b866a14b17",
+    "de/encoder_model_quantized.onnx": "4cedda8f8c89b72a42b3c6cd1e7a27f2de24457093e3bf80cb3e46829641fcd8",
+    "de/decoder_model_merged_quantized.onnx": "4712800584b2d77c2f9e620bf29523e2b20b62f65ade5011ee01780e2b0ea5d3"}
 UA = {"User-Agent": "PageTurner-setup"}
 
 
@@ -49,8 +62,10 @@ def size_text(parts):
     return f"{sum(PARTS[p][1] for p in parts)} MB"
 
 
-def _fetch(url, target, progress):
-    """target: a file path (written whole, or not at all). progress(bytes) may raise to stop."""
+def _fetch(url, target, progress, sha=None):
+    """target: a file path (written whole, or not at all). progress(bytes) may raise to stop. sha: its published fingerprint; a
+    file with another one is not kept."""
+    seen = hashlib.sha256()
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
     try:
@@ -58,10 +73,13 @@ def _fetch(url, target, progress):
             want, got = int(r.headers.get("Content-Length") or 0), 0
             while block := r.read(1 << 18):
                 f.write(block)
+                seen.update(block)
                 got += len(block)
                 progress(len(block))
         if want and got != want:
             raise OSError(f"the download of {target.name} was cut short")
+        if sha and seen.hexdigest() != sha:
+            raise OSError(f"the downloaded file {target.name} is not the one expected, so it was not used")
         part.replace(target)
     finally:
         part.unlink(missing_ok=True)
@@ -90,7 +108,7 @@ def install(cfg, parts, progress=lambda text, done, total: None):
             for file in files:
                 target = root / p / Path(file).name
                 if not target.exists():
-                    _fetch(_HF.format(repo=repo, rev=rev, file=file), target, step)
+                    _fetch(_HF.format(repo=repo, rev=rev, file=file), target, step, SHA[f"{p}/{target.name}"])
         done += PARTS[p][1]
     progress("", total, total)
 
@@ -115,9 +133,7 @@ def install_graphics(cfg, progress=lambda text, done, total: None):
         got += n
         progress("Downloading: deep read on the graphics chip", min(got // 1_000_000, GRAPHICS_MB), GRAPHICS_MB)
     try:
-        _fetch(GRAPHICS_URL, z, step)
-        if hashlib.sha256(z.read_bytes()).hexdigest() != GRAPHICS_SHA:
-            raise OSError("the downloaded file is not the one expected, so it was not used")
+        _fetch(GRAPHICS_URL, z, step, GRAPHICS_SHA)
         shutil.rmtree(new, ignore_errors=True)
         with zipfile.ZipFile(z) as f:
             f.extractall(new)

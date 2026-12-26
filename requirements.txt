@@ -1,11 +1,12 @@
-PySide6>=6.7
-opencv-python>=4.9
-numpy>=1.26
-pillow>=10.0
-rapidocr>=2.0
-onnxruntime>=1.17
-rapidfuzz>=3.0
-openpyxl>=3.1
-img2pdf>=0.5
-tokenizers>=0.22,<1
-pytest>=8.0
+# What PageTurner needs, at the versions it was tested with (Python 3.13). To try newer ones, change a number here and run the tests.
+PySide6-Essentials==6.12.1        # the window (without PySide6-Addons, 170 MB that is not used)
+rapidocr==3.10.1                  # the fast reader; brings opencv-python-headless, so do not add opencv-python: they overwrite each other
+opencv-python-headless==5.1.0.95
+onnxruntime==1.32.0
+numpy==2.5.5
+pillow==13.0.0
+RapidFuzz==4.0.1
+tokenizers==0.23.3
+openpyxl==3.1.5
+img2pdf==0.6.3
+pikepdf==10.18.5                  # the bookmarks in a PDF; img2pdf needs it too

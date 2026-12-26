@@ -17,6 +17,7 @@ def app():
 
 class FakeCtl(QObject):
     deep_queue = Signal(int, str)
+    text_changed = Signal(str, int)
 
     def __init__(self):
         super().__init__()

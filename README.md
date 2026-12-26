@@ -20,8 +20,12 @@ pages mention the names, numbers or units you are looking for.
 - **Deep read (optional).** A slower, more accurate reader (Qwen3-VL 2B, run locally by llama.cpp) re-reads the parts
   the fast reader found hard, mostly handwriting and filled-in forms. It runs in the background only when the fast
   reader is idle. The open piece goes first; when it has nothing left, other pieces are deep read. While it is working on the page you are viewing, the **Page text** heading shows its progress and
-  a rough time left, e.g. *◆ Deep reading now (area 2 of 4) · about 3 min left*. Its text can be wrong, so always
-  check what it reads against the photo.
+  a rough time left, e.g. *◆ Deep reading now (area 2 of 4) · about 3 min left*. A model like this can make text up. What it
+  was only guessing at is left out (and can be shown and put back), but not every mistake is caught, so always check it
+  against the photo.
+- **Correct the text.** Press **Correct** above a page's text to type over mistakes, or remove lines that are not on the page.
+  The corrected text is used everywhere: search, matches, dates, entities, translation and exports. What was read is kept, so
+  it can always be put back.
 - **Review and analysis.** You can go through the pages, accept or reject possible matches, and see every match
   across a piece, or only the terms you tick. Find (Ctrl+F) steps through hits on the photo and in the text, with or
   without similar spellings, and **H** switches the outlines between all, matches only and none. Every page listed can
@@ -61,7 +65,7 @@ there.** Check the photo before you quote, cite or rule anything out.
 - **Reading the text (OCR).** Good with clear print and typing; poor with handwriting, faint carbon copies, stains and
   tables. "% read" is how sure the reader was, not how much is right.
 - **Deep read.** Better with handwriting, but it guesses, and can write fluent words, names and dates that are not on the
-  page.
+  page. Most of this is noticed and left out, not all of it. Correct or remove what is wrong.
 - **Matches and search** look in the text that was read, so a misread name can be missed.
 - **Photo checks and cropping.** Page edges, blur, glare, hands and unturned pages are judged by rules of thumb. A green
   page can still have a fault, and a crop can be wrong. The whole photo is always kept.
@@ -98,7 +102,12 @@ py -3.13 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 ```
 
-To use the deep read, install it as well. This downloads llama.cpp and the Qwen3-VL 2B model, about 2.3 GB. It can then also
+`requirements.txt` gives the exact versions PageTurner was tested with. If you installed an earlier version of PageTurner,
+make the environment afresh, as two of the packages it used (`opencv-python` and `PySide6`) are replaced by smaller ones: close
+PageTurner, delete the `.venv` folder and run the two lines above.
+
+To use the deep read, install it as well. This downloads llama.cpp and the Qwen3-VL 2B model, about 2.3 GB. They are fixed
+versions, and each file is checked against its published fingerprint before it is used. It can then also
 use the graphics chip, which is often faster but made up more on hard areas in a small test: turn that on in Settings, Reading
 the text (another 31 MB).
 
@@ -201,20 +210,25 @@ Photos go to the save folder (default
 | `_originals\` | the photos as taken, so a crop can always be redone |
 | `_replaced\` | photos replaced by a retake |
 | `_export\` | the PDF and its summary |
-| `_notes\`, `notes.csv` | notes, tags, pins and items (in the save folder, not the piece's folder) |
+| `_notes\`, `notes.csv` | notes, tags, pins, items and corrections to the text (in the save folder, not the piece's folder) |
 | `_ocr\`, `ocr_pages.csv`, `matches.csv` | the text read from each page, and every word-list match (`_ocr\_matches.json` only makes starting faster and can be deleted) |
 | `_deep\` | the deep read of each page's hard parts |
 | `_names\` | the names found on each page, and your corrections to them (in the save folder) |
 | `_translations\` | the translations you have made (in the save folder) |
 | `capture_log.csv` | one line for every photo taken |
 
+With a backup folder set, the pages, photos, notes, corrections and translations are copied there too. Errors are written to
+`%LOCALAPPDATA%\PageTurner\pageturner.log` (settings menu, **Show the log of errors**); it never holds the text of your pages.
+
 ## Running the tests
 
 ```bat
-.venv\Scripts\python -m pytest -q
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest -q -n 3
 ```
 
-Some tests use the example photos in `.examples\` and are skipped if that folder is missing.
+`-n 3` runs three at a time; leave it out to run them one by one. Some tests use the example photos in `.examples\` and are
+skipped if that folder is missing. GitHub runs them for every push and pull request (`.github/workflows/tests.yml`).
 
 ## Project layout
 
@@ -228,7 +242,9 @@ Some tests use the example photos in `.examples\` and are skipped if that folder
 | `wordlist.py`, `search.py`, `results.py` | word-list matching, search, and stored results |
 | `notes.py`, `geometry.py` | notes, tags, pins and items; mapping pins between the original photo and the page |
 | `covers.py` | suggesting which pages start a new item |
-| `leaving_check.py` | the "before you leave" check of the backup and unresolved pages |
+| `textfix.py` | your corrections to the text: laid over what was read, and found again when a page is read again |
+| `backup.py`, `leaving_check.py` | what belongs in the backup and copying it; the "before you leave" check |
+| `applog.py` | the log of errors |
 | `dates.py` | finding dates on pages for the date index |
 | `ner.py`, `places.py`, `entities.py`, `name_index.py` | finding names, where places are, putting spellings together and the network, and doing it in the background |
 | `translate.py`, `secret.py` | translation on this computer or by DeepL, and keeping the DeepL key encrypted |

@@ -206,7 +206,10 @@ def test_the_graphics_download_is_checked_before_it_is_used(tmp_path, monkeypatc
     with zipfile.ZipFile(data, "w") as z:
         z.writestr(dr.FILES["server"][1], "program")
     data = data.getvalue()
-    monkeypatch.setattr(lm, "_fetch", lambda url, target, step: target.write_bytes(data))
+
+    class Reply(io.BytesIO):
+        headers = {"Content-Length": str(len(data))}
+    monkeypatch.setattr(lm.urllib.request, "urlopen", lambda *_a, **_k: Reply(data))
     monkeypatch.setattr(lm, "GRAPHICS_SHA", hashlib.sha256(data if whole else b"other").hexdigest())
     monkeypatch.setattr(lm, "_has_graphics", lambda server: chip)
     cfg = {"deep_read_dir": str(tmp_path)}

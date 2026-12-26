@@ -45,6 +45,7 @@ def test_accepting_and_removing_possible_matches(tmp_path):
     assert m["status"] == "HIT" and m["summary"] == "Northfield" and m["removed"] == ["Hartley"]
     assert "accepted in Review" in m["hits"][0]["notes"]
     # kept after a restart, and after the text is read again
+    (tmp_path / "P" / "P_0001.jpg").write_bytes(b"")
     again = results.Results({"base_dir": str(tmp_path)})
     again.terms = hub.terms
     again.load_saved()

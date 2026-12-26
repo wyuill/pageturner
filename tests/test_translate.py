@@ -92,7 +92,8 @@ def test_the_key_is_encrypted_on_disk(tmp_path):
 def test_only_missing_files_are_downloaded(cfg, monkeypatch):
     asked = []
 
-    def fetch(url, target, progress):
+    def fetch(url, target, progress, sha=None):
+        assert sha
         asked.append(target.name)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"x")

@@ -1,85 +1,32 @@
 """The check to run before leaving the reading room, while the documents can still be photographed again.
 
-It confirms that every page, original photo and note of every piece in the save folder has an identical copy in the
+It confirms that every page, original photo, note, correction and translation of every piece in the save folder has an identical copy in the
 backup folder, and lists what is still unresolved in the open piece: red and amber pages, gaps in the page numbers,
 pages whose text has not been read, photos still being processed.
 """
-import hashlib
 import json
-import os
-import re
-import shutil
-from datetime import datetime
 from pathlib import Path
 
-SUBFOLDERS = ("_spreads", "_originals", "_meta")
-
-
-def _digest(path):
-    h = hashlib.sha1()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.digest()
-
-
-def piece_files(base, prefix):
-    """[(file, subfolder within the backup)] that the backup of this piece should hold."""
-    folder = Path(base) / prefix
-    pattern = re.compile(rf"^{re.escape(prefix)}_\d+\.jpe?g$", re.I)
-    out = [(f, "") for f in folder.glob("*.jpg") if pattern.match(f.name)]
-    for sub in SUBFOLDERS:
-        out += [(f, sub) for f in (folder / sub).glob("*.*") if f.suffix.lower() in (".jpg", ".json")]
-    return sorted(out)
+from backup import copy, same, wanted, wanted_all
 
 
 def unsaved_backups(base, backup, prefix):
-    """[(file, its place in the backup)] for files that are missing from the backup or differ from it."""
-    wanted = [(f, Path(backup) / prefix / sub / f.name) for f, sub in piece_files(base, prefix)]
-    notes = Path(base) / "_notes" / f"{prefix}.json"
-    if notes.exists():
-        wanted.append((notes, Path(backup) / "_notes" / notes.name))
-    out = []
-    for src, dst in wanted:
-        try:
-            same = dst.stat().st_size == src.stat().st_size and _digest(dst) == _digest(src)
-        except OSError:
-            same = False
-        if not same:
-            out.append((src, dst))
-    return out
-
-
-def all_pieces(base):
-    """Every piece in the save folder."""
-    root = Path(base)
-    return sorted(d.name for d in root.iterdir() if d.is_dir() and not d.name.startswith("_")) if root.exists() else []
+    """[(file, its place in the backup)] for files of a piece that are missing from the backup or differ from it."""
+    return [(src, dst) for src, dst in wanted(base, backup, prefix) if not same(src, dst)]
 
 
 def not_backed_up(base, backup):
-    """unsaved_backups over every piece."""
-    out = []
-    for prefix in all_pieces(base):
-        out += unsaved_backups(base, backup, prefix)
-    return out
+    """The same for every piece, and what is shared between them."""
+    return [(src, dst) for src, dst in wanted_all(base, backup) if not same(src, dst)]
 
 
 def repair(pairs):
     """Copy each (file, place in the backup). A copy already there that differs is never overwritten: it is renamed
     first, so both versions are kept. An empty file is not copied. Returns how many could not be copied."""
-    failed, stamp = 0, f"{datetime.now():%Y%m%d_%H%M%S}"
+    failed = 0
     for src, dst in pairs:
         try:
-            if src.stat().st_size == 0:
-                raise OSError("the file on this computer is empty")
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            part = dst.with_name(dst.name + ".part")
-            shutil.copy2(src, part)
-            if _digest(part) != _digest(src):
-                raise OSError("the copy does not match")
-            if dst.exists():
-                os.replace(dst, dst.with_name(f"{dst.name}.earlier-{stamp}"))
-            os.replace(part, dst)
+            copy(src, dst)
         except OSError:
             failed += 1
     return failed
@@ -146,7 +93,7 @@ def check(base, backup, prefix, red=(), unread=(), numbers=(), amber=(), waiting
             out.append(("problem", f"{len(bad) - absent} file(s) differ from their backup copy ({names[:200]}). Check which "
                                    "is right. Copying keeps the earlier backup copy too."))
         if not bad:
-            count = sum(len(piece_files(base, p)) for p in all_pieces(base))
+            count = len(wanted_all(base, backup))
             out.append(("ok", f"All {count} files of every piece are in the backup and identical."))
     gone = lost_files(base, prefix)
     if gone:
