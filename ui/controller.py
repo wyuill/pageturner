@@ -253,6 +253,33 @@ class Controller(QObject):
             self.ev.put({"type": "call", "fn": finished})
         threading.Thread(target=go, daemon=True).start()
 
+    def install_graphics(self):
+        """Download what the deep read needs to use the graphics chip, in the background; the option goes off again if it cannot."""
+        if self.installing:
+            self._log("Another download is still going on. Turn the graphics chip on again when it has finished.", "check")
+            self.cfg["deep_read_graphics"] = False
+            return
+        self.installing = True
+
+        def go():
+            error = ""
+            try:
+                language_models.install_graphics(self.cfg, lambda text, done, total: self.ev.put(
+                    {"type": "busy", "text": text, "done": done, "total": total}))
+            except Exception as e:
+                error = str(e) or type(e).__name__
+
+            def finished():
+                self.installing = False
+                self.busy.emit("", 0, 0)
+                if error:
+                    self.cfg["deep_read_graphics"] = False
+                    save_cfg(self.cfg)
+                self._log(f"The deep read cannot use the graphics chip: {error}. It goes on using the processor." if error else
+                          "The deep read will use the graphics chip from the next page.", "check" if error else "ok")
+            self.ev.put({"type": "call", "fn": finished})
+        threading.Thread(target=go, daemon=True).start()
+
     # ------------------------------------------------------------------ book
     def _wait_for_redetect(self):
         """True (and says so) while "re-detect all" is rewriting pages: nothing else may change them meanwhile."""

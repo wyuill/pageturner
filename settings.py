@@ -9,7 +9,7 @@ SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Sett
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
                 "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
-                "deep_read_speeds", "ocr_seconds")
+                "deep_read_speeds", "deep_read_graphics", "ocr_seconds")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device
@@ -54,6 +54,7 @@ DEFAULTS = {
     "ocr_rot180_conf": 0.75,       # if upright OCR confidence is below this, test rotating 180 degrees
     "deep_read": True,             # read the hard parts again in the background with Qwen3-VL 2B (see deep_read.py)
     "deep_read_other": True,       # when the open piece is done, carry on with other pieces
+    "deep_read_graphics": False,   # deep read on the graphics chip (needs a download, see Settings)
     "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
     "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again
     "deep_read_dir": "",           # where llama/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)

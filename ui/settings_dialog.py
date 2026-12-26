@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QWidget)
 
 import deep_read
+import language_models
 import secret
 from phone import PhoneError
 from settings import PRIVATE_KEYS, SHARED_PATH, export_cfg, save_cfg
@@ -280,6 +281,11 @@ class SettingsDialog(QDialog):
         other = check(s, "deep_read_other", "When the open piece is done, deep read other pieces",
                       "Uses the computer while it would otherwise be idle. The open piece always goes first.")
         other.setChecked(bool(c.get("deep_read_other", True)))
+        gpu = check(s, "deep_read_graphics", "Use the graphics chip for the deep read",
+                    "Often faster, and leaves the processor freer. It reads differently: on hard areas it made up more in a small test, so check it "
+                    "against the photo. If it does not work here, the processor is used as before." + ("" if deep_read.graphics_server(c) else f" The first time, {language_models.GRAPHICS_MB} MB is "
+                                            "downloaded from the llama.cpp project on GitHub; nothing about you or your pages is sent."))
+        gpu.setChecked(bool(c.get("deep_read_graphics")))
         cores = os.cpu_count() or 4
         thr = Spin()
         thr.setRange(1, max(1, cores))
@@ -292,6 +298,7 @@ class SettingsDialog(QDialog):
                " After it has read a few pages, the speed measured at each setting you have used is shown here."))
         if not installed:
             dr.setEnabled(False)
+            gpu.setEnabled(False)
             thr.setEnabled(False)
 
         # ---- Lists
@@ -429,7 +436,7 @@ class SettingsDialog(QDialog):
         c["base_dir"], c["backup_dir"] = base, self.backup.text().strip()
         for k in ("auto_crop", "audio_cues", "check_framing", "check_obstruction", "check_blur", "check_duplicate",
                   "pause_on_problem", "pause_on_warning", "wait_for_whole_page", "wait_for_turn", "phone_banner", "deep_read", "deep_read_other",
-                  "suggest_items", "pdf_notes", "find_names"):
+                  "deep_read_graphics",                  "suggest_items", "pdf_notes", "find_names"):
             c[k] = w[k].isChecked()
         try:
             if self.deepl.text().strip() or self.forget.isChecked():
@@ -454,6 +461,8 @@ class SettingsDialog(QDialog):
         c["ocr_engine"] = w["ocr_engine"].currentText()
         c["adb_path"] = w["adb_path"].text().strip() or "adb"
         c["serial"] = w["serial"].text().strip()
+        if c["deep_read_graphics"] and not deep_read.graphics_server(c):
+            self.ctl.install_graphics()
         save_cfg(c)
         self.ctl.names.changed()
         self.ctl.eng.vf = None

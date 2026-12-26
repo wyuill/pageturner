@@ -118,7 +118,9 @@ nothing is lost; pages that were missed are picked up automatically.</p>
 So the parts it struggled with (the {redt} and faint outlines) are read again by a second, slower reader that is much better
 at handwriting (a small AI model, Qwen3-VL, that runs on this computer &mdash; nothing is sent anywhere). It works in the
 background only while the fast reader has nothing to do, at the lowest priority and with a capped share of the computer
-(Settings, Reading the text), so it falls behind during a long session and catches up when you pause or stop.</p>
+(Settings, Reading the text), so it falls behind during a long session and catches up when you pause or stop.
+The same settings show how fast it has been on this computer, and can let it <b>use the graphics chip</b> (a 31 MB download the first
+time), which is often faster but, in a small test, made up more on hard areas.</p>
 <p><b>Changing piece.</b> The open piece always goes first. When you switch, pages still waiting from the last piece stay in the
 queue behind it, and when the open piece has nothing left the deep read carries on with other pieces, the most recently
 photographed first. It can find word-list terms there too; the pop-up names the piece. Turn this off in Settings if you would

@@ -95,7 +95,9 @@ py -3.13 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 ```
 
-To use the deep read, install it as well. This downloads llama.cpp and the Qwen3-VL 2B model, about 2.3 GB:
+To use the deep read, install it as well. This downloads llama.cpp and the Qwen3-VL 2B model, about 2.3 GB. It can then also
+use the graphics chip, which is often faster but made up more on hard areas in a small test: turn that on in Settings, Reading
+the text (another 31 MB).
 
 ```bat
 .venv\Scripts\python tools\get_deep_reader.py

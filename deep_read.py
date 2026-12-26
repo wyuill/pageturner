@@ -60,25 +60,39 @@ def default_threads():
     return max(1, min(4, (os.cpu_count() or 4) // 4))
 
 
-def threads_for(cfg):
-    return int(cfg.get("deep_read_threads") or default_threads())
+GRAPHICS = "graphics"
+
+
+def graphics_server(cfg):
+    """llama.cpp built for the graphics chip (language_models.install_graphics), or None when it is not installed."""
+    p = engine_dir(cfg) / "llama-graphics" / FILES["server"][1]
+    return p if p.exists() else None
+
+
+def setup_for(cfg):
+    """What reads: "graphics" (the graphics chip), or the number of processor threads as text."""
+    if cfg.get("deep_read_graphics") and graphics_server(cfg):
+        return GRAPHICS
+    return str(int(cfg.get("deep_read_threads") or default_threads()))
 
 
 def learnt(cfg):
-    """How fast this computer has read so far: {threads: actual / usual time per area}."""
+    """How fast this computer has read so far: {setup: actual / usual time per area}."""
     out = {}
     try:
         for k, v in dict(cfg.get("deep_read_speeds") or {}).items():
-            out[int(k)] = min(4.0, max(0.25, float(v)))
+            if k == GRAPHICS or str(k).isdigit():
+                out[str(k)] = min(4.0, max(0.25, float(v)))
     except (TypeError, ValueError):
         pass
     return out
 
 
 def measured(cfg):
-    """What has been learnt, for Settings: "2 threads: about 22 seconds for four lines of writing"."""
-    return "; ".join(f"{n} thread{'s' if n != 1 else ''}: about {v * usual_seconds([0, 0, 1, 0.08], 0.02):.0f} seconds"
-                     for n, v in sorted(learnt(cfg).items()))
+    """What has been learnt, for Settings: "2 threads: about 22 seconds; graphics chip: about 15 seconds"."""
+    name = lambda k: "graphics chip" if k == GRAPHICS else f"{k} thread{'s' if k != '1' else ''}"
+    return "; ".join(f"{name(k)}: about {v * usual_seconds([0, 0, 1, 0.08], 0.02):.0f} seconds"
+                     for k, v in sorted(learnt(cfg).items(), key=lambda t: (t[0] == GRAPHICS, len(t[0]), t[0])))
 
 
 # ---------------------------------------------------------------- which parts of a page to read again
@@ -232,7 +246,7 @@ class Server:
         s.close()
         t = str(self.threads)
         cmd = [str(self.paths["server"]), "-m", str(self.paths["model"]), "--mmproj", str(self.paths["mmproj"]),
-               "--host", "127.0.0.1", "--port", str(self.port), "-t", t, "-tb", t, "-ngl", "0",
+               "--host", "127.0.0.1", "--port", str(self.port), "-t", t, "-tb", t, "-ngl", self.paths.get("layers", "0"),
                "--parallel", "1", "-c", "4096"]
         flags = (IDLE_PRIORITY | NO_WINDOW) if os.name == "nt" else 0
         log = open(self.log_path, "w") if self.log_path else subprocess.DEVNULL
@@ -312,8 +326,9 @@ class DeepReader:
         self.focus = None                   # the piece that is open: its pages go before any other piece's
         self.broken, self.restarts = "", 0
         self.stopping = False
-        self.using = 0                      # processor threads the running server uses
-        self.speed = learnt(cfg).get(threads_for(cfg), 1.0)     # actual / usual time per area, learnt as it goes (time estimates)
+        self.using = ""                     # what the running server reads with (see setup_for)
+        self.no_graphics = False            # the graphics chip did not work: the processor is used until PageTurner is restarted
+        self.speed = learnt(cfg).get(setup_for(cfg), 1.0)       # actual / usual time per area, learnt as it goes (time estimates)
         self.thread = threading.Thread(target=self._loop, daemon=True, name="deep-read")
         self.thread.start()
 
@@ -437,18 +452,21 @@ class DeepReader:
                 server.stop()                    # started again when there is something to read
 
     def _ensure_server(self):
-        threads = threads_for(self.cfg)
+        setup = setup_for({**self.cfg, "deep_read_graphics": self.cfg.get("deep_read_graphics") and not self.no_graphics})
         if self.server and self.server.alive():
-            if threads == self.using:
+            if setup == self.using:
                 return True
             self.server.stop()                   # the setting was changed: start again with it
-        self.using, self.speed = threads, learnt(self.cfg).get(threads, self.speed)
+        self.using, self.speed = setup, learnt(self.cfg).get(setup, self.speed)
         log = Path(self.cfg.get("base_dir", ".")) / "_deep" / "server.log"
         try:
             log.parent.mkdir(parents=True, exist_ok=True)
         except Exception:
             log = None
-        self.server = self.server_cls(engine_paths(self.cfg), threads, log)
+        paths = engine_paths(self.cfg)
+        if setup == GRAPHICS:
+            paths = {**paths, "server": graphics_server(self.cfg), "layers": "99"}      # all of the model on the graphics chip
+        self.server = self.server_cls(paths, int(self.cfg.get("deep_read_threads") or default_threads()), log)
         try:
             self.server.start()
             return True
@@ -457,6 +475,11 @@ class DeepReader:
             return False
 
     def _failed(self, why):
+        if self.using == GRAPHICS:               # not a reason to give up: the processor can do it
+            self.no_graphics = True
+            self.server.stop()
+            self.on_state(f"Deep read: the graphics chip did not work ({why}). Using the processor until PageTurner is restarted.")
+            return
         self.restarts += 1
         if self.server:
             self.server.stop()
@@ -506,8 +529,7 @@ class DeepReader:
                 if text:
                     ratio = min(4.0, max(0.25, took / usual_seconds(band, job["line_h"])))
                     self.speed = 0.8 * self.speed + 0.2 * ratio
-                    self.cfg["deep_read_speeds"] = {**{str(k): v for k, v in learnt(self.cfg).items()},
-                                                    str(self.using): round(self.speed, 2)}       # saved with the other settings
+                    self.cfg["deep_read_speeds"] = {**learnt(self.cfg), self.using: round(self.speed, 2)}       # saved with the other settings
                 job["done"].append({"i": i, "band": band, "text": text, "seconds": round(took, 1)})
             with self.lock:
                 finished = self.jobs.get(key) is job and len(job["done"]) == len(job["chunks"])

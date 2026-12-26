@@ -144,10 +144,80 @@ def test_the_model_is_put_away_when_idle_and_comes_back(engine, tmp_path, monkey
         cfg["deep_read_threads"] = 1                             # the setting is changed: used, and timed, from the next page
         r.submit("P", 1, engine, poor_page())
         assert wait_for(lambda: len(got) == 3) and FakeServer.started == before + 2
-        assert r.using == 1 and cfg["deep_read_speeds"]["2"] == round(cfg["deep_read_speeds"]["2"], 2) and cfg["deep_read_speeds"]["1"] < 3.0
+        assert r.using == "1" and cfg["deep_read_speeds"]["2"] == round(cfg["deep_read_speeds"]["2"], 2) and cfg["deep_read_speeds"]["1"] < 3.0
         assert dr.measured(cfg).startswith("1 thread: about ") and "; 2 threads: about " in dr.measured(cfg)
     finally:
         r.stop()
+
+
+class Chip(FakeServer):
+    """A graphics chip that fails to start, or to read."""
+    fail, used = "", []
+
+    def __init__(self, paths, threads, log_path=None):
+        super().__init__(paths, threads, log_path)
+        self.chip = paths.get("layers") == "99"
+        Chip.used.append("chip" if self.chip else "processor")
+
+    def start(self):
+        if self.chip and Chip.fail == "start":
+            raise RuntimeError("no driver")
+        super().start()
+
+    def read(self, img, max_tokens=600):
+        if self.chip and Chip.fail == "read":
+            self.up = False
+            raise ConnectionResetError
+        return super().read(img, max_tokens)
+
+
+@pytest.mark.parametrize("fail", ["", "start", "read"])
+def test_the_graphics_chip_is_used_if_chosen_and_the_processor_if_it_fails(engine, tmp_path, monkeypatch, fail):      # noqa: F811
+    monkeypatch.setattr(dr, "graphics_server", lambda cfg: "chip.exe")
+    Chip.fail, Chip.used = fail, []
+    got, said = [], []
+    cfg = {"base_dir": str(tmp_path), "deep_read_graphics": True, "deep_read_threads": 2, "deep_read_speeds": {"2": 1.5}}
+    r = dr.DeepReader(cfg, lambda *a: got.append(a), on_state=said.append, server_cls=Chip)
+    try:
+        r.submit("P", 1, engine, poor_page())
+        assert wait_for(lambda: got) and len(got[0][2]["chunks"]) == 2
+        assert Chip.used == (["chip", "processor"] if fail else ["chip"])
+        assert r.restarts == 0 and not r.broken and len(said) == bool(fail)
+        assert ("graphics" in cfg["deep_read_speeds"]) == (not fail)
+    finally:
+        r.stop()
+
+
+def test_without_the_download_the_processor_is_used(tmp_path):
+    cfg = {"deep_read_dir": str(tmp_path), "deep_read_graphics": True, "deep_read_threads": 3}
+    assert dr.setup_for(cfg) == "3"
+    (tmp_path / "llama-graphics").mkdir()
+    (tmp_path / "llama-graphics" / dr.FILES["server"][1]).write_text("")
+    assert dr.setup_for(cfg) == "graphics" and dr.setup_for({**cfg, "deep_read_graphics": False}) == "3"
+
+
+@pytest.mark.parametrize("chip, whole", [(True, True), (False, True), (True, False)])
+def test_the_graphics_download_is_checked_before_it_is_used(tmp_path, monkeypatch, chip, whole):
+    import hashlib
+    import io
+    import zipfile
+    import language_models as lm
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as z:
+        z.writestr(dr.FILES["server"][1], "program")
+    data = data.getvalue()
+    monkeypatch.setattr(lm, "_fetch", lambda url, target, step: target.write_bytes(data))
+    monkeypatch.setattr(lm, "GRAPHICS_SHA", hashlib.sha256(data if whole else b"other").hexdigest())
+    monkeypatch.setattr(lm, "_has_graphics", lambda server: chip)
+    cfg = {"deep_read_dir": str(tmp_path)}
+    if chip and whole:
+        lm.install_graphics(cfg)
+        assert dr.graphics_server(cfg)
+    else:
+        with pytest.raises(OSError):
+            lm.install_graphics(cfg)
+        assert dr.graphics_server(cfg) is None
+    assert [p.name for p in tmp_path.iterdir()] == (["llama-graphics"] if chip and whole else [])
 
 
 def test_turning_the_deep_read_off_frees_the_memory_at_once(engine, tmp_path):      # noqa: F811
