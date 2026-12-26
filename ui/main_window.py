@@ -2,7 +2,7 @@
 from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout,
-                               QLabel, QMainWindow, QMenu, QProgressBar, QPushButton, QStackedWidget, QToolButton,
+                               QLabel, QMainWindow, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
 from settings import VERSION, save_cfg
@@ -49,8 +49,8 @@ class MainWindow(QMainWindow):
         name.setStyleSheet("font-size: 15pt; font-weight: 800;")
         hl.addWidget(name)
         hl.addSpacing(16)
-        bl = QLabel("Piece:")
-        bl.setObjectName("muted")
+        bl = QLabel("Piece")
+        bl.setObjectName("bookLabel")
         hl.addWidget(bl)
         self.book = QComboBox()
         self.book.setObjectName("book")
@@ -67,7 +67,10 @@ class MainWindow(QMainWindow):
         self.book.view().setTextElideMode(Qt.TextElideMode.ElideRight)
         self.book.currentIndexChanged.connect(lambda _i: self._book_to_start())
         self.book.lineEdit().editingFinished.connect(self._book_to_start)
-        hl.addWidget(self.book)
+        self.book.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.book.setMaximumWidth(620)
+        bl.setBuddy(self.book)
+        hl.addWidget(self.book, 100)                # takes the space there is, and the tabs move along
         hl.addSpacing(18)
         self.tabs = QButtonGroup(self)
         self.workspaces = []
@@ -80,7 +83,7 @@ class MainWindow(QMainWindow):
             self.tabs.addButton(b, i)
             hl.addWidget(b)
         self.tabs.idClicked.connect(self.show_workspace)
-        hl.addStretch()
+        hl.addStretch(1)
         self._last_step = None
         self.busy_lbl = QLabel()
         self.busy_lbl.setObjectName("muted")

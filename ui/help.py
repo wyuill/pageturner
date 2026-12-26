@@ -195,6 +195,8 @@ puts the pages back (until PageTurner is closed; pages you have changed since ar
 <table>
 <tr><td><b>Search</b></td><td>Find a name, number or word in the text (Ctrl+F). <i>Similar spellings</i> also finds words read with
 small mistakes or that sound alike (Smith / Smyth). <i>All pieces</i> searches everything in the save folder.
+Your notes, tags, pin notes and item titles are searched too: a blue label (<b>In your note</b>, <b>Your tag</b>) shows when the
+words are yours and not on the page.
 <i>Also search by meaning</i> uses the names and dates found on the pages, so you need not think of every way of writing something:
 <b>Apulia</b> also finds Bari, <b>March 1945</b> also finds 12.3.45, <b>Leghorn</b> also finds Livorno. The two sliders widen it:
 with <i>Places</i> at Region, <b>Bari</b> finds everywhere in Apulia; with <i>Dates</i> at <i>within a month</i>, <b>12 March 1945</b> finds
@@ -202,11 +204,14 @@ with <i>Places</i> at Region, <b>Bari</b> finds everywhere in Apulia; with <i>Da
 <tr><td><b>Matches</b></td><td>Every word-list match, shown in the sentence it was found in, with a picture of the page. Press <b>All terms</b> to tick just
 the ones you want to see.</td></tr>
 <tr><td><b>Full text</b></td><td>All the text of the piece, page by page. <i>Save as text file</i> writes it to one file.</td></tr>
-<tr><td><b>Dates</b></td><td>Every date written on the pages, in date order, so you can go straight to (say) 6 June 1944.
+<tr><td><b>Dates</b></td><td>Every date written on the pages, in date order. Under <b>Show</b> choose a year, or <i>On</i>, <i>Before</i>,
+<i>On or before</i>, <i>After</i>, <i>On or after</i>, <i>Between</i> or <i>Around</i>, and type a day, a month or a year (6 June 1944, 6/6/44, June 1944, 1944).
+A month or year counts as all of it, <i>Between</i> includes both ends, and either end can be left empty. A page that says only
+&ldquo;June 1944&rdquo; may or may not be before 6 June: tick <b>Include uncertain</b> to see those too.
 Day before month. A date without a year (12 Mar) is listed
 only where the page gives exactly one year elsewhere, and is marked as assumed; so a date missing here may still be in the diary. Read errors happen, so check against the photo.</td></tr>
-<tr><td><b>Names</b></td><td>The people, places, organisations and dates found on the pages, with their different spellings put
-together. Click one to see every mention.</td></tr>
+<tr><td><b>Entities</b></td><td>The people, places, organisations and dates found on the pages, with their different spellings put
+together, and your tags. Click one to see every mention.</td></tr>
 <tr><td><b>Network</b></td><td>Which names join which documents, as a picture.</td></tr>
 <tr><td><b>Translation</b></td><td>A page's text beside its English translation.</td></tr>
 </table>
@@ -214,19 +219,27 @@ together. Click one to see every mention.</td></tr>
 <p>Click a page picture or name to open it big, with its text beside it. Use <b>Previous</b> / <b>Next</b> (or &larr; &rarr;) to move
 through the list, and <b>Open in Review</b> to fix it.</p>
 
-<h3>Names</h3>
+<h3>Entities</h3>
 <p>Names are looked for in the background when nothing is waiting to be read, about a second a page. A small language model finds
 them, helped by ranks (<i>Lt. Col. Smith</i>), unit numbers and your word list, and places are looked up in a list of the world's
 towns. For this, press <b>Download</b> at the top of the tab once (about 130 MB); it all runs on this computer. Without it, only
 ranks, unit numbers and your word list are used.</p>
 <p>It works from text that is often misread, so <b>names are missed, and some are wrong</b>. Use it to find pages, then check the
-photo. <b>Right-click a name</b> to say it is the same as another, is really a place (or person, or organisation), or is not a name
-at all. <b>Corrections&hellip;</b> lists what you have changed, and any of it can be taken back.</p>
+photo. <b>Right-click a name</b> to say it is really a place (or person, or organisation), or is not a name at all.</p>
+<p><b>Combining.</b> When two or more names are the same thing under different spellings, or different words, select them (hold Ctrl to choose several)
+and press <b>Combine&hellip;</b>, then choose what to call them. With one selected, you choose or type what it is the same as. They then
+count as one in Entities, Network and searching by meaning, also on pages you add later. If just one word is different
+(<i>Laibach Garrison</i>, <i>Ljubljana Garrison</i>), you can tick a box to treat that word as the other in every name too.</p>
+<p><b>Your tags</b> are listed as a kind of their own, on every page you gave them to, read or not. A tag stays separate from a name found on
+the pages, even with the same spelling, until you combine them: combine the tag <i>Tito</i> with the person <i>Tito</i>, and the pages you
+tagged count as mentions. The tag on the page is not changed.</p>
+<p><b>Corrections&hellip;</b> lists what you have changed, and any of it can be taken back. You can also add words that mean the same there. The text
+of the pages is never changed.</p>
 <p>The deep read makes up names and dates where it cannot read a page. Names that only it has seen are left out unless you tick
 <b>Include deep-read only</b>.</p>
 <h3>Network</h3>
 <p>White pages are documents. Each kind of name has its own colour and shape: people are circles, places diamonds, organisations
-squares, dates triangles. A <b>bigger</b> shape is mentioned more often, and a <b>thicker</b> line means more mentions in that
+squares, dates triangles, your tags luggage labels. Your tags are shown first, then the names mentioned most. A <b>bigger</b> shape is mentioned more often, and a <b>thicker</b> line means more mentions in that
 document. Click a shape to see what it joins and every mention of it. Scroll to zoom, drag to move.</p>
 <ul>
 <li><b>Places</b> and <b>Dates</b> sliders: how near two must be to count as the same. At <i>Region</i>, Bari and Brindisi are
@@ -234,13 +247,13 @@ both Apulia; at <i>Wider region</i>, both are Southern Europe. Today's borders a
 Yugoslavia at <i>Wider region</i>. Dates go from <i>same day</i>
 to within a week, a month, 3 months and a year. This is the time between them, not the calendar: at <i>within a month</i>, 20 December
 1944 and 5 January 1945 go together, and no group covers more than a month. The dates it covers are its name.</li>
-<li><b>Documents</b>: pieces, the items you marked in Review, or single pages.</li>
-<li><b>Names joined to each other</b>: a thicker line means more pages with both names on them.</li>
+<li><b>By</b>: what counts as one document: pieces, the items you marked in Review, or single pages.</li>
+<li><b>Joined to each other</b>: a thicker line means more pages with both names on them.</li>
 <li><b>Only names in 2 or more documents</b>: untick it to see names that join nothing.</li>
 </ul>
 <h3>Translation</h3>
 <p>French and German are translated <b>on this computer</b>, after one download (about 225 MB). For other languages, add a <b>DeepL</b>
-key in Settings, Names and translation. DeepL is a website with a free allowance: when you press <b>Send to DeepL</b>, <b>the
+key in Settings, Entities and translation. DeepL is a website with a free allowance: when you press <b>Send to DeepL</b>, <b>the
 text of that page is sent to them</b>, and with a free key they may keep it. Nothing is sent unless you press that button, and photos never are.
 Misread words give odd translations, so check anything you rely on.</p>
 
@@ -345,8 +358,8 @@ more, with more false finds.</td></tr>
 <tr><td><b>Photo checks and cropping</b></td><td>Page edges, blur, glare, hands and pages not turned are judged by rules of thumb. Paper much like
 the desk, thin or torn paper, folds and dark margins can be cropped wrongly. Forms that look alike can be taken for the same page.
 A green page can still have a fault. The whole photo is always kept.</td></tr>
-<tr><td><b>Names</b></td><td>Some are missed, some are wrong, and two people with the same name are put together. Unusual spellings may stay apart until you
-join them.</td></tr>
+<tr><td><b>Entities</b></td><td>Some names are missed, some are wrong, and two people with the same name are put together. Unusual spellings may stay apart until you
+combine them.</td></tr>
 <tr><td><b>Places</b></td><td>Only towns and villages of about 500 people or more are known, not farms, hills, rivers or map references. Where several
 places share a name, a big one, or one in the country these documents mention most, is chosen. Areas are <b>today's</b>
 boundaries, not those of the time. County, Region and so on are those areas, not distances: two villages a mile apart across a

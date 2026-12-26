@@ -105,6 +105,42 @@ def near(key, first, last):
     return first <= a and b <= last
 
 
+def parse(text):
+    """(first day, last day, label) of a date you type: "6 June 1944", "6/6/44", "1944-06-06", "June 1944" or "1944". Else None."""
+    text = " ".join(text.split())
+    if re.fullmatch(r"(?:18|19|20)\d\d", text):
+        return date(int(text), 1, 1).toordinal(), date(int(text), 12, 31).toordinal(), text
+    iso = re.fullmatch(r"((?:18|19|20)\d\d)-(\d\d?)(?:-(\d\d?))?", text)
+    key = _make(iso[1], int(iso[2]), int(iso[3] or 0)) if iso else next(
+        (k for k, a, b in find_dates(text) if b - a >= 0.8 * len(text) and not re.search(r"\d", text[:a] + text[b:])), None)
+    return (*span(key), label(key)) if key else None
+
+
+# the ways to choose dates in the Dates tab
+FILTERS = (("all", "All dates"), ("year", "In the year"), ("on", "On"), ("before", "Before"), ("until", "On or before"), ("after", "After"),
+           ("from", "On or after"), ("between", "Between"), ("around", "Around"))
+EVER = (1, date.max.toordinal())
+
+
+def window(how, one=None, two=None, give=0):
+    """(first, last) day wanted, for a way in FILTERS and the dates typed, each (first, last, ...) or None if left blank.
+    A month or year typed is all of it: before June 1944 is up to 31 May, and between includes both ends."""
+    if how == "between":
+        if one and two and one[0] > two[0]:
+            one, two = two, one
+        return one[0] if one else EVER[0], two[1] if two else EVER[1]
+    if how == "all" or not one:
+        return EVER
+    return {"before": (EVER[0], one[0] - 1), "until": (EVER[0], one[1]), "after": (one[1] + 1, EVER[1]), "from": (one[0], EVER[1]),
+            "around": (one[0] - give, one[1] + give)}.get(how, (one[0], one[1]))
+
+
+def might(key, first, last):
+    """Whether a date could fall in these days, though it need not: "June 1944" might be before 6 June 1944."""
+    a, b = span(key)
+    return a <= last and b >= first and not near(key, first, last)
+
+
 def _span_label(first, last):
     a, b = date.fromordinal(first), date.fromordinal(last)
     if a.day == 1 and date.fromordinal(last + 1).day == 1:                      # whole months

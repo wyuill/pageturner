@@ -193,7 +193,7 @@ class TranslationTab(_Tab):
     def _online(self):
         key = secret.load("deepl")
         if not key:
-            QMessageBox.information(self, "DeepL", "Add your DeepL key first, in Settings, Names and translation.\n\nA free key (DeepL API Free) "
+            QMessageBox.information(self, "DeepL", "Add your DeepL key first, in Settings, Entities and translation.\n\nA free key (DeepL API Free) "
                                     "comes with an account at deepl.com and has a monthly allowance.")
             return
         if not self.ctl.cfg.get("deepl_agreed"):

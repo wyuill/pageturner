@@ -1,6 +1,9 @@
 """Choosing several terms from a list: a button that drops down a list of tick boxes with a filter. Nothing ticked = all."""
-from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, Qt, Signal
+from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
+
+from ui import theme
 
 
 class TermPicker(QPushButton):
@@ -11,6 +14,8 @@ class TermPicker(QPushButton):
         self.every, self.some = every, some
         self.counts, self.chosen = {}, set()
         self.setMinimumWidth(200)
+        self.setObjectName("select")                 # looks like the other drop-downs
+        self.arrow = QPixmap(str(theme.CHEVRON))
         self.setToolTip("Tick the terms to show. With none ticked, all are shown.")
         self.box = QFrame(self, Qt.WindowType.Popup)
         self.box.setObjectName("panel")
@@ -69,7 +74,14 @@ class TermPicker(QPushButton):
 
     def _say(self):
         text = self.every if not self.chosen else next(iter(self.chosen)) if len(self.chosen) == 1 else f"{len(self.chosen)} {self.some}"
-        self.setText(f"{text}  \u25be")
+        self.setText(text)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawPixmap(QRect(self.width() - 26, (self.height() - 16) // 2, 16, 16), self.arrow)
+        p.end()
 
     def _open(self):
         self._was = {i: self.list.item(i).checkState() for i in range(self.list.count())}

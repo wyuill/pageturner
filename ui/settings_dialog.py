@@ -310,10 +310,10 @@ class SettingsDialog(QDialog):
         s.add("File list (Excel)", _path_row(self.files, "Order plan spreadsheet", False, "Excel (*.xlsx)"),
               "Optional: a spreadsheet with a \u201cReference\u201d column. Its entries appear in the Piece box.")
 
-        # ---- Names and translation
-        s = section("Names and translation")
+        # ---- Entities and translation
+        s = section("Entities and translation")
         fn = check(s, "find_names", "Find people, places, organisations and dates in the background",
-                   "For Analysis: Names, Network and searching by meaning. Runs on this computer, when it has nothing else to read.")
+                   "For Analysis: Entities, Network and searching by meaning. Runs on this computer, when it has nothing else to read.")
         fn.setChecked(bool(c.get("find_names", True)))
         self.deepl = QLineEdit()
         self.deepl.setEchoMode(QLineEdit.EchoMode.Password)

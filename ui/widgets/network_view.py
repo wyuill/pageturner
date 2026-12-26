@@ -83,7 +83,7 @@ def _spread(pos, half, above, below, rounds=300):
 
 def shape(kind, r):
     """Each kind has its own shape, so colour is never the only sign: person round, place a diamond, organisation square,
-    date a triangle, document a page."""
+    date a triangle, tag a luggage label, document a page."""
     p = QPainterPath()
     if kind == "place":
         s = r * 1.2
@@ -93,6 +93,8 @@ def shape(kind, r):
     elif kind == "date":
         s = r * 1.25
         p.addPolygon(QPolygonF([QPointF(0, -s), QPointF(s, s * .75), QPointF(-s, s * .75), QPointF(0, -s)]))
+    elif kind == "tag":
+        p.addPolygon(QPolygonF([QPointF(r * x, r * y) for x, y in ((-1.25, 0), (-.5, -.8), (1.15, -.8), (1.15, .8), (-.5, .8), (-1.25, 0))]))
     elif kind == "document":
         p.addRect(QRectF(-r * .75, -r, r * 1.5, r * 2))
     else:
@@ -222,7 +224,7 @@ class NetworkView(QGraphicsView):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
         self.setBackgroundBrush(QColor(theme.VIEW_BG))
-        self.setAccessibleName("Network of names and documents. The Names tab has the same information as a list.")
+        self.setAccessibleName("Network of names and documents. The Entities tab has the same information as a list.")
         self.items_, self.lines, self.places, self.chosen, self.zoom, self._down = {}, [], {}, "", 1.0, None
         self._fitted = False
 

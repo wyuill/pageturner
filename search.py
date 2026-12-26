@@ -102,24 +102,26 @@ def find_hits(query, pages, fuzzy=True):
 
 def search_pages(query, pages, fuzzy=True):
     """pages: iterable of (prefix, n, ocr dict). Returns results sorted best first:
-    [{"prefix", "n", "score", "tag", "line", "boxes": [{"box", "strength": "SEARCH"}]}]"""
+    [{"prefix", "n", "score", "tag", "line", "boxes": [{"box", "strength": "SEARCH"}], "source", "sources"}]. A line can have
+    a "source" ("note", "tag"...): that of the best line, and those of every line found, are given back."""
     q = query.strip().lower()
     if not q:
         return []
     out = []
     for prefix, n, ocr in pages:
-        best, best_line, best_tag, boxes, matched = 0, "", "", [], 0
+        best, best_line, best_tag, boxes, matched, source, sources = 0, "", "", [], 0, "", []
         for l in ocr.get("lines", []):
             sc, tag = score_line(q, l["text"], fuzzy)
             if sc:
                 matched += 1
+                sources.append(l.get("source", ""))
                 boxes += [{"box": span_box(l, a, b), "strength": "SEARCH"} for a, b in line_spans(q, l["text"], fuzzy)] \
                     or [{"box": l["box"], "strength": "SEARCH"}]
                 if sc > best:
-                    best, best_line, best_tag = sc, l["text"], tag
+                    best, best_line, best_tag, source = sc, l["text"], tag, sources[-1]
         if best:
             out.append({"prefix": prefix, "n": n, "score": best, "tag": best_tag, "line": best_line, "boxes": boxes,
-                        "lines": matched})
+                        "lines": matched, "source": source, "sources": list(dict.fromkeys(sources))})
     out.sort(key=lambda r: (-r["score"], r["prefix"], r["n"]))
     return out
 

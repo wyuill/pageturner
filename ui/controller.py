@@ -120,7 +120,10 @@ class Controller(QObject):
         self.translating = None           # (page, sentences done, sentences) while the Translation tab is at work
         for s in (self.page_updated, self.page_removed, self.pages_reset, self.pages_changed, self.text_changed):
             s.connect(self._names_soon)
-        self._names_timer = QTimer(self, singleShot=True, interval=3000, timeout=self.names.changed)
+        self._names_timer = QTimer(self, singleShot=True, interval=3000, timeout=self._look_for_names)
+        self._tags_timer = QTimer(self, singleShot=True, interval=800, timeout=lambda: self.names.set_tags(self.page_tags()))
+        self.notes_changed.connect(lambda _n: self._tags_timer.start())
+        self._item_starts = {}            # other pieces: (item starts, pages) -> which page each item starts on
         self._notes_csv = QTimer(self, singleShot=True, interval=1500, timeout=self.write_notes_csv)
 
     # ------------------------------------------------------------------ lifecycle
@@ -191,7 +194,7 @@ class Controller(QObject):
         if self._stopping:
             return
         self.names.start()
-        self.names.changed()
+        self._look_for_names()
         self.pages_changed.emit()                                # for lists that cover every piece
         if self._backlog_wanted:
             threading.Thread(target=self.ocr_backlog, kwargs={"quiet": True}, daemon=True).start()
@@ -219,6 +222,19 @@ class Controller(QObject):
         self.names.first = self.eng.prefix
         if not self._names_timer.isActive():
             self._names_timer.start()
+
+    def _look_for_names(self):
+        self.names.tags = self.page_tags()
+        self.names.changed()
+
+    def page_tags(self):
+        """{(piece, n): [tags]} of every piece, which are listed with the names found."""
+        out = {}
+        for prefix in self.notes.pieces():
+            for n, e in self._noted_pages(prefix):
+                if e.get("tags"):
+                    out[(prefix, n)] = list(e["tags"])
+        return out
 
     def correct_names(self, changes):
         """Your corrections to the names found. Returns the changes that would undo them, or None if they were not saved."""
@@ -1579,14 +1595,35 @@ class Controller(QObject):
 
     def note_texts(self, prefix):
         """{page number: [note, tags, pin notes]} for searching."""
-        doc = self.notes.doc(prefix)["pages"]
-        numbers = {u: n for n, u in self.uid_map().items()} if prefix == self.eng.prefix else {}
+        return {n: [t for t in [e.get("note", ""), " ".join(e.get("tags", []))] + [p.get("note", "") for p in e.get("pins", [])] if t]
+                for n, e in self._noted_pages(prefix)}
+
+    def _noted_pages(self, prefix):
+        """[(page number, its notes)] of any piece."""
+        here = prefix == self.eng.prefix
+        numbers = {u: n for n, u in self.uid_map().items()} if here else {}
+        pages = [(numbers.get(uid) if here else e.get("n"), e) for uid, e in self.notes.doc(prefix)["pages"].items()]
+        return [(n, e) for n, e in pages if n is not None]
+
+    def added_texts(self, prefix):
+        """{page number: [(where it is, text)]} of what you have added: "note", "tag", "pin" and "item" (its title)."""
         out = {}
-        for uid, e in doc.items():
-            n = numbers.get(uid, None if prefix == self.eng.prefix else e.get("n"))
-            if n is not None:
-                out[n] = [t for t in [e.get("note", ""), " ".join(e.get("tags", []))]
-                          + [p.get("note", "") for p in e.get("pins", [])] if t]
+        for n, e in self._noted_pages(prefix):
+            out[n] = [(w, t) for w, t in [("note", e.get("note", ""))] + [("tag", t) for t in e.get("tags", [])]
+                      + [("pin", p.get("note", "")) for p in e.get("pins", [])] if t.strip()]
+        items = {i["start_uid"]: i["title"] for i in self.notes.items(prefix)}
+        if items:
+            if prefix == self.eng.prefix:
+                numbers = {u: n for n, u in self.uid_map().items()}
+            else:                                                # looked up once, as it means opening a file for each page
+                ns = [n for p, n in self.hub.pages.copy() if p == prefix]
+                key = (prefix, tuple(items), len(ns))
+                if key not in self._item_starts:
+                    self._item_starts[key] = {load_meta(self.cfg["base_dir"], prefix, n).get("uid"): n for n in ns}
+                numbers = self._item_starts[key]
+            for uid, title in items.items():
+                if numbers.get(uid) is not None:
+                    out.setdefault(numbers[uid], []).append(("item", title))
         return out
 
     def _rematch_piece(self):

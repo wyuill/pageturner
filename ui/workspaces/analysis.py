@@ -1,6 +1,6 @@
 """Analysis: tools that work on the text of the pages that have been read.
 
-Tabs: Search · Matches (every word-list match in its sentence) · Full text · Dates · Names and Network
+Tabs: Search · Matches (every word-list match in its sentence) · Full text · Dates · Entities and Network
 (names_tabs.py) · Translation (translation_tab.py). Every list shows a thumbnail beside each page; click it (or the page name) to open the
 page big with its text, and move to the pages before and after. Under each row: copy its text, tag its page, cite it.
 
@@ -28,6 +28,10 @@ from ui.widgets.text_panel import plain_text
 from ui.workspaces.base import Workspace
 
 THUMB_W, THUMB_H = 78, 105
+# what you added to a page yourself: (shown where a search finds it, the same when the page's own text is shown)
+ADDED = {"note": ("In your note", "also in your note"), "tag": ("Your tag", "also your tag"), "pin": ("In your pin note", "also in your pin note"),
+         "item": ("Item title", "also the item's title")}
+NOTHING_YET = "Searches the text of pages that have been read, and your notes, tags, pin notes and item titles. Click a page to open it."
 DRAW = 40                   # rows drawn at first, and again each time the end of them is reached
 
 
@@ -267,7 +271,7 @@ class SearchTab(_Tab):
             self.meaning.toggled.connect(w.setEnabled)
         near.addStretch()
         self.lay.insertLayout(1, near)
-        self.info.setText("Only pages whose text has been read can be searched. Click a page to see it with its text.")
+        self.info.setText(NOTHING_YET)
         self.timer = QTimer(self, singleShot=True, interval=250, timeout=self.refresh)
         self.q.textChanged.connect(lambda _t: self.timer.start())
         self.q.returnPressed.connect(self.refresh)
@@ -284,7 +288,7 @@ class SearchTab(_Tab):
         q = self.q.text().strip()
         self.start_rows()
         if not q:
-            self.info.setText("Only pages whose text has been read can be searched. Click a page to see it with its text.")
+            self.info.setText(NOTHING_YET)
             self.list.set_rows("")
             return
         with self.ctl.hub.lock:
@@ -292,15 +296,17 @@ class SearchTab(_Tab):
             pages = [(pfx, n, {"lines": pg["ocr"]["lines"] + (pg.get("deep") or {}).get("lines", [])})
                      for (pfx, n), pg in self.ctl.hub.pages.items() if self.all.isChecked() or pfx == self.ctl.eng.prefix]
         found = {(pfx, n): o for pfx, n, o in pages}
-        for pfx in ({p for p, _n in found} | {self.ctl.eng.prefix}) - {""}:
-            for n, texts in self.ctl.note_texts(pfx).items():       # your notes, tags and pin notes
+        for pfx in ({self.ctl.eng.prefix} | set(self.ctl.notes.pieces() if self.all.isChecked() else ())) - {""}:
+            for n, texts in self.ctl.added_texts(pfx).items():
                 o = found.setdefault((pfx, n), {"lines": []})
-                o["lines"] = o["lines"] + [{"text": t, "box": [0, 0, 0, 0]} for t in texts]
+                o["lines"] = o["lines"] + [{"text": t, "box": [0, 0, 0, 0], "source": where} for where, t in texts]
         pages = [(pfx, n, o) for (pfx, n), o in found.items()]
         res = search_pages(q, pages, self.fuzzy.isChecked())
         meant, more_pages = self._by_meaning(q, res, {(p, n) for p, n, _o in pages})
         self.info.setText((f"\u201c{q}\u201d taken as {meant}, which adds {more_pages} page{'s' if more_pages != 1 else ''}. " if more_pages else "")
-                          + f"{len(res)} page{'s' if len(res) != 1 else ''} found in {len(pages)} read page{'s' if len(pages) != 1 else ''}.")
+                          + f"{len(res)} page{'s' if len(res) != 1 else ''} found in {len(pages)} page{'s' if len(pages) != 1 else ''}"
+                          + (f", {yours} of them in what you added (notes, tags and titles)." if (
+                              yours := sum(any(r["sources"]) for r in res)) else "."))
         out = []
         for r in res:
             key = (r["prefix"], r["n"])
@@ -314,6 +320,11 @@ class SearchTab(_Tab):
             if r.get("meant"):
                 a, b = r["meant"]
                 text = mark(line, a, b)
+            if r["source"]:                                  # not on the page itself: say so, plainly
+                tag = f" &nbsp;<span style='background:{theme.SEARCH_C}; color:white; font-weight:700'>&nbsp;{ADDED[r['source']][0]}&nbsp;</span>" + tag
+            tag += "".join(f" <span style='color:{theme.MUTED}'>\u00b7 {ADDED[s][1]}</span>" for s in r["sources"] if s and s != r["source"])
+            if r["source"] and "" in r["sources"]:
+                tag += f" <span style='color:{theme.MUTED}'>\u00b7 also on the page</span>"
             more = f" <span style='color:{theme.MUTED}'>\u00b7 {r['lines']} lines</span>" if r["lines"] > 1 else ""
             out.append(partial(self.page_row, i, f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, r['prefix'])}"
                                f"Page {r['n']}</b></a>{tag}{more}<br>{text}"))
@@ -325,7 +336,7 @@ class SearchTab(_Tab):
         if not self.meaning.isChecked():
             return "", 0
         ix = self.ctl.names
-        meant, mentions = entities.related(q, ix.names, ix.gaz, self.place.value(), self.date.value())
+        meant, mentions = entities.related(q, ix.names, ix.gaz, self.place.value(), self.date.value(), ix.same)
         exact = {(r["prefix"], r["n"]) for r in res if r["tag"] == "exact"}
         by = {}
         for m in mentions:
@@ -333,16 +344,23 @@ class SearchTab(_Tab):
                 by.setdefault((m[0], m[1]), []).append(m)
         new = []
         for (prefix, n), ms in sorted(by.items()):
-            pg = self.ctl.hub.get(prefix, n)
-            boxes, first = [], None
+            pg = self.ctl.hub.get(prefix, n) or {"ocr": {"lines": []}}
+            boxes, first, sources = [], None, []
             for _p, _n, where, li, a, b, text in ms:
+                if where == "tag":
+                    sources.append("tag")
+                    continue
                 lines = (pg.get("deep") or {}).get("lines", []) if where == "deep" else pg["ocr"]["lines"]
                 if li < len(lines) and lines[li]["text"][a:b] == text:
                     boxes.append({"box": span_box(lines[li], a, b), "strength": "SEARCH"})
                     first = first or (lines[li]["text"], a, b, text)
+                    sources.append("")
+            if first is None and sources:
+                text = next(m[6] for m in ms if m[2] == "tag")
+                first = (text, 0, len(text), text)
             if first:
                 new.append({"prefix": prefix, "n": n, "score": 95, "tag": first[3], "line": first[0], "meant": first[1:3], "boxes": boxes,
-                            "lines": len(boxes)})
+                            "lines": len(boxes), "source": "" if boxes else "tag", "sources": list(dict.fromkeys(sources))})
         added = {(r["prefix"], r["n"]) for r in new}
         res[:] = [r for r in res if r["tag"] == "exact"] + new + [r for r in res if r["tag"] != "exact" and (r["prefix"], r["n"]) not in added]
         return meant, len(new)
@@ -418,37 +436,108 @@ class DatesTab(_Tab):
 
     def __init__(self, ctl, main):
         super().__init__(ctl, main)
+        self.how = QComboBox()
+        for key, words in dates.FILTERS:
+            self.how.addItem(words, key)
+        self.how.setMaxVisibleItems(len(dates.FILTERS))
+        self.how.setAccessibleName("Which dates to show")
+        self.how.setToolTip("<b>Before</b> and <b>After</b> leave out the date you type; <b>Between</b> includes both ends, and can be left open "
+                            "at either.<br>A month or a year is all of it: before June 1944 is up to 31 May 1944.")
         self.year = QComboBox()
-        self.year.setToolTip("Show one year only")
-        self.year.currentIndexChanged.connect(lambda _i: self.refresh() if not self._filling else None)
-        self._filling = False
+        self.year.setAccessibleName("Year")
+        self.one, self.two = QLineEdit(), QLineEdit()
+        for box, name in ((self.one, "Date"), (self.two, "Second date")):
+            box.setAccessibleName(name)
+            box.setPlaceholderText("e.g. 6 June 1944")
+            box.setToolTip("A day, a month or a year: 6 June 1944, 6/6/44, June 1944 or 1944")
+            box.setClearButtonEnabled(True)
+            box.setMaximumWidth(210)
+            box.textChanged.connect(lambda _t: self._typed.start())
+        self.joined = QLabel("and")
+        self.give = QComboBox()
+        for days, words in ((3, "give or take 3 days"), (7, "give or take a week"), (14, "give or take 2 weeks"), (31, "give or take a month"),
+                            (92, "give or take 3 months")):
+            self.give.addItem(words, days)
+        self.give.setCurrentIndex(1)
+        self.give.setAccessibleName("How far either side")
+        self.maybe = QCheckBox("Include uncertain")
+        self.maybe.setToolTip("Also list dates that give only a month, when just part of that month is in the time you chose")
         self.all = QCheckBox("All pieces")
         self.all.setToolTip("List dates from every piece in the save folder")
-        self.all.toggled.connect(lambda _b: self.refresh())
-        self.top.addWidget(QLabel("Year:"))
-        self.top.addWidget(self.year)
-        self.top.addWidget(self.all)
+        self._typed = QTimer(self, singleShot=True, interval=350, timeout=self._show)
+        self.found, self.lines_of = [], {}
+        for w in (QLabel("Show:"), self.how, self.year, self.one, self.joined, self.two, self.give, self.maybe):
+            self.top.addWidget(w)
         self.top.addStretch()
+        self.top.addWidget(self.all)
+        self.how.currentIndexChanged.connect(lambda _i: self._chosen())
+        self.year.currentIndexChanged.connect(lambda _i: self._show())
+        self.give.currentIndexChanged.connect(lambda _i: self._show())
+        self.maybe.toggled.connect(lambda _b: self._show())
+        self.all.toggled.connect(lambda _b: self.refresh())
+        self._boxes()
+
+    def _boxes(self):
+        """Only the boxes the chosen way needs."""
+        how = self.how.currentData()
+        self.year.setVisible(how == "year")
+        self.one.setVisible(how not in ("all", "year"))
+        self.joined.setVisible(how == "between")
+        self.two.setVisible(how == "between")
+        self.give.setVisible(how == "around")
+        self.maybe.setVisible(how not in ("all", "year"))
+
+    def _chosen(self):
+        self._boxes()
+        if self.one.isVisible() and not self.one.text().strip():
+            self.one.setFocus()
+        self._show()
 
     def refresh(self):
         super().refresh()
         ctl = self.ctl
-        self.start_rows()
         with ctl.hub.lock:
             pages = [(pfx, n, pg["ocr"]["lines"] + (pg.get("deep") or {}).get("lines", []))
                      for (pfx, n), pg in ctl.hub.pages.items() if self.all.isChecked() or pfx == ctl.eng.prefix]
-        found = dates.index(pages)
-        lines_of = {(pfx, n): lines for pfx, n, lines in pages}
-        cur = self.year.currentData()
-        self._filling = True
+        self.found = dates.index(pages)
+        self.lines_of = {(pfx, n): lines for pfx, n, lines in pages}
+        years, was = sorted({d[0] for d, *_ in self.found}), self.year.currentData()
+        self.year.blockSignals(True)
         self.year.clear()
-        self.year.addItem("All years", None)
-        for y in sorted({d[0] for d, *_ in found}):
+        for y in years:
             self.year.addItem(str(y), y)
-        self.year.setCurrentIndex(max(0, self.year.findData(cur)))
-        self._filling = False
-        want = self.year.currentData()
-        found = [f for f in found if want is None or f[0][0] == want]
+        self.year.setCurrentIndex(max(0, self.year.findData(was)))
+        self.year.blockSignals(False)
+        self._show()
+
+    def _wanted(self):
+        """(first day, last day) to show, and what was typed that is not a date."""
+        how = self.how.currentData()
+        if how == "year":
+            y = self.year.currentData()
+            return dates.window("on", dates.parse(str(y))) if y else dates.EVER, []
+        used = [self.one, self.two][:0 if how == "all" else 2 if how == "between" else 1]
+        got, wrong = [], []
+        for box in (self.one, self.two):
+            text = box.text().strip() if box in used else ""
+            got.append(dates.parse(text) if text else None)
+            bad = bool(text) and got[-1] is None
+            if bad:
+                wrong.append(text)
+            if (box.objectName() == "wrong") != bad:
+                box.setObjectName("wrong" if bad else "")
+                box.style().unpolish(box)
+                box.style().polish(box)
+        return dates.window(how, *got, give=self.give.currentData()), wrong
+
+    def _show(self):
+        """List the dates found that are wanted, without looking for them all again."""
+        self._typed.stop()
+        self.start_rows()
+        lines_of, (span, wrong) = self.lines_of, self._wanted()
+        sure = [f for f in self.found if dates.near(f[0], *span)] if not wrong else []
+        might = [f for f in self.found if dates.might(f[0], *span)] if not wrong else []
+        found = sorted(sure + might) if self.maybe.isChecked() else sure
         out = []
         for d, prefix, n, line, a, b, assumed in found:
             key = (prefix, n)
@@ -459,9 +548,18 @@ class DatesTab(_Tab):
             self.extra[key].append({"box": span_box(lines[line], a, b), "strength": "SEARCH"})
             i = self.add_link(key, text=lambda lines=lines, line=line, a=a, b=b: "".join(sentence_context(lines, line, a, b)))
             out.append(partial(self._date_row, i, d, lines, line, a, b, assumed))
-        self.info.setText((f"{len(found)} date{'s' if len(found) != 1 else ''} found. A date without a year is listed only if the page gives one year; "
-                           "check them against the photo." if found else
-                           "No dates found yet. Only pages whose text has been read are included."))
+        if wrong:
+            said = " and ".join(f"\u201c{t}\u201d" for t in wrong) + (" is not a date" if len(wrong) == 1 else " are not dates") + \
+                " PageTurner knows. Type a day, a month or a year, such as 6 June 1944, 6/6/44, June 1944 or 1944."
+        elif not self.found:
+            said = "No dates found yet. Only pages whose text has been read are included."
+        else:
+            of = "" if len(found) == len(self.found) else f" of {len(self.found)}"
+            said = f"{len(found)}{of} date{'s' if len(self.found) != 1 else ''} shown." + (
+                f" {len(might)} more give only a month that is partly in this time: tick \u201cInclude uncertain\u201d to see them."
+                if might and not self.maybe.isChecked() else "") + \
+                " A date without a year is listed only if the page gives one year; check them against the photo."
+        self.info.setText(said)
         self.list.show_rows(out, keep=self.again)
 
     def _date_row(self, i, d, lines, line, a, b, assumed):
@@ -575,11 +673,11 @@ class AnalysisWorkspace(Workspace):
         self.names = NamesTab(ctl, main)
         self.network = NetworkTab(ctl, main)
         self.translation = TranslationTab(ctl, main)
-        self.tabs.addTab(self.names, icons.icon("lines", checked_color=theme.TEXT), "Names")
+        self.tabs.addTab(self.names, icons.icon("lines", checked_color=theme.TEXT), "Entities")
         self.tabs.addTab(self.network, icons.icon("network", checked_color=theme.TEXT), "Network")
         self.tabs.addTab(self.translation, icons.icon("sync", checked_color=theme.TEXT), "Translation")
-        self.tabs.setTabToolTip(3, "Every date written on the pages, in date order")
-        self.tabs.setTabToolTip(4, "People, places, organisations and dates found on the pages, with their different spellings together")
+        self.tabs.setTabToolTip(3, "Every date written on the pages, in date order. Choose a day, a month, or any stretch of time")
+        self.tabs.setTabToolTip(4, "People, places, organisations and dates found on the pages, with their different spellings together, and your tags")
         self.tabs.setTabToolTip(5, "Which names join which documents, as a picture")
         self.tabs.setTabToolTip(6, "A page's text beside its English translation")
         self.tabs.setTabToolTip(0, "Find words in the text of the pages")
