@@ -19,7 +19,7 @@ pages mention the names, numbers or units you are looking for.
   handwriting and filled-in forms again in the background. You can correct the text of any page.
 - **Helps you find things.** Search with similar spellings or by meaning (*Apulia* also finds Bari), a list of every date, the people, places
   and organisations named, a picture of how they join your documents, and translation into English.
-- **Keeps your work together.** Notes, tags, numbered pins, items with bookmarks, and citations ready to paste.
+- **Keeps your work together.** Notes (in Markdown), tags, numbered pins, items with bookmarks, and citations ready to paste.
 - **Checks before you leave** that every photo is saved and backed up, and nothing is missing or still to retake.
 - **Exports** a PDF of the piece, and lists of the text and matches that open in Excel.
 
@@ -387,6 +387,7 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 | `textfix.py` | your corrections to the text: laid over what was read, and found again when a page is read again |
 | `backup.py`, `leaving_check.py` | what belongs in the backup and copying it; the "before you leave" check |
 | `applog.py` | the log of errors |
+| `mdtext.py` | which parts of what you type are Markdown, so that nothing else is changed or left out |
 | `own_files.py` | keeping the files of your own work safe: held files, earlier copies, the backup |
 | `dates.py` | finding dates on pages for the date index |
 | `ner.py`, `places.py`, `entities.py`, `name_index.py` | finding names, where places are, putting spellings together and the network, and doing it in the background |

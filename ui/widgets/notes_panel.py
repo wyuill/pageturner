@@ -4,19 +4,12 @@ Everything saves by itself a moment after you stop typing. The panel is tied to 
 are drawn and placed."""
 from PySide6.QtCore import QEvent, QStringListModel, Qt, QTimer
 from PySide6.QtWidgets import (QCompleter, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPlainTextEdit, QPushButton, QStyledItemDelegate, QTabWidget, QVBoxLayout, QWidget)
+                               QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
 from ui import theme
+from ui.widgets.markdown import MarkdownBox, MarkdownCells
 
 PIN_ROLE = Qt.ItemDataRole.UserRole
-
-
-class NumberedPins(QStyledItemDelegate):
-    """Shows "3. " before a pin's note without it being part of what is edited."""
-
-    def initStyleOption(self, option, index):
-        super().initStyleOption(option, index)
-        option.text = f"{index.row() + 1}. {option.text}"
 
 
 class TagCompleter(QCompleter):
@@ -66,11 +59,10 @@ class NotesPanel(QWidget):
         b.setSpacing(6)
         lay.addWidget(self.body, 1)
 
-        self.note = QPlainTextEdit()
-        self.note.setPlaceholderText("Your notes on this page\u2026")
-        self.note.setTabChangesFocus(True)
+        self.note_box = MarkdownBox("Your notes on this page\u2026 You can use Markdown.")
+        self.note = self.note_box.edit
         self.note.textChanged.connect(self._edited)
-        b.addWidget(self.note, 2)
+        b.addWidget(self.note_box, 2)
         row = QHBoxLayout()
         row.addWidget(QLabel("Tags:"))
         self.tags = QLineEdit()
@@ -99,7 +91,8 @@ class NotesPanel(QWidget):
         self.review_btn.setStyleSheet(f"background: {theme.MAYBE_HL[0]}; color: {theme.MAYBE_HL[1]};")
         b.addWidget(self.review_btn)
         self.pins = QListWidget()
-        self.pins.setItemDelegate(NumberedPins(self.pins))
+        self.pins.setItemDelegate(MarkdownCells(self.pins, lambda row: f"{row + 1}. "))      # the number is not part of what is edited
+        self.pins.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.pins.setToolTip("Double-click a pin to write its note")
         self.pins.currentItemChanged.connect(lambda *_: self._draw())
         self.pins.itemChanged.connect(self._pin_text)
@@ -173,6 +166,7 @@ class NotesPanel(QWidget):
             self.pins.addItem(it)
             if p["id"] == current:
                 self.pins.setCurrentItem(it)
+        self.pins.setVisible(bool(e["pins"]))            # the note has the room while there are none
         self.del_btn.setEnabled(bool(e["pins"]))
         self.review_btn.setVisible(bool(e["needs_review"] and e["pins"]))
         item = self.ctl.item_at(self.n) if self.n else None

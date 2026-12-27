@@ -1,0 +1,148 @@
+"""Markdown in what you type: headings, lists, **bold**, tables and links.
+
+Notes are also full of things that only look like Markdown: "12. Smith" in a list that starts at 12, "19. 4. 44", "5*6", "[sic](?)", a
+line of dashes under a name. Read strictly, Markdown would give these other numbers, run lines together, or leave words out. So before
+Qt is given the text, whatever is not plainly meant as Markdown is marked to be shown as it was typed."""
+import re
+
+LINE = "\u2028"                                          # a new line within a paragraph, for places where Qt would start a new list item
+GAP = "\u00a0"
+_FENCE = re.compile(r"\s{0,3}(```+|~~~+)")
+_RULE = re.compile(r"\s*([-_*])\1{2,}\s*$")
+_UNDERLINE = re.compile(r"\s*(-{1,2}|=+)\s*$")           # under a line of text these would make a heading of it
+_TICK = re.compile(r"\[[ xX]\] ")
+_HEADING = re.compile(r"\s{0,3}#{1,6}\s+\S")
+_ITEM = re.compile(r"(\s*)(?:([-+*])|(\d{1,9})([.)]))(\s+)(\S.*)$")
+_FIGURE_NEXT = re.compile(r"\d+\s*[./)]")                # "1. 4. 44" is a date, not the first of a list
+_TABLE_LINE = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$|\s*\|\s*:?-+:?\s*\|\s*$")
+_CODE = re.compile(r"(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+ESCAPABLE = "*_#[]()~`>+-.!|"
+
+
+def _words(text):
+    """The text within a line, with what is not Markdown marked to be shown as typed."""
+    out, at = [], 0
+    for m in _CODE.finditer(text):
+        out += [_safe(text[at:m.start()]), m.group()]
+        at = m.end()
+    return "".join(out) + _safe(text[at:])
+
+
+def _safe(t):
+    def slash(m):                                        # C:\new\*.jpg has no escapes in it, but \* on its own is one
+        i = m.start()
+        before, after = t[i - 1:i], t[i + 1:i + 2]
+        return "\\" if after and after in ESCAPABLE and not re.match(r"[\w:\\]", before) else "\\\\"
+    t = re.sub(r"\\", slash, t)
+    t = re.sub(r"(?<=\w)\*(?=\w)", r"\\*", t)            # 5*6*7
+    t = re.sub(r"(?<![~\\])~(?!~)", r"\\~", t)           # ~1944; only ~~ strikes out
+    t = re.sub(r"&(?=#?\w+;)", r"\\&", t)
+    t = re.sub(r"!(?=\[)", r"\\!", t)                    # no pictures: nothing is fetched because of what a note says
+    # brackets are only for links: "[1]: WO 169" would be left out altogether, and "[sic](?)" would lose its question mark
+    return re.sub(r"(?<!\\)\[(?![^\[\]]*\]\((https?://|mailto:))", r"\\[", t, flags=re.I)
+
+
+def _indent(line):
+    """A line's leading spaces, kept (four of them would make it program code)."""
+    text = line.lstrip()
+    return GAP * len(line[:len(line) - len(text)].expandtabs(4)) + text
+
+
+def prepare(text):
+    """The text to give Qt, for a whole note or write-up."""
+    lines, out = text.replace("\r\n", "\n").replace("\r", "\n").split("\n"), []
+    fence, in_list, runs = "", False, {}                 # runs: {indent of a numbered list: (the number that comes next, where its text starts)}
+    i = 0
+
+    def apart():
+        if out and out[-1].strip():
+            out.append("")
+    while i < len(lines):
+        line = lines[i].rstrip()
+        i += 1
+        after = lines[i] if i < len(lines) else ""
+        if fence:
+            out.append(line)
+            if line.strip().startswith(fence) and not line.strip().strip(fence[0]):
+                fence = ""
+                out.append("")
+            continue
+        if not line:
+            out.append("")
+            continue
+        m = _FENCE.match(line)
+        if m and any(x.strip().startswith(m[1]) for x in lines[i:]):
+            fence, in_list = m[1], False
+            apart()
+            out.append(line)
+            continue
+        if "|" in line and _TABLE_LINE.match(after):
+            apart()
+            out += [_words(line.strip()), after.strip()]
+            i += 1
+            while i < len(lines) and "|" in lines[i]:
+                out.append(_words(lines[i].strip()))
+                i += 1
+            out.append("")
+            in_list, runs = False, {}
+            continue
+        if _RULE.match(line):
+            apart()
+            out += ["***", ""]
+            in_list, runs = False, {}
+            continue
+        if _HEADING.match(line):
+            apart()
+            out += [re.sub(r"(\s)(#+)$", r"\1\\\2", _words(line.strip())), ""]
+            in_list, runs = False, {}
+            continue
+        if line.lstrip().startswith(">"):
+            if out and out[-1].strip() and not out[-1].startswith(">"):
+                out.append("")
+            quoted = line.lstrip()[1:].strip()
+            out.append(f"> {inline(quoted)}  " if quoted else ">")
+            in_list, runs = False, {}
+            continue
+        m = _ITEM.match(line)
+        if m:
+            depth, number = len(m[1].expandtabs(4)), int(m[3]) if m[3] else None
+            depth = next((d for d, (_n, inner) in runs.items() if d <= depth < inner), depth)         # not far enough in to be a list within it
+            if number is None or (number == runs.get(depth, (1,))[0] and not _FIGURE_NEXT.match(m[6])):
+                if not in_list:
+                    apart()
+                runs = {d: n for d, n in runs.items() if d < depth}
+                if number is not None:
+                    runs[depth] = number + 1, depth + len(m[3]) + 2
+                out.append(f"{' ' * depth if in_list else ''}{m[2] or m[3] + m[4]} {m[6][:4] + inline(m[6][4:]) if _TICK.match(m[6]) else inline(m[6])}")
+                in_list = True
+                continue
+        # an ordinary line
+        words = inline(line.strip())
+        inside = line[0] in " \t"
+        if in_list and inside and out[-1].strip():
+            out[-1] += LINE + words
+        elif in_list and inside:
+            out.append(line[:len(line) - len(line.lstrip())].expandtabs(4) + words)
+        else:
+            if in_list or (out and out[-1].startswith(">")):
+                apart()
+            in_list, runs = False, {}
+            out.append(_indent(line)[:len(line[:len(line) - len(line.lstrip())].expandtabs(4))] + words + ("  " if after.strip() else ""))
+    return "\n".join(out)
+
+
+def inline(text):
+    """The same for a pin, or a cell of a table: bold, italics and links, but a line that starts with "3." or "-" is left alone."""
+    out = []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        t = _words(line.rstrip())
+        lead = len(t) - len(t.lstrip())
+        gap, t = GAP * len(t[:lead].expandtabs(4)), t[lead:]
+        if _RULE.match(t) or _UNDERLINE.match(t) or _TABLE_LINE.match(t):
+            t = re.sub(r"([-_*=|])", r"\\\1", t.replace("\\", ""))
+        elif re.match(r"([-+*]|#{1,6})(\s|$)|>|```|~~~", t):
+            t = "\\" + t
+        else:
+            t = re.sub(r"^(\d+)([.)])(?=\s|$)", r"\1\\\2", t)
+        out.append(gap + t)
+    return "  \n".join(out)

@@ -210,6 +210,10 @@ changed: <b>Normal</b> puts the page back as it was taken. Turning a page with <
 <a name='notes'></a><h2>Notes, tags and pins</h2>
 <p>Beside <b>Page text</b> (in Review and the big page viewer) is a <b>Notes</b> tab. Type a note and tags (separated by commas);
 they save by themselves. As you type a tag, ones you have used before in any piece are suggested. A &#9998; on the page's picture shows it has a note or pins.</p>
+<p><b>Markdown.</b> A note is shown formatted; click it to edit what you typed. Use <b># </b> for a heading, <b>**bold**</b>, <i>*italic*</i>,
+<b>- </b> or <b>1. </b> for lists, <b>[words](https://&hellip;)</b> for a link, and <b>|</b> between the cells of a table with a line of <b>|---|---|</b> under its
+first row. Pins can have bold, italics and links. Anything that is not plainly Markdown, such as &ldquo;12. Smith&rdquo; or &ldquo;5*6&rdquo;, is shown as
+you typed it. The PDF, notes.csv and Search have the text as typed.</p>
 <p><b>Pins:</b> press <b>Add pin</b>, then click the photo. Write what it marks in the list; drag the marker to move it. Pins stay
 on the same spot of the photo when the page is re-cropped or rotated. After a retake you are asked to check them.</p>
 <p>Notes stay with the page through retake, rotate, re-crop and re-detect. Discarding a page takes them with it, and Undo brings
