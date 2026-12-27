@@ -119,7 +119,7 @@ class TwoPages:
             return "the page edges are still being found again"
         if self.exporting:
             return "the PDF is still being made"
-        if self.translating:
+        if self.translate_busy:
             return "a page is still being translated"
         return ""
 

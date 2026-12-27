@@ -114,6 +114,7 @@ class ImageView(QGraphicsView):
         self.quad = None           # [(x, y) fractions] outline, e.g. live page edges
         self.quad_color = theme.LEVELS["ok"][0]
         self.status = None         # (level, label)
+        self.caption = ""          # which page it is, in the top left corner
         self.cut = []              # sides to tint, in view orientation
         self.arrow = ""            # "left"/"right"/"up"/"down"
         self.band = None           # ("lr"|"tb", overlap) spread split guide
@@ -502,7 +503,8 @@ class ImageView(QGraphicsView):
         # big "move the page" arrow
         if self.arrow:
             self._draw_arrow(p, ir, self.arrow)
-        # status frame + badge
+        # which page, status frame + badge
+        tag = self._tag(p, 12, self.caption, QColor(11, 12, 12, 190), "white") if self.caption and not self.pix.pixmap().isNull() else 0
         if self.status:
             level, label = self.status
             col = QColor(theme.level_color(level))
@@ -511,19 +513,23 @@ class ImageView(QGraphicsView):
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRect(QRectF(vr).adjusted(3, 3, -3, -3))
             if label:
-                f = QFont(self.font())
-                f.setPointSize(11)
-                f.setBold(True)
-                p.setFont(f)
                 txt = f"{theme.LEVELS.get(level, theme.LEVELS['idle'])[2]}  {label}"
-                tw = p.fontMetrics().horizontalAdvance(txt) + 24
-                br = QRectF(12, 12, tw, 32)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(col)
-                p.drawRoundedRect(br, 6, 6)
-                p.setPen(QColor(theme.on(level)))
-                p.drawText(br, Qt.AlignmentFlag.AlignCenter, txt)
+                self._tag(p, 12 + (tag + 8 if tag else 0), txt, col, theme.on(level))
         p.restore()
+
+    def _tag(self, p, x, txt, colour, ink):
+        """Words on a coloured ground at the top of the picture. Returns how wide it is."""
+        f = QFont(self.font())
+        f.setPointSize(11)
+        f.setBold(True)
+        p.setFont(f)
+        br = QRectF(x, 12, p.fontMetrics().horizontalAdvance(txt) + 24, 32)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(colour))
+        p.drawRoundedRect(br, 6, 6)
+        p.setPen(QColor(ink))
+        p.drawText(br, Qt.AlignmentFlag.AlignCenter, txt)
+        return br.width()
 
     def _draw_arrow(self, p, ir, direction):
         c = ir.center()

@@ -59,9 +59,10 @@ class NotesPanel(QWidget):
         b.setSpacing(6)
         lay.addWidget(self.body, 1)
 
-        self.note_box = MarkdownBox("Your notes on this page\u2026 You can use Markdown.")
+        self.note_box = MarkdownBox("Your notes on this page\u2026")
         self.note = self.note_box.edit
         self.note.textChanged.connect(self._edited)
+        b.addWidget(self.note_box.bar())
         b.addWidget(self.note_box, 2)
         row = QHBoxLayout()
         row.addWidget(QLabel("Tags:"))

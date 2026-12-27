@@ -174,3 +174,86 @@ def inline(text):
             t = re.sub(r"^(\d+)([.)])(?=\s|$)", r"\1\\\2", t)
         out.append(gap + t)
     return "  \n".join(out)
+
+
+# ---------------------------------------------------------------- the buttons above a box
+_LEAD = re.compile(r"\s*(?:(?:[-*]|\d{1,9}[.)]|#{1,6}|>)\s+)?")
+TABLE = "| Date | Event |\n|---|---|\n|  |  |"
+
+
+def mark(text, a, b, what):
+    """What a button does to the text with a:b selected: (text, a, b). what: "bold", "italic", "heading", "list", "numbers", "link" or
+    "table". Pressed again, the first five take away what they put there."""
+    if what in ("bold", "italic"):
+        return _pair(text, a, b, "**" if what == "bold" else "*")
+    if what == "link":
+        words = text[a:b]
+        if re.match(r"(https?://|mailto:)\S+$", words):
+            return f"{text[:a]}[]({words}){text[b:]}", a + 1, a + 1
+        return f"{text[:a]}[{words}](https://){text[b:]}", *((a + len(words) + 3, a + len(words) + 11) if words else (a + 1, a + 1))
+    start, end = text.rfind("\n", 0, a) + 1, text.find("\n", max(a, b - 1) if b > a else b)
+    end = len(text) if end < 0 else end
+    if what == "table":
+        put = ("\n" if text[start:end].strip() else "") + TABLE
+        at = end if text[start:end].strip() else start
+        a = at + put.index("Date")
+        return text[:at] + put + text[end:], a, a + 4
+    lines = text[start:end].split("\n")
+    kinds = {"heading": r"#{1,6}\s+", "list": r"[-*]\s+", "numbers": r"\d{1,9}[.)]\s+"}
+    full = [l for l in lines if l.strip()]
+    off, out, k = bool(full) and all(re.match(r"\s*" + kinds[what], l) for l in full), [], 0
+    for l in lines:
+        if not l.strip() and len(lines) > 1:
+            out.append(l)
+            continue
+        gap, k = l[:len(l) - len(l.lstrip())], k + 1
+        words = re.sub(r"^(?:%s|%s|%s)" % tuple(kinds.values()), "", l.strip() + (" " if not l.strip() else ""))
+        sign = "" if off else "- " if what == "list" else f"{k}. " if what == "numbers" else "## " if words[:1].isdigit() else "# "
+        out.append((gap if what != "heading" else "") + sign + words.rstrip())
+    new = "\n".join(out)
+    if a == b:                                           # the cursor stays by the same letter
+        a = b = start + max(0, len(new) - (end - a))
+        return text[:start] + new + text[end:], a, b
+    return text[:start] + new + text[end:], start, start + len(new)
+
+
+def _pair(text, a, b, sign):
+    if a == b:                                           # the word the cursor is in
+        while a and re.match(r"\w", text[a - 1]):
+            a -= 1
+        while b < len(text) and re.match(r"\w", text[b]):
+            b += 1
+        if a == b:
+            return text[:a] + sign * 2 + text[a:], a + len(sign), a + len(sign)
+    n = len(sign)
+    stars = lambda t: len(t) - len(t.lstrip("*"))
+    has = (lambda k: k in (1, 3)) if n == 1 else (lambda k: k >= 2)
+    before, after = stars(text[:a][::-1]), stars(text[b:])
+    if has(before) and has(after):
+        return text[:a - n] + text[a:b] + text[b + n:], a - n, b - n
+    out, pieces = [], text[a:b].split("\n")
+    lead = 0 if a and text[a - 1] != "\n" else None
+    inner = [(l, len(l) - len(l.lstrip()) if k == 0 and lead == 0 else _LEAD.match(l).end()) for k, l in enumerate(pieces)]
+    full = [l[i:].rstrip() for l, i in inner if l[i:].strip()]
+    off = bool(full) and all(len(w) > 2 * n and has(stars(w)) and has(stars(w[::-1])) for w in full)
+    for l, i in inner:
+        w = l[i:].rstrip()
+        out.append(l if not w else l[:i] + (w[n:-n] if off else sign + w + sign) + l[i + len(w):])
+    new = "\n".join(out)
+    return text[:a] + new + text[b:], a, a + len(new)
+
+
+def next_item(before):
+    """After Enter in a list: what the next line starts with, or "" to end the list (an item with nothing in it), or None if it is not a
+    list. before: the text up to the cursor."""
+    lines = before.split("\n")
+    m = re.match(r"(\s*)(?:([-*])|(\d{1,9})([.)]))\s(.*)$", lines[-1])
+    if not m:
+        return None
+    if m[3]:                                             # "12. Smith" is only an item if the list began at 1
+        for k, l in zip(range(int(m[3]) - 1, 0, -1), reversed([""] * int(m[3]) + lines[:-1])):
+            if not re.match(rf"\s*{k}[.)]\s", l):
+                return None
+        if int(m[3]) == 0 or int(m[3]) == 1 and _FIGURE_NEXT.match(m[5]):
+            return None
+    return "" if not m[5].strip() else m[1] + (f"{m[2]} " if m[2] else f"{int(m[3]) + 1}{m[4]} ")

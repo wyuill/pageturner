@@ -205,3 +205,26 @@ def test_a_reader_that_cannot_start_gives_up_and_its_page_is_not_being_read(tmp_
         assert reader.position("P", 1)["now"] is False
     finally:
         reader.stop()
+
+
+def test_the_hard_parts_of_all_pieces_are_counted_from_the_start(window, monkeypatch):
+    app, ctl, win = window
+    ctl.cfg["deep_read_other"] = True
+    monkeypatch.setattr(ctl, "deep_state", lambda: "")
+    poor = lambda *ys: {"rotation": "none", "rv": 2, "readable": .5, "unread": [], "engine": "rapidocr",
+                        "lines": [{"text": "xx", "box": [.1, y, .9, y + .03], "conf": .1} for y in ys] + [{"text": "good words", "box": [.1, .02, .9, .05], "conf": .99}]}
+    for n, ys in ((1, (.2, .6)), (2, (.2, .5, .8)), (3, ())):
+        ctl.hub.add("OTHER", n, f"OTHER_{n:04d}.jpg", poor(*ys))
+
+    def says():
+        return next(w for w in ctl.work_list() if w["key"] == "deep")["text"]
+    assert ctl.deep_elsewhere()[0] == 5 and "5 hard parts to go" in says()
+    ctl.deep_tried.add(("OTHER", 1))                                      # handed over: now it is counted by the reader
+    monkeypatch.setattr(ctl.deep, "pending", lambda prefix=None: 2 if prefix is None else 0)
+    assert ctl.deep_elsewhere()[0] == 3 and "5 hard parts to go" in says()
+    monkeypatch.setattr(ctl.deep, "pending", lambda prefix=None: 1 if prefix is None else 0)
+    assert "4 hard parts to go" in says()
+    clock = iter(range(1000))
+    ctl._parts_known.clear()
+    monkeypatch.setattr("ui.control.deep.time.time", lambda: next(clock))
+    assert ctl.deep_elsewhere() is None and "counting the hard parts" in says()        # not a number that goes up

@@ -1,10 +1,11 @@
 """Adding or changing one finding. It stays open beside the page, so that the photo can be checked while you write."""
 from PySide6.QtCore import QStringListModel, Qt
 from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
-from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QVBoxLayout)
 
 import findings
+from ui.widgets.markdown import MarkdownBox
 from ui.widgets.notes_panel import TagCompleter, split_tags
 
 
@@ -45,11 +46,14 @@ class FindingDialog(QDialog):
         self.order.setObjectName("info")
         form.addRow("Date:", self.date)
         form.addRow("", self.order)
-        self.text = QPlainTextEdit()
-        self.text.setPlaceholderText("What you found. **bold**, *italic* and [links](https://\u2026) are shown formatted.")
-        self.text.setTabChangesFocus(True)
-        self.text.setMinimumHeight(120)
-        form.addRow("Finding:", self.text)
+        self.words = MarkdownBox("What you found", only_words=True)           # as it is shown in the table
+        self.text = self.words.edit
+        self.words.setMinimumHeight(120)
+        box = QVBoxLayout()
+        box.setSpacing(4)
+        box.addWidget(self.words.bar())
+        box.addWidget(self.words)
+        form.addRow("Finding:", box)
         self.cite = QLineEdit()
         self.cite.setPlaceholderText("Where it is from: a reference, a book, a web address\u2026")
         form.addRow("Source:", self.cite)
@@ -117,7 +121,7 @@ class FindingDialog(QDialog):
         self.show()
         self.raise_()
         self.activateWindow()
-        (self.text if self.about.currentText() else self.about).setFocus()
+        self.words.start() if self.about.currentText() else self.about.setFocus()
         return True
 
     def add(self, sid=None, row=None):

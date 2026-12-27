@@ -169,17 +169,19 @@ class DeepReading:
         else:
             add("read", wait, f"Reading text: {wait} page{'s' if wait != 1 else ''} to go, {eta_text(wait * self.ocr_avg)}" if wait
                 else "Reading text: nothing waiting")
-        state, areas = self.deep_state(), self.deep.pending()
+        state, areas, others = self.deep_state(), self.deep.pending(), self.deep_elsewhere()
+        here = self.deep.pending(self.eng.prefix)
+        areas += others[0] if others else 0
         if state and not areas:                          # what you asked for is read all the same
             add("deep", False, {"off": "Deep read: turned off", "not installed": "Deep read: not installed"}.get(
                 state, "Deep read: stopped. See the activity list; restart PageTurner to try again"), off=True)
-        elif areas:
+        elif areas or others is None and not self.hub.loading:
             now = self.deep.current
-            here = self.deep.pending(self.eng.prefix)
-            text = f"Deep read: {areas} hard part{'s' if areas != 1 else ''} to go, {eta_text(wait * self.ocr_avg + self.deep.seconds_left())}"
-            if here and here != areas:
+            text = f"Deep read: {areas} hard part{'s' if areas != 1 else ''} to go, {eta_text(wait * self.ocr_avg + self.deep.seconds_left() + others[1])}" \
+                if others else "Deep read: counting the hard parts"
+            if others and here and here != areas:
                 text += f" ({here} in the open piece)"
-            text += f". Now on {'' if now[0] == self.eng.prefix else now[0] + ', '}page {now[1]}" if now else ". Waiting for the fast reader" if wait else ""
+            text += f". Now on {now[0]}, page {now[1]}" if now else ". Waiting for the fast reader, which can add more" if wait else ""
             add("deep", True, text)
         else:
             add("deep", False, "Deep read: nothing waiting")
@@ -195,7 +197,7 @@ class DeepReading:
         else:
             add("names", not ix.ready, "Finding names: up to date" if ix.ready else "Finding names: starting")
         t = self.translating
-        add("translate", t, f"Translating page {t[0]}: {t[1]} of {t[2]} sentences" if t and t[2] else f"Translating page {t[0]}" if t else
+        add("translate", t, f"Translating {t[0]}: {t[1]} of {t[2]} sentences" if t and t[2] else f"Translating {t[0]}" if t else
             "Translation: nothing waiting")
         return out
 
@@ -268,6 +270,35 @@ class DeepReading:
                 if self.deep.pending() or time.time() > until:
                     break
 
+    def deep_elsewhere(self):
+        """(hard parts, seconds) of the pages of other pieces that deep_other_pieces has still to hand over, or None while they are being
+        counted: a little at a time, as there can be hundreds of pages."""
+        if self.deep_state() or not self.cfg.get("deep_read_other", True):
+            return 0, 0.0
+        if self.hub.loading:
+            return None
+        with self.hub.lock:
+            pages = [(k, pg) for k, pg in self.hub.pages.items() if k[0] != self.eng.prefix and k not in self.deep_tried and pg["ocr"].get("rv")]
+        with self.deep.lock:
+            queued = set(self.deep.jobs)
+        parts, seconds, until, known, all_known = 0, 0.0, time.time() + .03, {}, True
+        for k, pg in pages:
+            now, was = (pg["ocr"], pg.get("deep"), pg["match"]), self._parts_known.get(k)
+            if not was or any(a is not b for a, b in zip(now, was)):
+                if time.time() > until:
+                    all_known = False
+                    continue
+                whole = self.not_deep_read(pg) or self.deep_outdated(pg)
+                bands = deep_read.plan_chunks(pg["ocr"], float(self.cfg.get("deep_read_conf", deep_read.POOR_CONF)), must=self.maybe_boxes(pg),
+                                              poor_lines=whole) if whole or self.maybes_unread(pg) else []
+                h = deep_read.line_height(pg["ocr"]) if bands else 0
+                was = *now, len(bands), sum(deep_read.usual_seconds(b, h) for b in bands)
+            known[k] = was
+            if k not in queued:
+                parts, seconds = parts + was[3], seconds + was[4]
+        self._parts_known = known
+        return (parts, seconds * self.deep.speed) if all_known else None
+
     def _on_deep(self, prefix, n, res):                         # deep-read thread
         try:
             with self.numbers_lock:
@@ -292,7 +323,7 @@ class DeepReading:
             read = [l["text"] for l in pg["deep"]["lines"] if l["chunk"] in e["asked"]]
             text = " ".join(read)
             self._log(f"{page}: the area you chose was read: " + (f"\u201c{text[:60]}{'\u2026' if len(text) > 60 else ''}\u201d" if read else
-                      "nothing in it could be read with any certainty") + ". It is under the page text.", "ok" if read else "check")
+                      "nothing in it could be read with any certainty") + ". It is in the page text, marked \u25c6.", "ok" if read else "check")
         known = pg.get("deep_before", ())                # read again: only what is new is worth saying
         found = [t for t in results.new_deep_terms(pg, "HIT") if t not in known]
         maybe = [t for t in results.new_deep_terms(pg, "MAYBE") if t not in found and t not in known]

@@ -31,12 +31,14 @@ from ui.control.again import Again
 from ui.control.pages import Pages
 from ui.control.reading import Reading
 from ui.control.deep import DeepReading
+from ui.control.elsewhere import Elsewhere
 from ui.control.capturing import Capturing
 from ui.control.changing import Changing
 from ui.control.noting import Noting
 from ui.control.words import Words
 from ui.control.downloads import Downloads
 from ui.control.finding import Finding
+from ui.control.translating import Translating
 from ui.two_pages import TwoPages
 from ui.up_to_date import UpToDate
 
@@ -44,7 +46,7 @@ from ui.up_to_date import UpToDate
 SETTLE = 20          # seconds after starting before the slow background work begins: the deep read's model takes 2 GB to load
 
 
-class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting, Finding, Words, Downloads, TwoPages, UpToDate, QObject):
+class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting, Finding, Words, Downloads, TwoPages, UpToDate, Elsewhere, Translating, QObject):
     live = Signal(QImage, dict)          # picture + overlay info (quad, cut, covered, confident)
     motion = Signal(float)
     bar = Signal(str, str)               # engine state key, text
@@ -54,6 +56,7 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
     page_updated = Signal(object)        # one page added or changed
     page_removed = Signal(object)
     pages_changed = Signal()             # many pages changed at once (their saved text was loaded, or matched again)
+    elsewhere = Signal()                 # what there is to review in other pieces was counted (to_review)
     text_changed = Signal(str, object)   # the text of a page of any piece was read or read again (prefix, page)
     selected = Signal(object)            # page shown in the "last page" / review viewer (0 = none)
     log = Signal(str, str)               # text, level
@@ -75,6 +78,10 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
     redetect_done = Signal(int)          # pages redone by "re-detect all"
     names_changed = Signal()             # the people, places, organisations and dates found, or how far finding them has got
     models_changed = Signal(str)         # language models were installed ("" = fine, else what went wrong)
+    translated = Signal(object, str)     # (piece, page), what went wrong ("" = fine)
+    translate_step = Signal()            # another sentence of the page you asked for (see translating)
+    _translate_end = Signal(object, str)
+    _translate_step = Signal(int, int)
     work = Signal(list)                  # every second: what is going on in the background (see work_list)
 
     def __init__(self, cfg, phone, demo=False):
@@ -139,11 +146,13 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
         self._redetect_thread = None
         self.redoing = None              # while it runs: {"text", "done", "total", "since", "can_stop"} for the sign at the top
         self.numbers_lock = threading.RLock()     # held while a page's number must not change
+        self._parts_known = {}            # see deep_elsewhere
         self.deep_tried = set()           # other pieces' pages already handed to the deep read
         self._deep_found_at, self._deep_there = 0.0, False      # whether the deep reader is installed, looked up now and then
         self._backlog_wanted = False      # look for unread pages once the saved text has been loaded
         self._stopping = False
-        self.translating = None           # (page, sentences done, sentences) while the Translation tab is at work
+        self._elsewhere_start()
+        self._translate_start()
         for s in (self.page_updated, self.page_removed, self.pages_reset, self.pages_changed, self.text_changed):
             s.connect(self._names_soon)
         self._names_timer = QTimer(self, singleShot=True, interval=3000, timeout=self._look_for_names)
@@ -264,6 +273,8 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
         self.svc.stop()
         self.deep.stop()
         self.names.stop()
+        if self._translate_thread:                   # the sentence it is on
+            self._translate_thread.join(5)
         try:
             self.eng.phone.restore_stay_awake()
         except Exception:
@@ -467,6 +478,7 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
         self._feed_again()
         self.ocr_queue.emit(self.ocr_waiting, len(self.hub.terms) if self.hub.terms else 0)
         self.deep_other_pieces()
+        self.translate_next()
         self.deep_queue.emit(self.deep.pending(), self.deep_state())
         self.work.emit(self.work_list())
         self._maybe_live_ocr()

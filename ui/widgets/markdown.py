@@ -4,12 +4,16 @@ import re
 
 from PySide6.QtCore import QEvent, QSize, Qt, QUrl
 from PySide6.QtGui import QAbstractTextDocumentLayout, QDesktopServices, QPalette, QTextCharFormat, QTextCursor, QTextDocument, QTextFormat
-from PySide6.QtWidgets import QApplication, QPlainTextEdit, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTextBrowser
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QPlainTextEdit, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTextBrowser, QWidget
 
 import mdtext
+from ui.widgets.common import Corner, icon_button
 
 FEATURES = QTextDocument.MarkdownFeature.MarkdownDialectGitHub | QTextDocument.MarkdownFeature.MarkdownNoHTML
 HINT = "Click to edit. You can use Markdown: # heading, **bold**, *italic*, - list, | tables |, [words](https://\u2026)"
+KEYS = {Qt.Key.Key_B: "bold", Qt.Key.Key_I: "italic", Qt.Key.Key_K: "link"}
+BUTTONS = (("bold", "Bold (Ctrl+B)"), ("italic", "Italic (Ctrl+I)"), ("link", "Link to a web address (Ctrl+K)"), ("heading", "Heading"), ("list", "List"),
+           ("numbers", "Numbered list"), ("table", "Table"))
 
 
 def set_markdown(doc, text, only_words=False):
@@ -50,8 +54,10 @@ class _View(QTextBrowser):
 class MarkdownBox(QStackedWidget):
     """What you typed, formatted; click it (or Tab to it) to edit it as plain text in .edit, and leave it to see it formatted again."""
 
-    def __init__(self, placeholder="", parent=None):
+    def __init__(self, placeholder="", parent=None, only_words=False):
+        """only_words: see set_markdown."""
         super().__init__(parent)
+        self.only_words = only_words
         self.view, self.edit = _View(), QPlainTextEdit()
         self.editing, self._pressed, self._stale = False, None, True
         self.view.setOpenLinks(False)
@@ -76,7 +82,7 @@ class MarkdownBox(QStackedWidget):
         text, at = self.edit.toPlainText(), self.view.verticalScrollBar().value() if self.editing else 0       # another note: from its top
         self.editing = False
         if text.strip() and self._stale:
-            set_markdown(self.view.document(), text)
+            set_markdown(self.view.document(), text, self.only_words)
             self.view.moveCursor(QTextCursor.MoveOperation.Start)
             self.view.verticalScrollBar().setValue(at)
             self._stale = False
@@ -93,8 +99,79 @@ class MarkdownBox(QStackedWidget):
             self.edit.setTextCursor(cur)
             self.edit.ensureCursorVisible()
 
+    def bar(self):
+        """The buttons to put above the box. They come when the one in its corner is pressed."""
+        w = QWidget()
+        row = QHBoxLayout(w)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        for what, tip in BUTTONS[:3] if self.only_words else BUTTONS:
+            b = icon_button(what, tip, lambda _c=False, what=what: self.put(what))
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)             # the box stays the one being typed in
+            row.addWidget(b)
+        row.addStretch()
+        close = icon_button("cancel", "Put these buttons away", w.hide)
+        close.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        row.addWidget(close)
+        self.corner = Corner("text", "Bold, headings, lists and so on" if not self.only_words else "Bold, italic and links", w, self.edit, self.view)
+        return w
+
+    def put(self, what):
+        """What a button does (see mdtext.mark), to what is selected or where the cursor is."""
+        if self.currentWidget() is self.view:
+            chosen = self.view.textCursor()
+            text, shown = self.edit.toPlainText(), self.view.toPlainText()
+            a, b = (same_place(shown, x, text) for x in (chosen.selectionStart(), chosen.selectionEnd())) if chosen.hasSelection() else (len(text), len(text))
+            self.start()
+            self._choose(a, b)
+        elif not self.editing:
+            self.start()
+        cur, text = self.edit.textCursor(), self.edit.toPlainText()
+        new, a, b = mdtext.mark(text, cur.selectionStart(), cur.selectionEnd(), what)
+        i, j = 0, 0                                      # only what is different is replaced, as one step to undo
+        while i < min(len(text), len(new)) and text[i] == new[i]:
+            i += 1
+        while j < min(len(text), len(new)) - i and text[-1 - j] == new[-1 - j]:
+            j += 1
+        cur.setPosition(i)
+        cur.setPosition(len(text) - j, QTextCursor.MoveMode.KeepAnchor)
+        cur.insertText(new[i:len(new) - j])
+        self._choose(a, b)
+
+    def _choose(self, a, b):
+        cur = self.edit.textCursor()
+        cur.setPosition(a)
+        cur.setPosition(b, QTextCursor.MoveMode.KeepAnchor)
+        self.edit.setTextCursor(cur)
+        self.edit.ensureCursorVisible()
+
+    def _key(self, e):
+        """Ctrl+B and so on, and a list that goes on with Enter. True if that was it."""
+        if e.modifiers() == Qt.KeyboardModifier.ControlModifier and e.key() in KEYS:
+            if e.type() == QEvent.Type.ShortcutOverride:
+                e.accept()
+            else:
+                self.put(KEYS[e.key()])
+            return True
+        cur = self.edit.textCursor()
+        if self.only_words or e.type() != QEvent.Type.KeyPress or e.key() != Qt.Key.Key_Return or e.modifiers() or cur.hasSelection():
+            return False
+        sign = mdtext.next_item(self.edit.toPlainText()[:cur.position()])
+        if sign is None:
+            return False
+        if sign:
+            cur.insertText("\n" + sign)
+        else:                                            # Enter twice ends it
+            cur.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
+            cur.removeSelectedText()
+        self.edit.setTextCursor(cur)
+        self.edit.ensureCursorVisible()
+        return True
+
     def eventFilter(self, obj, e):
         t = e.type()
+        if obj is self.edit and t in (QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride):
+            return self._key(e)
         if obj is self.edit:
             if t == QEvent.Type.FocusIn:
                 self.editing = True

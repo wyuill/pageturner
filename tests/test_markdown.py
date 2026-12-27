@@ -221,3 +221,79 @@ def test_a_long_note_is_shown_from_its_top(window):
     app.processEvents()
     assert box.view.verticalScrollBar().maximum() > 100 and box.view.verticalScrollBar().value() == 0
     box.close()
+
+
+@pytest.mark.parametrize("what, before, after", [
+    ("bold", "Capt |Smith| was", "Capt |**Smith**| was"),
+    ("bold", "Capt |**Smith**| was", "Capt |Smith| was"),
+    ("bold", "Capt **|Smith|** was", "Capt |Smith| was"),
+    ("bold", "Capt Sm||ith was", "Capt |**Smith**| was"),
+    ("bold", "a || b", "a **||** b"),
+    ("italic", "a |**b**| c", "a |***b***| c"),
+    ("italic", "a |*b*| c", "a |b| c"),
+    ("bold", "|- one \n- two|", "|- **one** \n- **two**|"),
+    ("bold", "|- **one**\n- **two**|", "|- one\n- two|"),
+    ("link", "see |the file| now", "see [the file](|https://|) now"),
+    ("link", "see |https://a.org/b| now", "see [||](https://a.org/b) now"),
+    ("heading", "one\ntw||o\nthree", "one\n# tw||o\nthree"),
+    ("heading", "# tw||o", "tw||o"),
+    ("heading", "4 Comm||ando", "## 4 Comm||ando"),
+    ("list", "|one\n\ntwo|", "|- one\n\n- two|"),
+    ("list", "|- one\n- two|", "|one\ntwo|"),
+    ("numbers", "|- one\n- two|\nx", "|1. one\n2. two|\nx"),
+    ("list", "||", "- ||"),
+    ("list", "one\n||", "one\n- ||"),
+    ("table", "one||", "one\n| |Date| | Event |\n|---|---|\n|  |  |"),
+])
+def test_what_the_buttons_do(what, before, after):
+    def split(t):
+        if what == "table" and "Date" in t:
+            i = t.index("|Date|")
+            return t.replace("|Date|", "Date"), i, i + 4
+        i = t.index("|")
+        j = t.index("|", i + 1)
+        return t[:i] + t[i + 1:j] + t[j + 1:], i, j - 1
+    assert mdtext.mark(*split(before), what) == split(after)
+
+
+@pytest.mark.parametrize("line, more", [("- one", "- "), ("  * one", "  * "), ("- ", ""), ("1. one", "2. "), ("1. one\n2. two", "3. "), ("12. Smith", None),
+                                        ("words", None), ("1. 4. 44", None), ("-5 degrees", None), ("3) x", None)])
+def test_a_list_goes_on_with_enter(line, more):
+    assert mdtext.next_item(line) == more
+
+
+def test_the_buttons_above_a_box():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
+    from ui.widgets.markdown import MarkdownBox
+    app = QApplication.instance() or QApplication([])
+    w, box = QWidget(), MarkdownBox()
+    lay = QVBoxLayout(w)
+    bar = box.bar()
+    lay.addWidget(bar)
+    lay.addWidget(box)
+    w.show()
+    app.processEvents()
+    buttons = {b.accessibleName().split(" (")[0]: b for b in bar.findChildren(QPushButton)}
+    assert len(buttons) == 8 and len(MarkdownBox(only_words=True).bar().findChildren(QPushButton)) == 4         # with the one that puts them away
+    box.edit.setPlainText("Capt Smith was here")
+    box.show_formatted()
+    assert box.currentWidget() is box.view
+    cur = box.view.document().find("Smith")
+    box.view.setTextCursor(cur)
+    buttons["Bold"].click()                                               # what is selected in the formatted text
+    assert box.edit.toPlainText() == "Capt **Smith** was here" and box.currentWidget() is box.edit
+    box.edit.undo()
+    assert box.edit.toPlainText() == "Capt Smith was here"
+    QTest.keyClick(box.edit, Qt.Key.Key_End, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(box.edit, Qt.Key.Key_I, Qt.KeyboardModifier.ControlModifier)
+    assert box.edit.toPlainText() == "Capt Smith was *here*"
+    box.edit.setPlainText("- one")
+    QTest.keyClick(box.edit, Qt.Key.Key_End, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(box.edit, Qt.Key.Key_Return)
+    QTest.keyClicks(box.edit, "two")
+    QTest.keyClick(box.edit, Qt.Key.Key_Return)
+    QTest.keyClick(box.edit, Qt.Key.Key_Return)
+    assert box.edit.toPlainText() == "- one\n- two\n"
+    w.close()

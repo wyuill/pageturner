@@ -139,7 +139,7 @@ The documents in the pictures are made up.
 
 ![Find words, correct the text, add notes](assets/guide/app-4-text.png)
 
-1. **Find** a word in this piece. The … button beside it chooses similar spellings or exact, and the piece or just this page.
+1. **Find** a word in this piece with the magnifying glass in the corner of the text. The … button beside it chooses similar spellings or exact, and the piece or just this page.
 2. **Correct** the text where it was read wrongly. Search and lists then use your version.
 3. **Notes**: write about the page, and add tags to find it by.
 4. The quotation mark copies a reference to this page, ready to paste.
@@ -162,7 +162,7 @@ The documents in the pictures are made up.
 1. **Matches**: every word on your word list, in its sentence.
 2. **Entities**: the people, places and organisations named, however they are spelled.
 3. **Network**: which documents those names join, as a picture.
-4. **Translation**: French and German pages beside their English.
+4. **Translation**: French and German pages beside their English. It is in Review too.
 
 ### Analysis: Keep what you find out
 
@@ -274,7 +274,8 @@ there.** Check the photo before you quote, cite or rule anything out.
   Counties, regions and countries are today's, not those of the time, and are areas, not distances: two villages either
   side of a border only meet at a wider setting.
 - **Dates** are read as day before month, and a missing year is taken from the page if it gives only one.
-- **Translation** is for getting the gist, not for quoting. It is done a sentence at a time by a small model, and misread
+- **Translation** is made when you ask for it, in Review or Analysis, or by itself once a page has been read (Settings, Entities and
+  translation). It is for getting the gist, not for quoting. It is done a sentence at a time by a small model, and misread
   words are translated as they stand.
 - **Citations** use PageTurner's image numbers, not the archive's folio numbers.
 - **Times left** are estimates, learnt from the pages read on your computer.
@@ -421,7 +422,7 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 | `export_pdf.py` | PDF export |
 | `settings.py` | default settings and the app version |
 | `ui/` | the Qt (PySide6) interface |
-| `ui/controller.py`, `ui/control/` | joins the engine and the window. The controller is one object in parts: pages, reading, deep read, capturing, changing, notes, words, downloads |
+| `ui/controller.py`, `ui/control/` | joins the engine and the window. The controller is one object in parts: pages, what is left to review in other pieces, reading, deep read, capturing, changing, notes, words, downloads |
 | `ui/guide.py` | the two illustrated guides, also used for this page |
 | `tools/` | deep-reader and language-model installers, page-detection scoring and corner marking, and the pictures of the app guide (`draw_guide.py`) |
 | `tests/` | pytest tests |

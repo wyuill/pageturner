@@ -132,7 +132,7 @@ class FindingsTab(_Tab):
         self.views.setDocumentMode(True)
         rl.addWidget(self.views, 1)
         # -- the write-up
-        self.box = MarkdownBox("Write up what you know. You can use Markdown: # heading, **bold**, - list\u2026")
+        self.box = MarkdownBox("Write up what you know\u2026")
         self.box.edit.textChanged.connect(self._typing)
         self.box.edit.installEventFilter(self)
         self.info.linkActivated.connect(lambda _l: self.ctl.set_subject(self.sid, left_out=[]))
@@ -179,7 +179,13 @@ class FindingsTab(_Tab):
         vl.setContentsMargins(0, 6, 0, 0)
         vl.addWidget(self.info)
         vl.addWidget(self.list, 1)
-        for w, words in ((self.box, "Write-up"), (page, "Findings"), (rest, "Not used yet")):
+        write = QWidget()
+        wl = QVBoxLayout(write)
+        wl.setContentsMargins(0, 6, 0, 0)
+        wl.setSpacing(4)
+        wl.addWidget(self.box.bar())
+        wl.addWidget(self.box, 1)
+        for w, words in ((write, "Write-up"), (page, "Findings"), (rest, "Not used yet")):
             self.views.addTab(w, words)
         self.stale, self.shown_rows = set(), None            # the views to be filled when they are looked at; the findings in the table
         self.listed = None

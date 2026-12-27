@@ -1,4 +1,4 @@
-"""Activity list: each event with its time, a coloured icon badge and a tinted row for anything that matters.
+"""Activity list: each event with a coloured icon badge above its time, and a tinted row for anything that matters.
 Up to two lines of text show; click an entry to see all of it (and to show the page it names).
 Filters: All / Needs check / Text."""
 import html
@@ -44,10 +44,15 @@ def wrap(fm, text, width, max_lines=None):
 
 class RowDelegate(QStyledItemDelegate):
     PAD = 6
+    BADGE = 18
+
+    def _side(self, opt):
+        """(where the text begins, how high the badge and the time under it are)."""
+        fm = QFontMetrics(self._time_font(opt))
+        return 9 + fm.horizontalAdvance("00:00") + 9, self.BADGE + fm.height()
 
     def _text_width(self, opt):
-        fm = QFontMetrics(self._time_font(opt))
-        return opt.rect.width() - (14 + fm.horizontalAdvance("00:00") + 4 + 20 + 8 + 12)
+        return opt.rect.width() - self._side(opt)[0] - 8
 
     @staticmethod
     def _time_font(opt):
@@ -66,14 +71,13 @@ class RowDelegate(QStyledItemDelegate):
         w = opt.widget.viewport().width() if opt.widget else opt.rect.width()
         opt.rect.setWidth(w)
         _, fm, lines = self._lines(opt, idx)
-        return QSize(w, max(30, len(lines) * fm.lineSpacing() + 2 * self.PAD))
+        return QSize(w, max(self._side(opt)[1], len(lines) * fm.lineSpacing()) + 2 * self.PAD)
 
     def paint(self, p, opt, idx):
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         lv = idx.data(LEVEL_ROLE) or "info"
         r = opt.rect.adjusted(0, 1, 0, -1)
-        top = QRect(r.left(), r.top(), r.width(), min(r.height(), 30))     # time + badge sit on the first line
         strong = QColor(theme.level_color(lv) if lv != "info" else theme.BORDER)
         # only what needs a look is tinted; ordinary events are plain rows with a rule between them
         if lv in ("problem", "check", "maybe", "hit"):
@@ -84,15 +88,15 @@ class RowDelegate(QStyledItemDelegate):
             hl = QColor(theme.GOLD)
             hl.setAlpha(40)
             p.fillRect(r, hl)
-        # time
-        f = QFont(opt.font)
-        f.setPointSizeF(9)
+        # badge, and the time under it
+        f = self._time_font(opt)
         p.setFont(f)
         p.setPen(QColor(theme.MUTED))
-        tw = QFontMetrics(f).horizontalAdvance("00:00") + 4
-        p.drawText(QRect(r.left() + 10, top.top(), tw, top.height()), Qt.AlignmentFlag.AlignVCenter, idx.data(TIME_ROLE) or "")
-        # badge
-        b = QRect(r.left() + 14 + tw, top.center().y() - 10, 20, 20)
+        x, side = self._side(opt)
+        tw = QFontMetrics(f).horizontalAdvance("00:00")
+        y = r.top() + self.PAD - 1
+        p.drawText(QRect(r.left() + 9, y + self.BADGE, tw + 2, side - self.BADGE), Qt.AlignmentFlag.AlignVCenter, idx.data(TIME_ROLE) or "")
+        b = QRect(r.left() + 9 + (tw - self.BADGE) // 2, y, self.BADGE, self.BADGE)
         badge = QColor(theme.level_color(lv)) if lv != "info" else QColor(theme.MUTED)
         g = icons.glyph(GLYPH.get(lv, "info"))
         if lv == "info":
@@ -122,9 +126,9 @@ class RowDelegate(QStyledItemDelegate):
         f, fm, lines = self._lines(opt, idx)
         p.setFont(f)
         p.setPen(QColor(theme.TEXT))
-        x = b.right() + 8
+        x += r.left()
         lh = fm.lineSpacing()
-        y = r.top() + (r.height() - len(lines) * lh) // 2 if len(lines) == 1 else r.top() + self.PAD - 1
+        y = r.top() + (r.height() - len(lines) * lh) // 2 if len(lines) <= 2 else r.top() + self.PAD - 1
         for ln in lines:
             p.drawText(QRect(x, y, r.right() - x - 4, lh), Qt.AlignmentFlag.AlignVCenter, ln)
             y += lh

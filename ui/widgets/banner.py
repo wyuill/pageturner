@@ -71,11 +71,11 @@ class Banner(QFrame):
                 # on a strong colour: a white button for the main action, an outlined one for the other
                 if name:
                     b.setStyleSheet(f"QPushButton {{ background: white; color: {theme.level_color(level) if level != 'check' else '#0b0c0c'};"
-                                    f" border: none; border-bottom: 3px solid rgba(0,0,0,0.45); font-weight: 800; padding: 6px 20px; }}"
+                                    f" border: none; border-bottom: 3px solid rgba(0,0,0,0.45); font-weight: 800; padding: 6px 20px; min-height: 29px; max-height: 29px; }}"
                                     " QPushButton:hover { background: #f3f2f1; }")
                 else:
                     b.setStyleSheet(f"QPushButton {{ background: rgba(0,0,0,0.18); color: {fg}; border: 2px solid {fg};"
-                                    " font-weight: 700; padding: 6px 18px; } QPushButton:hover { background: rgba(0,0,0,0.32); }")
+                                    " font-weight: 700; padding: 6px 18px; min-height: 28px; max-height: 28px; } QPushButton:hover { background: rgba(0,0,0,0.32); }")
             b.clicked.connect(cb)
             self.layout().addWidget(b)
             self.btns.append(b)

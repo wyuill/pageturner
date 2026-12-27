@@ -1,20 +1,21 @@
 """The search box for the page text: "3 of 7", previous / next, and in its "..." menu similar spellings or exact, this page or the
 whole piece. FindPopup is the same box, called up by a button where there is no room for it (Capture)."""
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from settings import save_cfg
 from ui import icons, theme
-from ui.widgets.common import more_button
+from ui.widgets.common import icon_button, more_button, small
 
 
 class FindBar(QWidget):
     changed = Signal()              # the hits or the current hit changed: redraw
+    asked = Signal()                # it was opened
     go_to = Signal(object)          # the current hit is on another page: show it
 
-    def __init__(self, ctl, current, scope="piece", parent=None):
-        """current() -> (prefix, n) of the page being shown. scope: "piece" or "page", what is searched to begin with."""
+    def __init__(self, ctl, current, scope="piece", parent=None, closes=False):
+        """closes: it comes when asked for (focus()) and goes with Esc or its X, and what was found with it. current() -> (prefix, n) of the page being shown. scope: "piece" or "page", what is searched to begin with."""
         super().__init__(parent)
         self.ctl, self.current = ctl, current
         self.hits, self.i = [], -1
@@ -32,7 +33,7 @@ class FindBar(QWidget):
             b = QPushButton()
             b.setIcon(icons.icon(icon))
             b.setToolTip(tip)
-            b.setStyleSheet("QPushButton { padding: 3px 8px; }")
+            small(b)
             b.clicked.connect(lambda _c=False, d=d: self.step(d))
             lay.addWidget(b)
         self.more, menu = more_button("How to search: similar spellings or exact, this page or the whole piece")
@@ -51,6 +52,10 @@ class FindBar(QWidget):
         self.set_scope(scope)
         one.triggered.connect(lambda _a: (self._say_how(), self.search()))
         lay.addWidget(self.more)
+        self.closes = closes
+        if closes:
+            lay.addWidget(icon_button("cancel", "Close the search (Esc)", self.close_bar))
+            self.q.installEventFilter(self)
         self._t = QTimer(self, singleShot=True, interval=250, timeout=self.search)
         self.q.textChanged.connect(lambda _t: self._t.start())
         self.q.returnPressed.connect(self._enter)
@@ -79,7 +84,23 @@ class FindBar(QWidget):
     def _hits(self, q, prefix, n):
         return self.ctl.find(q, prefix, n if self.scope == "page" else None, self.similar.isChecked())
 
+    def close_bar(self):
+        self.q.clear()
+        self.search()
+        self.hide()
+
+    def eventFilter(self, _o, e):
+        if e.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and e.key() == Qt.Key.Key_Escape:
+            e.accept()
+            if e.type() == QEvent.Type.KeyPress:
+                self.close_bar()
+            return True
+        return False
+
     def focus(self):
+        if self.closes:
+            self.show()
+            self.asked.emit()
         self.q.setFocus()
         self.q.selectAll()
 

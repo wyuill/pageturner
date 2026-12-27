@@ -138,13 +138,14 @@ and the edge of the book are not counted. Below 50% the page is marked amber to 
 and <b style='color:{L['hit'][0]}'>green</b> boxes (always shown, drawn strongest) are word-list matches. The match you jumped to
 from a pill is outlined in yellow.</p>
 <p><b>Which words are these?</b> Select words in the page text and they are marked in <b style='color:{theme.PICK_C}'>purple</b> on the photo. It works the
-other way too: in Review and in the big view, click a line on the photo, or drag over some words, and they are selected in the text, ready to copy. When you have zoomed
-in, dragging moves the photo: hold Shift to select. Where a word is within its line is worked out from the length of the line, so it can be a little off.</p>
+other way too: in Review and in the big view, click a line on the photo, or drag over some words, and they are selected in the text (in the deep read, where there is one), ready to copy. When you have zoomed
+in, dragging moves the photo: hold Shift to select. Where a word is within its line is worked out from the length of the line, so it can be a little off. The deep read does not know exactly where its lines are: where the fast
+reader did not see the same words, the mark is only roughly right.</p>
 <p><b>Writing that shows through the paper.</b> On thin paper the reader also picks up the writing on the back, which is backwards. When an area reads well only once it
 is flipped, it is left out: it is not outlined, not deep read and does not lower the % read. Hover over the % read to see how many areas were left out. Very faint scraps
 on the same page are left out too, so now and then real writing can be missed. If so, use <b>Read area</b>.</p>
 <p><b>Read area.</b> To have a part of a page read that was missed, press <b>Read area</b> above the photo in Review (or its sign in the big view) and drag a box round the
-writing. The deep reader reads it next, also when the deep read is switched off, and the text is added under the page text. Areas you choose are kept when the page's text
+writing. The deep reader reads it next, also when the deep read is switched off, and the text is put in its place in the page text. Areas you choose are kept when the page's text
 is read again, but not when the page is cropped again or retaken.</p>
 <p>Text is read in the background, a page at a time, without slowing the camera. If the reader ever stops, it is restarted and
 nothing is lost; pages that were missed are picked up automatically.</p>
@@ -160,10 +161,10 @@ queue behind it, and when the open piece has nothing left the deep read carries 
 photographed first. It can find word-list terms there too; the pop-up names the piece. Turn this off in Settings if you would
 rather it only did the open piece.</p>
 <p><b>Possible matches.</b> A {_tag('maybe', '? Maybe')} match is a word close to a term on your list (a letter or two
-different, or without its context words). The deep read always re-reads the lines these are on, and says under the word
-whether it found it too. In Review, a line above the page text asks about each one (it is only there when there is something to decide): <b>Match</b> makes it a definite
+different, or without its context words). The deep read always re-reads the lines these are on. If it finds the word itself,
+it counts as a match and you are not asked; otherwise hover over the word to see what it made of it. In Review, a line above the page text asks about each one (it is only there when there is something to decide): <b>Match</b> makes it a definite
 match (green, and counted in Analysis, the CSV files and the PDF summary), <b>Not a match</b> removes it from the page, and
-<b>Undo</b> puts it back. Click a ? pill to pick which word; the <b>Maybe</b> filter above the pages lists the pages still to
+<b>Undo</b> puts it back. The arrows go to the possible match before or after it, also on other pages. Click a ? pill to pick which word; the <b>Maybe</b> filter above the pages lists the pages still to
 decide. Your decisions are kept if the page is re-cropped, read again or retaken.</p>
 <p><b>How far reading has got.</b> Two bars at the bottom right of Capture, above the to-retake and to-check counts, show
 how many pages each reader has finished and roughly how long is left, e.g. <i>Deep read: 63/126 (approx 4hr 30min)</i>. Under the photo, a line says where that page is in the queue (for example &ldquo;&#9670; 6th in line &middot; about
@@ -176,13 +177,15 @@ names, and translating. A sign with a dot is working; a dim one has nothing to d
 much is left and roughly how long, or click them for the same in a window that stays. Saving has no sign, as it is done in a moment.</p>
 <p><b>When PageTurner starts</b>, the piece you have open is loaded first, then the others. Until a photo or a page's text is ready,
 a loading bar shows in its place. You can carry on working meanwhile.</p>
-<p>The deep read's text appears under the page text, marked &#9670; Deep read, area by area. Matches it finds are in the pills (&#9670; =
+<p>The deep read's text takes the place of what the fast reader made of the same part of the page. It has a grey background and begins with &#9670;. <b>Hover over it</b> to see
+what the fast reader made of the same part, as the deep read can be the one that is wrong. A line of the fast reader with a match or a search result that the deep read does not have
+is shown as well, in [brackets]. Copying and saving the text give the same. Matches it finds are in the pills (&#9670; =
 found only by the deep read), on the photo, and in Analysis. <b>When it finds a word-list term the fast reader missed, a small
 window pops up</b> listing the page; press Show to see it. It doesn't take the keyboard, so you can keep capturing. This model
 can guess plausibly but wrongly (e.g. a place name), so always check a deep-read find against the photo.</p>
 <p><b>Made-up text.</b> Where the writing is too small, too faint or upside down, this kind of reader does not stop: it writes something
 that looks right. PageTurner keeps how sure it was of each word, and <b>leaves out</b> what it was only guessing at, and what cannot be of the time
-(websites, much later years). Left-out text is not searched or matched. Under the deep read's text, &ldquo;Left out: 3 lines&rdquo; can <b>Show</b> them and
+(websites, much later years). Left-out text is not searched or matched. Under the page text, &ldquo;Left out: 3 lines&rdquo; can <b>Show</b> them and
 <b>put back</b> any that are right. This catches most of it, <b>not all</b>: check the photo, and <a href='#correct'>correct or remove</a> what is wrong.
 You can turn leaving out off in Settings, Reading the text.</p>
 <p>Pages deep read by an older version of PageTurner, which sent the writing in too small, are deep read again by themselves when there is nothing else
@@ -207,7 +210,9 @@ the page gets a <i>Text corrected</i> tag.</p>
 page is read again, your corrections are put on the same lines. Any that no longer fit are listed under the text, never put in the wrong place.</p>
 
 <a name='review'></a><h2>Review</h2>
-<p>Look at any page closely: scroll to zoom, drag to move, double-click to zoom in and out. Under the photo are the page's
+<p>Look at any page closely: scroll to zoom, drag to move, double-click to zoom in and out. Which page it is, is in the corner of the photo. The row above it
+is about <b>all pieces</b> together: how many pages there are, how many have been read and deep read, and how many are to retake, to check, may have a match or have one.
+Press one of those numbers to see the pieces they are in and go to one. Under the photo are the page's
 status, a tag for every check, and the word-list terms found; click a term to go to it. <b>Crop</b> lets you drag the four corners onto the page; <b>Original</b> shows the
 photo as taken. The filters above the pages show only pages to retake, to check, or with matches; below them you can show
 one tag or one item. <b>Ctrl</b> or <b>Shift</b> + click selects several pages, to <b>Keep</b> or <b>Tag</b> them together. To discard a page,
@@ -225,7 +230,8 @@ without changing it: More, <b>Read the text again</b>.</p>
 <a name='notes'></a><h2>Notes, tags and pins</h2>
 <p>Beside <b>Page text</b> (in Review and the big page viewer) is a <b>Notes</b> tab. Type a note and tags (separated by commas);
 they save by themselves. As you type a tag, ones you have used before in any piece are suggested. A &#9998; on the page's picture shows it has a note or pins.</p>
-<p><b>Markdown.</b> A note is shown formatted; click it to edit what you typed. Use <b># </b> for a heading, <b>**bold**</b>, <i>*italic*</i>,
+<p><b>Markdown.</b> A note is shown formatted; click it to edit what you typed. Press the button in the corner of the box for buttons that make words bold or italic
+(Ctrl+B, Ctrl+I) or a link (Ctrl+K), and lines into a heading or a list; press again to undo that. Or type it: <b># </b> for a heading, <b>**bold**</b>, <i>*italic*</i>,
 <b>- </b> or <b>1. </b> for lists, <b>[words](https://&hellip;)</b> for a link, and <b>|</b> between the cells of a table with a line of <b>|---|---|</b> under its
 first row. Pins can have bold, italics and links. Anything that is not plainly Markdown, such as &ldquo;12. Smith&rdquo; or &ldquo;5*6&rdquo;, is shown as
 you typed it. The PDF, notes.csv and Search have the text as typed.</p>
@@ -237,7 +243,7 @@ them back. They are searched by Analysis and listed in <b>notes.csv</b>. To put 
 <a name='find'></a><h2>Find and highlight</h2>
 <p>The <b>highlight</b> button (a pen; key <b>H</b>) has three settings: <b>all</b> (text read, not read, and matches), <b>matches</b> only, and
 <b>none</b> (just the photo).</p>
-<p><b>Find</b> (Ctrl+F in Capture, Review and the big viewer; the magnifying glass in Capture) outlines every hit on the photo and in the text, shows &ldquo;3 of 7&rdquo;,
+<p><b>Find</b> (Ctrl+F in Capture, Review and the big viewer, or the magnifying glass in the corner of the text) outlines every hit on the photo and in the text, shows &ldquo;3 of 7&rdquo;,
 and steps through them with the arrows or Enter, across the whole piece or one page. The <b>&middot;&middot;&middot;</b> button beside it chooses this page or the whole piece, and similar spellings or exactly what you type. The big viewer starts with the page you opened. <b>Similar spellings</b> also finds words read with
 small mistakes or that sound alike (Smith / Smyth); turn it off for exact words only.</p>
 <p><b>New words:</b> select a word in the page text and right-click. <i>Highlight on this piece</i> marks it on every page of the
@@ -370,6 +376,8 @@ to within a week, a month, 3 months and a year. This is the time between them, n
 <li><b>Only names in 2 or more documents</b>: untick it to see names that join nothing.</li>
 </ul>
 <h3>Translation</h3>
+<p>Translate a page where you read it, in the <b>Translation</b> tab beside its text in Review, or here with the two languages side by side. In Settings, Entities and
+translation, you can have French and German pages translated <b>by themselves</b>, in the background, once they have been read and deep read.</p>
 <p>French and German are translated <b>on this computer</b>, after one download (about 225 MB). For other languages, add a <b>DeepL</b>
 key in Settings, Entities and translation. DeepL is a website with a free allowance: when you press <b>Send to DeepL</b>, <b>the
 text of that page is sent to them</b>, and with a free key they may keep it. Nothing is sent unless you press that button, and photos never are.

@@ -94,3 +94,24 @@ def test_possible_matches_only_the_deep_read_found_can_be_decided_too(tmp_path):
     assert deep_view(pg, "Hartley") == "deep only" and deep_view(pg, "Egypt") == "waiting"
     pg = hub.set_verdicts("P", 1, {"Hartley": "no"})
     assert maybe_terms(pg) == ["Egypt"] and not pg["deep_match"]["hits"]
+
+
+def test_a_possible_match_the_deep_read_finds_is_accepted(tmp_path):
+    from results import best_status
+    from ui.widgets.maybe_bar import maybe_terms
+    hub = hub_with(tmp_path, "Hartley,surname,HIT,no,,,\nEgypt,place,HIT,no,,,\n")
+    ocr = {"rotation": "none", "rv": 2, "unread": [], "lines": [line(0.2, 0.95, "Mr Hartly"), line(0.6, 0.95, "in Egypy")]}
+    pg = hub.add("P", 1, tmp_path / "P_0001.jpg", ocr)
+    assert maybe_terms(pg) == ["Hartley", "Egypt"]
+    read = lambda words: {"engine": dr.ENGINE, "v": 1, "rotation": "none", "seconds": 1.0, "chunks": [{"band": [0, 0.15, 1, 0.3], "text": words, "seconds": 1.0}],
+                          "lines": [{"text": words, "box": [0, 0.15, 1, 0.3], "chunk": 0}]}
+    pg = hub.add_deep("P", 1, read("Mr Hartley"))
+    assert maybe_terms(pg) == ["Egypt"] and [(h["term"], h["strength"]) for h in pg["match"]["hits"]] == [("Hartley", "HIT"), ("Egypt", "MAYBE")]
+    assert best_status(pg) == pg["match"]["status"] == "HIT" and "deep read" in pg["match"]["hits"][0]["notes"]
+    pg = hub.set_verdicts("P", 1, {"Hartley": "no"})                      # what you said goes before it
+    assert [h["term"] for h in pg["match"]["hits"]] == ["Egypt"] and not pg["deep_match"]["hits"]
+    pg = hub.set_verdicts("P", 1, {})
+    hub.rematch(hub.terms)                                                # and after a restart, or with another word list
+    assert maybe_terms(hub.get("P", 1)) == ["Egypt"]
+    pg = hub.add_deep("P", 1, read("Mr Harris"))                          # read again, and it is something else
+    assert maybe_terms(pg) == ["Hartley", "Egypt"]

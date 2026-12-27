@@ -135,8 +135,9 @@ QPushButton:focus, QToolButton:focus {{ outline: none; }}
 QToolButton::menu-indicator {{ image: none; width: 0; }}
 QPushButton#primary {{
     background: {PRIMARY}; color: {ON_PRIMARY}; border: none; border-bottom: 3px solid {PRIMARY_SHADOW}; border-radius: {r}px;
-    font-size: 14pt; font-weight: 700; padding: 6px 20px; min-height: 34px;
+    font-weight: 700; padding: 5px 18px 6px 18px; min-height: 28px;
 }}
+QPushButton#primary[big="true"] {{ font-size: 14pt; padding: 6px 20px; min-height: 35px; }}
 QPushButton#primary:hover {{ background: {PRIMARY_HI}; }}
 QPushButton#primary:disabled {{ background: {BORDER}; color: {MUTED}; }}
 QPushButton#danger {{ background: {LEVELS['problem'][0]}; color: white; border: none; border-bottom: 3px solid #55150b; font-weight: 700; }}
@@ -147,7 +148,7 @@ QPushButton#tab {{ background: transparent; border: none; border-bottom: 4px sol
                    padding: 10px 12px 8px 12px; color: {HEADER_MUTED}; font-weight: 700; }}
 QPushButton#tab:hover {{ color: {HEADER_TEXT}; }}
 QPushButton#tab:checked {{ color: {TAB_ON}; border-bottom-color: {TAB_ON}; background: transparent; }}
-QPushButton#chip {{ border-radius: 0px; padding: 3px 10px; min-height: 20px; font-size: 11pt; font-weight: 700; border-bottom-width: 1px; }}
+QPushButton#chip {{ border-radius: 0px; padding: 3px 10px; min-height: 22px; max-height: 22px; font-size: 11pt; font-weight: 700; border-bottom-width: 1px; }}
 QPushButton#count {{ font-weight: 700; padding: 6px 8px; }}
 QPushButton#link {{ background: transparent; border: none; color: {GOLD}; text-decoration: underline; padding: 0 4px; min-height: 0; }}
 QPushButton#link:hover {{ color: {GOLD_HI}; }}

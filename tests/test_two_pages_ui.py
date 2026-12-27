@@ -1,6 +1,7 @@
 """Splitting and joining pages in the real window, offscreen, and bringing pages up to date."""
 import os
 import threading
+import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -635,3 +636,52 @@ def test_the_counts_wait_for_the_saved_text(two):
     ctl.hub.loading = False
     ctl.work.emit(ctl.work_list())
     assert d.boxes["text"].isEnabled() and d.now.isHidden() and "Only the 1 page with" in d.which.itemText(d.which.findData("unread"))
+
+
+def test_what_there_is_to_review_in_other_pieces(pieces):
+    app, ctl, win, base = pieces
+    r = win.workspace("Review")
+
+    def count():
+        def wait():
+            for _ in range(1000):
+                ctl._pump()
+                if not ctl._counting and not ctl.hub.loading:
+                    return
+                time.sleep(.01)
+        wait()                                                           # Review counts by itself too
+        assert ctl.count_elsewhere() and not ctl.count_elsewhere()       # one at a time
+        wait()
+        by = ctl.elsewhere_found["OTHER"]
+        return {k: by[k] for k in ("problem", "check", "maybe") if by[k]}
+
+    def read(readable):
+        ctl.hub.add("OTHER", 1, page_path(base, "OTHER", 1), {"lines": lines(["other text"]), "readable": readable, "unread": [], "rv": 2,
+                                                              "rotation": "none", "engine": "rapidocr", "two": None})
+    update_meta(base, "OTHER", 1, codes=[], approved=False)
+    assert count() == {}
+    ctl.hub.pages.pop(("BOOK", 1), None)
+    for p in ctl.pages.values():                                          # nothing in the open piece, to begin with
+        p.update(level="ok", approved=True, ocr_status="NONE")
+    r.totals.refresh()
+    assert not any(b.isEnabled() for b in r.totals.buttons.values()) and r.totals.read.text().startswith(f"{len(ctl.pages) + 1} pages")
+    before = ctl.elsewhere_found["OTHER"]
+    assert (before["pages"], before["read"], before["deep"]) == (1, 1, 0)
+    read(.1)
+    assert count() == {"check": [1]}
+    assert r.totals.buttons["check"].text() == "To check: 1"
+    update_meta(base, "OTHER", 1, codes=["cut_left"])
+    assert count()["problem"] == [1] and r.totals.buttons["problem"].text() == "To retake: 1"
+    r.totals.fill("problem")
+    act, = r.totals.buttons["problem"].menu().actions()
+    assert act.text().replace("&", "") == "OTHER:  1"
+    win.show_workspace(win.workspaces.index(r))
+    act.trigger()
+    ctl._pump()
+    app.processEvents()
+    assert ctl.eng.prefix == "OTHER" and ctl.sel == 1 and r.view.caption == "Page 1 / 1"
+    r.totals.fill("problem")
+    assert "open now" in r.totals.buttons["problem"].menu().actions()[0].text()
+    assert ctl.issues() == ([1], [])                                      # the same as was counted
+    update_meta(base, "OTHER", 1, approved=True)
+    assert count() == {}

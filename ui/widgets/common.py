@@ -2,7 +2,7 @@
 import html
 import re
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QSize, Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton, QSizePolicy, QToolButton, QToolTip, QVBoxLayout
 
@@ -31,6 +31,13 @@ def info_icon(tip):
     return InfoIcon(tip)
 
 
+def small(b, left=7, right=None):
+    """A button of the height of those in the headings and bars: as tall as a "chip"."""
+    b.setStyleSheet(f"{type(b).__name__} {{ padding: 3px {left if right is None else right}px 3px {left}px; min-height: 22px; max-height: 22px; }}"
+                    " QToolButton::menu-indicator { image: none; }")
+    return b
+
+
 def icon_button(name, tip, cb, checkable=False):
     b = QPushButton()
     b.setIcon(icons.icon(name, size=18))
@@ -38,11 +45,43 @@ def icon_button(name, tip, cb, checkable=False):
     b.setToolTip(tip)
     b.setAccessibleName(plain(tip))
     b.setCursor(Qt.CursorShape.PointingHandCursor)
-    b.setStyleSheet("QPushButton { padding: 3px 7px; min-height: 22px; }")
+    small(b)
     b.setCheckable(checkable)
     if cb:
         (b.toggled if checkable else b.clicked).connect(cb)
     return b
+
+
+class Corner(QObject):
+    """A small button in the top right corner of text boxes, which keep a strip free for it. It brings up a bar, and is away while that is there."""
+    WIDTH = 34
+
+    def __init__(self, icon, tip, bar, *boxes, opened=None):
+        super().__init__(boxes[0])
+        self.bar, self.buttons = bar, {}
+        for box in boxes:
+            b = icon_button(icon, tip, opened or bar.show)
+            b.setStyleSheet("QPushButton { padding: 2px; min-height: 20px; border: none; }")
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)             # what is being typed in stays so
+            b.setParent(box)
+            b.setFixedSize(28, 26)
+            box.setViewportMargins(0, 0, self.WIDTH, 0)
+            box.installEventFilter(self)
+            self.buttons[box] = b
+        bar.hide()
+        bar.installEventFilter(self)
+        self._fit()
+
+    def _fit(self):
+        for box, b in self.buttons.items():
+            b.setVisible(self.bar.isHidden())
+            b.move(box.viewport().geometry().right() + 4, 5)
+            b.raise_()
+
+    def eventFilter(self, _o, e):
+        if e.type() in (QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.ShowToParent, QEvent.Type.HideToParent, QEvent.Type.LayoutRequest):
+            self._fit()
+        return False
 
 
 def more_button(tip, size=18):
@@ -54,7 +93,7 @@ def more_button(tip, size=18):
     b.setAccessibleName(plain(tip))
     b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
-    b.setStyleSheet("QToolButton { padding: 3px 7px; min-height: 22px; } QToolButton::menu-indicator { image: none; }")
+    small(b)
     m = QMenu(b)
     m.setToolTipsVisible(True)
     b.setMenu(m)

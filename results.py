@@ -33,6 +33,18 @@ def apply_verdicts(m, verdicts):
             "summary": ", ".join(dict.fromkeys(h["term"] for h in order))}
 
 
+def agreed(m, deep):
+    """A page's matches, where a possible match that the deep read found for certain (deep: its matches) counts as a match: nobody is asked."""
+    sure = {h["term"] for h in (deep or {}).get("hits", []) if h["strength"] == "HIT"}
+    both = {h["term"] for h in m["hits"] if h["strength"] == "MAYBE"} & sure
+    if not both:
+        return m
+    hits = [{**h, "strength": "HIT", "notes": "; ".join(x for x in (h["notes"], "the deep read found it too") if x)}
+            if h["term"] in both and h["strength"] == "MAYBE" else h for h in m["hits"]]
+    order = sorted(hits, key=lambda h: -RANK[h["strength"]])
+    return {**m, "status": "HIT", "hits": hits, "summary": ", ".join(dict.fromkeys(h["term"] for h in order))}
+
+
 def all_hits(pg):
     """The fast reader's matches, then the deep read's (each marked "deep": True, its "line" an index into
     pg["deep"]["lines"]). Indexes into this list are what the page text and photo use to focus a match."""
@@ -46,6 +58,13 @@ def hit_line(pg, h):
     """The line a hit (from all_hits) is on: {"text", "box", ...}."""
     lines = pg["deep"]["lines"] if h.get("deep") else pg["ocr"]["lines"]
     return lines[h["line"]] if 0 <= h["line"] < len(lines) else {"text": "", "box": [0, 0, 0, 0]}
+
+
+def only_fast(pg, deep, under):
+    """The lines of the fast reader, of those the deep read stands for (under, see deep_read.in_place), with a match that the deep read
+    of that part (its lines deep) does not have: they are shown all the same."""
+    have = {(h["term"], h["strength"]) for h in (pg.get("deep_match") or {}).get("hits", []) if h["line"] in deep}
+    return [i for i in under if any(h["line"] == i and not have & {(h["term"], "HIT"), (h["term"], h["strength"])} for h in pg["match"]["hits"])]
 
 
 def new_deep_terms(pg, strength="HIT"):
@@ -140,7 +159,15 @@ class Results:
             have = [key, self._match_plain(ocr, prefix), self._match_plain(deep, prefix) if deep else None]
             self._known[f"{prefix}/{n}"], self._known_new = have, True
         verdicts = self.verdicts_for(prefix, n)
-        return apply_verdicts(have[1], verdicts), apply_verdicts(have[2], verdicts) if deep else None
+        deep_match = apply_verdicts(have[2], verdicts) if deep else None
+        return agreed(apply_verdicts(have[1], verdicts), deep_match), deep_match
+
+    def _match_page(self, page):
+        """Match a page's text, as it is now, of both readers."""
+        prefix, n = page["prefix"], page["n"]
+        if page.get("deep"):
+            page["deep_match"] = self._match(page["deep"], prefix, n)
+        page["match"] = agreed(self._match(page["ocr"], prefix, n), page.get("deep_match"))
 
     def _words_text(self):
         """The word list as text. The same for every page, and long: it is written out once."""
@@ -203,9 +230,7 @@ class Results:
             self.uids[(prefix, n)] = uid
             new = {k: v for k, v in page.items() if k not in ("deep", "deep_match", "left_out")}
             new.update(self._corrected(prefix, n, as_read(page), as_read(page, "deep")))
-            new["match"] = self._match(new["ocr"], prefix, n)
-            if new.get("deep"):
-                new["deep_match"] = self._match(new["deep"], prefix, n)
+            self._match_page(new)
             self.pages[(prefix, n)] = new                        # a new one, so nobody sees half of the change
             self.write_soon()
             return new
@@ -216,9 +241,7 @@ class Results:
             self.verdicts[(prefix, n)] = dict(verdicts or {})
             page = self.pages.get((prefix, n))
             if page:
-                page["match"] = self._match(page["ocr"], prefix, n)
-                if page.get("deep"):
-                    page["deep_match"] = self._match(page["deep"], prefix, n)
+                self._match_page(page)
                 self.write_soon()
             return page
 
@@ -253,7 +276,7 @@ class Results:
             page["deep_before"] = {h["term"] for h in (page.get("deep_match") or {}).get("hits", [])}
             page.pop("left_out", None)
             page.update(self._corrected(prefix, n, as_read(page), deep))
-            page["deep_match"] = self._match(page["deep"], prefix, n)
+            self._match_page(page)
             self.write_soon()
             return page
 
@@ -287,9 +310,7 @@ class Results:
                 else:
                     before.unlink()
             page = {"prefix": prefix, "n": n, "file": Path(path).name, **self._corrected(prefix, n, ocr, deep)}
-            page["match"] = self._match(page["ocr"], prefix, n)
-            if page.get("deep"):
-                page["deep_match"] = self._match(page["deep"], prefix, n)
+            self._match_page(page)
             self.pages[(prefix, n)] = page
             self.write_soon()
             return page

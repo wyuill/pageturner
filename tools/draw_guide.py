@@ -105,6 +105,7 @@ def main():
         for k, (w, where) in enumerate(marks, 1):
             r = w if isinstance(w, QRect) else QRect(w.mapTo(root, QPoint(0, 0)), w.size())
             at = {"left": QPoint(r.left() - 15, r.center().y()), "top": QPoint(r.right() - 12, r.top() - 6), "in": QPoint(r.left() + 20, r.top() + 20),
+                  "below": QPoint(r.left() + 20, r.top() + 64),                       # the page number is above it
                   "end": QPoint(r.right() - 70, r.center().y())}[where]                # beside the words, not on them
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor("#ffffff"))
@@ -164,15 +165,22 @@ def main():
 
     win.show_workspace(1)
     ctl.select(1)
-    save("app-3-review.png", win, [(rev.next, "top"), (rev.page.view, "in"), (named(rev.page, "Crop"), "top"), (named(rev.page, "Read area"), "top"),
-                                     (named(rev, "To retake"), "top")])
+    ctl.count_elsewhere()
+    for _ in range(100):                             # the row with the totals of all pieces
+        ctl._pump()
+        settle(2)
+        if ctl.counted_elsewhere:
+            break
+    save("app-3-review.png", win, [(rev.next, "top"), (rev.page.view, "below"), (named(rev.page, "Crop"), "top"), (named(rev.page, "Read area"), "top"),
+                                     (rev.fgroup.button(1), "top")])
+    rev.find.focus()
     rev.find.q.setText("Smith")
     settle(20)
-    at = rev.find.mapTo(win, QPoint(0, 0))
+    at = rev.tabs.mapTo(win, QPoint(0, 0))
     left = at.x() - 24
     notes = next(QRect(b.mapTo(win, b.tabRect(i).topLeft()), b.tabRect(i).size()) for b in rev.findChildren(QTabBar) if b.isVisible()
                  for i in range(b.count()) if b.tabText(i).strip().startswith("Notes"))
-    save("app-4-text.png", win, [(rev.find.q, "end"), (named(rev, "Correct"), "top"), (notes, "top"), (named(rev, "Copy a citation"), "top"), (named(rev, "Add to findings"), "top")],
+    save("app-4-text.png", win, [(rev.find.q, "end"), (named(rev, "Correct the text"), "top"), (notes, "top"), (named(rev, "Copy a citation"), "top"), (named(rev, "Add to findings"), "top")],
          QRect(left, at.y() - 20, SIZE[0] - left, SIZE[1] - at.y() + 20))
 
     win.show_workspace(2)

@@ -21,7 +21,7 @@ from ui import icons, theme
 from ui.widgets.aspect_box import AspectBox
 from ui.widgets.find_bar import FindBar
 from ui.widgets.notes_panel import NotesPanel, text_and_notes
-from ui.widgets.common import badge, eta_text, icon_button, info_icon, ordinal, set_status, status_label
+from ui.widgets.common import badge, eta_text, icon_button, info_icon, ordinal, set_status, small, status_label
 from ui.widgets.image_view import ROT_DEG, ImageView, rot_box, upright_size
 from ui.widgets.photos import photos
 from ui.widgets.text_panel import TextPanel, focus_colours, small_button
@@ -105,13 +105,13 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None, reading=False):
                         "The text of this page has not been read yet."))
     if pg and "deep" in pg and pg["deep"].get("part"):
         k = len(pg["deep"]["chunks"])
-        out.append(("ok", f"Your areas read ({k})", f"{k} area(s) that you drew on the photo were read by the deep reader. The text is under the page "
-                    "text: check it against the photo."))
+        out.append(("ok", f"Your areas read ({k})", f"{k} area(s) that you drew on the photo were read by the deep reader. It is in the page text, "
+                    "marked \u25c6: check it against the photo."))
     if pg and "deep" in pg and not pg["deep"].get("part"):
         k = len(pg["deep"]["chunks"])
         out.append(("ok", f"Deep read ({k})" if k else "Deep read: not needed",
                     f"{k} hard-to-read area(s) were read again by the deep reader, which is better at handwriting. "
-                    "Its text is under the page text: check it against the photo." if k else
+                    "Its text is in the page text, marked \u25c6: check it against the photo." if k else
                     "The fast reader read everything confidently, so nothing needed reading again."))
     elif deep_wait:
         out.append(("idle", f"Deep read waiting ({deep_wait})", f"{deep_wait} hard-to-read area(s) of this page are "
@@ -325,7 +325,7 @@ class PagePanel(QFrame):
                 "Click the page (or \u2922) to see it bigger next to its text.")
 
     AREA_TIP = ("Drag a box round writing on the photo to have the deep reader read it, for example faint writing or handwriting that was missed. "
-                "It is read next, also when deep read is off, and added under the page text. Esc: give up.")
+                "It is read next, also when deep read is off, and put in its place in the page text. Esc: give up.")
     AREA_HINT = "Drag a box round the writing you want read. Scroll to zoom. Esc: give up."
 
     def start_area(self, on=True):
@@ -479,6 +479,8 @@ class PageDialog(QDialog):
         self.review_btn.clicked.connect(self._to_review)
         top.addWidget(self.review_btn)
         close = QPushButton("Close")
+        for b in (self.prev, self.next, self.review_btn, close):
+            small(b, 10)
         close.clicked.connect(self.close)
         top.addWidget(close)
         lay.addLayout(top)
@@ -508,15 +510,15 @@ class PageDialog(QDialog):
         right.setObjectName("panel")
         rl = QVBoxLayout(right)
         rl.setContentsMargins(10, 8, 10, 8)
-        self.find = FindBar(ctl, lambda: self.keys[self.i] if self.keys else (ctl.eng.prefix, 0), scope="page")
+        self.find = FindBar(ctl, lambda: self.keys[self.i] if self.keys else (ctl.eng.prefix, 0), scope="page", closes=True)
         self.find.go_to.connect(self._go_to)
         self.find.changed.connect(self._found)
-        rl.addWidget(self.find)
         t = QLabel("Page text")
         t.setObjectName("panelTitle")
         rl.addWidget(t)
         self.text = TextPanel(ctl, stats=True, pills_in=self.pills)
         self.text.set_title(t)
+        self.text.add_find(self.find)
         self.text.hit_focused.connect(self._focus)
         self.text.line_shown.connect(self._line)
         self.picked = []                          # the boxes of the words selected in the text
@@ -530,6 +532,7 @@ class PageDialog(QDialog):
                 "findings", "Add to findings", "Write down what you found on this page, about a person, a place or anything else.<br>"
                 "Select words in the text first to quote them.", lambda: main.add_finding(self.keys[self.i], self.text.selected_word()) if self.keys else None)))
         rl.addWidget(self.tabs, 1)
+        self.find.asked.connect(lambda: self.tabs.setCurrentIndex(0))
         split.addWidget(right)
         split.setSizes([700, 420])
         split.setStretchFactor(0, 3)
