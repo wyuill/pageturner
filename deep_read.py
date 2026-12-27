@@ -1,7 +1,7 @@
 """Deep read: a second, slower but much better reader for the parts of a page the fast reader (RapidOCR) struggled
 with - mostly handwriting, and form entries written over dotted lines.
 
-It runs Qwen3-VL 2B (a small vision-language model) through llama.cpp's llama-server, on the CPU, in the background:
+It runs a small vision-language model (GLM-OCR, or another one of MODELS) through llama.cpp's llama-server, in the background:
  - only when the fast reader has nothing waiting, so captured pages are still read within seconds;
  - at idle priority and with a capped number of threads (cfg deep_read_threads), so capture never slows;
  - on bands of the page around the poorly read lines, as wide as the writing there, so a form's printed label and its
@@ -14,8 +14,12 @@ always shown as "deep read - check against the photo". Shown writing it cannot m
 the paper), it makes something up, often about our own time. So how sure it was of each word is kept too, and what it was
 only guessing is left out (see guesses).
 
-Tested on the examples with version 1, before the areas were cut to the writing: handwriting 68% -> 92% of words right, handwritten
-form entries 25% -> 75%, at about 20-60 s per chunk on 2 threads.
+Tested on 35 hard areas of real pages, scored against a careful reading by eye (words right / words made up, after leaving out
+the guesses / seconds per area on the processor with 3 threads, and on the graphics chip of a laptop):
+    GLM-OCR       88% / 39 / 7 / 3      sometimes leaves out handwriting beside print, without a sign of it
+    Qwen3-VL 2B   85% / 55 / 12 / 7 to 10
+A small test: on other pages it can be the other way round. Also tried, and no better: PaddleOCR-VL 1.8, Qwen3.5 2B, LightOnOCR 3
+and Qwen3-VL 4B.
 """
 import base64, json, math, os, re, socket, subprocess, threading, time, urllib.request
 from collections import OrderedDict
@@ -28,13 +32,17 @@ import adjust as adj
 from image_checks import imread
 from ocr import _unrotate
 
-ENGINE = "qwen3-vl-2b"
 VERSION = 2               # 2: cut to where the writing is, and with how sure the model was
-FILES = {"server": ("llama", "llama-server.exe" if os.name == "nt" else "llama-server"),
-         "model": ("qwen", "Qwen3VL-2B-Instruct-Q8_0.gguf"),
-         "mmproj": ("qwen", "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf")}
-PROMPT = ("Transcribe all the text in this image exactly as written, line by line, including handwriting. "
-          "Keep the original spelling. Output only the text.")
+SERVER = ("llama", "llama-server.exe" if os.name == "nt" else "llama-server")
+# What it can read with; the first is used unless another is chosen in Settings. "pace": time per area, against Qwen3-VL 2B.
+# deep_install.py says where the files come from.
+MODELS = {
+    "glm": {"name": "GLM-OCR", "engine": "glm-ocr", "mb": 1440, "pace": 0.5, "prompt": "OCR:",
+            "files": {"model": ("glm", "GLM-OCR-Q8_0.gguf"), "mmproj": ("glm", "mmproj-GLM-OCR-Q8_0.gguf")}},
+    "qwen": {"name": "Qwen3-VL 2B", "engine": "qwen3-vl-2b", "mb": 2300, "pace": 1.0,
+             "prompt": "Transcribe all the text in this image exactly as written, line by line, including handwriting. "
+                       "Keep the original spelling. Output only the text.",
+             "files": {"model": ("qwen", "Qwen3VL-2B-Instruct-Q8_0.gguf"), "mmproj": ("qwen", "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf")}}}
 POOR_CONF = 0.85          # fast-reader lines less sure than this are read again
 MAX_CHUNKS = 10           # per page; more poor areas than this are merged into bigger bands
 MAX_BAND = 0.22           # a band covers at most this share of the page height (before merging)
@@ -55,11 +63,33 @@ def engine_dir(cfg):
     return Path(cfg.get("deep_read_dir") or default_engine_dir())
 
 
+def chosen_model(cfg):
+    """Which of MODELS is chosen in Settings (it may not be downloaded yet)."""
+    m = cfg.get("deep_read_model")
+    return m if m in MODELS else next(iter(MODELS))
+
+
+def model_paths(cfg, model):
+    """{server, model, mmproj} paths of one of MODELS, or None when it is not all there."""
+    d = engine_dir(cfg)
+    p = {k: d / sub / name for k, (sub, name) in {"server": SERVER, **MODELS[model]["files"]}.items()}
+    return p if all(v.exists() for v in p.values()) else None
+
+
+def model_for(cfg):
+    """Which of MODELS reads: the chosen one, or until that has been downloaded another one that is there."""
+    chosen = chosen_model(cfg)
+    return next((m for m in (chosen, *MODELS) if model_paths(cfg, m)), chosen)
+
+
 def engine_paths(cfg):
     """{server, model, mmproj} paths, or None when the deep reader is not installed."""
-    d = engine_dir(cfg)
-    p = {k: d / sub / name for k, (sub, name) in FILES.items()}
-    return p if all(v.exists() for v in p.values()) else None
+    return model_paths(cfg, model_for(cfg))
+
+
+def engine_name(engine):
+    """A page's deep["engine"] as it is called in Settings."""
+    return next((m["name"] for m in MODELS.values() if m["engine"] == engine), "")
 
 
 def default_threads():
@@ -71,15 +101,14 @@ GRAPHICS = "graphics"
 
 def graphics_server(cfg):
     """llama.cpp built for the graphics chip (language_models.install_graphics), or None when it is not installed."""
-    p = engine_dir(cfg) / "llama-graphics" / FILES["server"][1]
+    p = engine_dir(cfg) / "llama-graphics" / SERVER[1]
     return p if p.exists() else None
 
 
 def setup_for(cfg):
-    """What reads: "graphics" (the graphics chip), or the number of processor threads as text."""
-    if cfg.get("deep_read_graphics") and graphics_server(cfg):
-        return GRAPHICS
-    return str(int(cfg.get("deep_read_threads") or default_threads()))
+    """What reads: the model, and "graphics" (the graphics chip) or the number of processor threads: "glm:graphics", "glm:3"."""
+    on = GRAPHICS if cfg.get("deep_read_graphics") and graphics_server(cfg) else int(cfg.get("deep_read_threads") or default_threads())
+    return f"{model_for(cfg)}:{on}"
 
 
 def learnt(cfg):
@@ -87,18 +116,34 @@ def learnt(cfg):
     out = {}
     try:
         for k, v in dict(cfg.get("deep_read_speeds") or {}).items():
-            if k == GRAPHICS or str(k).isdigit():
-                out[str(k)] = min(4.0, max(0.25, float(v)))
+            model, _, on = (str(k) if ":" in str(k) else f"qwen:{k}").partition(":")       # without a model: from when there was only one
+            if model in MODELS and (on == GRAPHICS or on.isdigit()):
+                out[f"{model}:{on}"] = pace(float(v))
     except (TypeError, ValueError):
         pass
     return out
 
 
+def pace(ratio):
+    """Actual / usual time, without the odd outlier."""
+    return min(4.0, max(0.03, ratio))
+
+
+def expected(cfg, setup):
+    """Actual / usual time per area of a setup: as learnt, or else worked out from another model with the same setup."""
+    known, (model, on) = learnt(cfg), setup.split(":")
+    if setup in known:
+        return known[setup]
+    return MODELS[model]["pace"] * next((known[f"{m}:{on}"] / MODELS[m]["pace"] for m in MODELS if f"{m}:{on}" in known), 1.0)
+
+
 def measured(cfg):
-    """What has been learnt, for Settings: "2 threads: about 22 seconds; graphics chip: about 15 seconds"."""
+    """What has been learnt, for Settings: "GLM-OCR: 2 threads about 9 seconds, graphics chip about 4 seconds; Qwen3-VL 2B: ..."."""
     name = lambda k: "graphics chip" if k == GRAPHICS else f"{k} thread{'s' if k != '1' else ''}"
-    return "; ".join(f"{name(k)}: about {v * usual_seconds([0, 0, 1, 0.08], 0.02):.0f} seconds"
-                     for k, v in sorted(learnt(cfg).items(), key=lambda t: (t[0] == GRAPHICS, len(t[0]), t[0])))
+    known = [(*k.split(":"), v) for k, v in learnt(cfg).items()]
+    each = {m: ", ".join(f"{name(on)} about {max(1, round(v * usual_seconds([0, 0, 1, 0.08], 0.02)))} seconds" for of, on, v in
+                         sorted(known, key=lambda t: (t[1] == GRAPHICS, len(t[1]), t[1])) if of == m) for m in MODELS}
+    return "; ".join(f"{MODELS[m]['name']}: {said}" for m, said in each.items() if said)
 
 
 # ---------------------------------------------------------------- which parts of a page to read again
@@ -175,10 +220,29 @@ def plan_chunks(ocr, poor_conf=POOR_CONF, max_chunks=MAX_CHUNKS, must=(), poor_l
         merged[i:i + 2] = [[merged[i][0], merged[i + 1][1]]]
     out = []
     for y0, y1 in merged:                               # as wide as all the writing there, with a margin
+        y0, y1 = between_lines(y0, y1, [b for b in every if writing(b)], h)
         there = [b for b in every if (writing(b) or b in poor) and y0 <= (b[1] + b[3]) / 2 <= y1] or [[0.0, y0, 1.0, y1]]
         out.append([round(max(0.0, min(b[0] for b in there) - 0.02), 4), round(y0, 4),
                     round(min(1.0, max(b[2] for b in there) + 0.02), 4), round(y1, 4)])
     return out
+
+
+def between_lines(y0, y1, lines, h):
+    """The band y0 to y1 with its edges moved so that they cut between lines of writing, not through them: a model shown half a
+    line makes up the rest. The lines with their middle in the band stay in it, whole. lines: upright boxes; h: the usual height.
+    (Moving the edges further, to where the least is cut off, read no more words right, made more up and took longer.)"""
+    mine = [b for b in lines if y0 <= (b[1] + b[3]) / 2 <= y1]
+    if not mine:
+        return y0, y1
+    first, last, gap = min(b[1] for b in mine), max(b[3] for b in mine), 0.25 * h
+    top, bottom = first - gap, last + gap
+    above = [b[3] for b in lines if (b[1] + b[3]) / 2 < y0 and b[3] > top]
+    below = [b[1] for b in lines if (b[1] + b[3]) / 2 > y1 and b[1] < bottom]
+    if above:
+        top = min(first, max(above))
+    if below:
+        bottom = max(last, min(below))
+    return max(0.0, top), min(1.0, bottom)
 
 
 def asked_bands(band, ocr):
@@ -360,6 +424,7 @@ def chunk_lines(band, lines, rot):
 class Server:
     def __init__(self, paths, threads, log_path=None):
         self.paths, self.threads, self.log_path = paths, int(threads), log_path
+        self.prompt = paths.get("prompt") or next(iter(MODELS.values()))["prompt"]
         self.proc, self.port = None, None
         self.tokens = []                    # what was read last, piece by piece, with how sure the model was (see certainty)
 
@@ -396,7 +461,7 @@ class Server:
         ok, png = cv2.imencode(".png", img)
         body = {"messages": [{"role": "user", "content": [
                     {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}},
-                    {"type": "text", "text": PROMPT}]}],
+                    {"type": "text", "text": self.prompt}]}],
                 "temperature": 0, "max_tokens": int(max_tokens), "repeat_penalty": 1.15, "repeat_last_n": 64, "stream": True,
                 "logprobs": True, "top_logprobs": 1}
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", json.dumps(body).encode(),
@@ -445,7 +510,7 @@ class DeepReader:
     on_state(text) reports problems (not installed, crashed) for the activity list.
     """
     RESTARTS = 3
-    REST = 120                              # seconds with nothing to read before the model (2 GB of memory) is put away
+    REST = 120                              # seconds with nothing to read before the model (about 2 GB of memory) is put away
 
     def __init__(self, cfg, on_result, can_run=lambda: True, on_state=lambda text: None, server_cls=Server, can_ask=lambda: True):
         self.cfg, self.on_result, self.can_run, self.on_state, self.can_ask = cfg, on_result, can_run, on_state, can_ask
@@ -460,8 +525,9 @@ class DeepReader:
         self.stopping = False
         self.away_until = 0                 # see make_room
         self.using = ""                     # what the running server reads with (see setup_for)
+        self.model = model_for(cfg)         # the one of MODELS it has
         self.no_graphics = False            # the graphics chip did not work: the processor is used until PageTurner is restarted
-        self.speed = learnt(cfg).get(setup_for(cfg), 1.0)       # actual / usual time per area, learnt as it goes (time estimates)
+        self.speed = expected(cfg, setup_for(cfg))       # actual / usual time per area, learnt as it goes (time estimates)
         self.thread = threading.Thread(target=self._loop, daemon=True, name="deep-read")
         self.thread.start()
 
@@ -544,7 +610,7 @@ class DeepReader:
         read is switched off."""
         chunks = plan_chunks(ocr, float(self.cfg.get("deep_read_conf", POOR_CONF)), must=must, poor_lines=not extra)
         if not chunks:
-            self.on_result(prefix, n, {"engine": ENGINE, "v": VERSION, "chunks": [], "lines": [], "seconds": 0.0,
+            self.on_result(prefix, n, {"engine": MODELS[self.model]["engine"], "v": VERSION, "chunks": [], "lines": [], "seconds": 0.0,
                                        "rotation": ocr.get("rotation", "none"), "extra": extra})
             return 0
         job = {"prefix": prefix, "n": n, "path": str(path), "rot": ocr.get("rotation", "none"), "adjust": adjust,
@@ -643,14 +709,15 @@ class DeepReader:
             if setup == self.using:
                 return True
             self.server.stop()                   # the setting was changed: start again with it
-        self.using, self.speed = setup, learnt(self.cfg).get(setup, self.speed)
+        self.using, self.speed, self.model = setup, expected(self.cfg, setup), setup.split(":")[0]
         log = Path(self.cfg.get("base_dir", ".")) / "_deep" / "server.log"
         try:
             log.parent.mkdir(parents=True, exist_ok=True)
         except Exception:
             log = None
         paths = engine_paths(self.cfg)
-        if setup == GRAPHICS:
+        paths = {**paths, "prompt": MODELS[self.model]["prompt"]}
+        if self._on_graphics():
             paths = {**paths, "server": graphics_server(self.cfg), "layers": "99"}      # all of the model on the graphics chip
         self.server = self.server_cls(paths, int(self.cfg.get("deep_read_threads") or default_threads()), log)
         try:
@@ -660,8 +727,11 @@ class DeepReader:
             self._failed(f"could not start ({e})")
             return False
 
+    def _on_graphics(self):
+        return self.using.endswith(":" + GRAPHICS)
+
     def _failed(self, why):
-        if self.using == GRAPHICS:               # not a reason to give up: the processor can do it
+        if self._on_graphics():              # not a reason to give up: the processor can do it
             self.no_graphics = True
             self.server.stop()
             self.on_state(f"Deep read: the graphics chip did not work ({why}). Using the processor until PageTurner is restarted.")
@@ -717,7 +787,7 @@ class DeepReader:
                     text = ""                     # one bad chunk: skip it, keep going
                 took = time.time() - t
                 if text:
-                    ratio = min(4.0, max(0.25, took / usual_seconds(band, job["line_h"])))
+                    ratio = pace(took / usual_seconds(band, job["line_h"]))
                     self.speed = 0.8 * self.speed + 0.2 * ratio
                     self.cfg["deep_read_speeds"] = {**learnt(self.cfg), self.using: round(self.speed, 2)}       # saved with the other settings
                 job["done"].append({"i": i, "band": band, "text": text, "seconds": round(took, 1),
@@ -742,5 +812,5 @@ class DeepReader:
                 lines.append({**l, "chunk": len(chunks), **({"sure": round(sure[i], 2)} if i < len(sure) else {})})
             chunks.append({"band": d["band"], **({"asked": True} if d["i"] in job["drawn"] else {}), "text": "\n".join(t for _i, t in good), "seconds": d["seconds"],
                            **({"sure": round(opening, 2)} if opening is not None else {})})
-        return {"engine": ENGINE, "v": VERSION, "chunks": chunks, "lines": lines, "rotation": job["rot"],
+        return {"engine": MODELS[self.model]["engine"], "v": VERSION, "chunks": chunks, "lines": lines, "rotation": job["rot"],
                 "seconds": round(sum(c["seconds"] for c in chunks), 1), "extra": job["extra"]}

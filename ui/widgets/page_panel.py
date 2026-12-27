@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPushButton
                                QVBoxLayout, QApplication, QToolTip)
 
 import page_detect as pd
+from deep_read import engine_name
 from engine import FAILED_CODES, PROBLEM_TEXT
 from ocr import READ_CONF
 from results import all_hits, corrected
@@ -108,9 +109,9 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None, reading=False):
         out.append(("ok", f"Your areas read ({k})", f"{k} area(s) that you drew on the photo were read by the deep reader. It is in the page text, "
                     "marked \u25c6: check it against the photo."))
     if pg and "deep" in pg and not pg["deep"].get("part"):
-        k = len(pg["deep"]["chunks"])
+        k, by = len(pg["deep"]["chunks"]), engine_name(pg["deep"].get("engine"))
         out.append(("ok", f"Deep read ({k})" if k else "Deep read: not needed",
-                    f"{k} hard-to-read area(s) were read again by the deep reader, which is better at handwriting. "
+                    f"{k} hard-to-read area(s) were read again by the deep reader{f' ({by})' if by else ''}, which is better at handwriting. "
                     "Its text is in the page text, marked \u25c6: check it against the photo." if k else
                     "The fast reader read everything confidently, so nothing needed reading again."))
     elif deep_wait:

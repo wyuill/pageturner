@@ -65,11 +65,11 @@ def test_an_extra_deep_read_is_added_to_the_earlier_one(tmp_path):
     hub = hub_with(tmp_path, "Hartley,surname,HIT,no,,,\n")
     ocr = {"rotation": "none", "rv": 2, "unread": [], "lines": [line(0.2, 0.5, "xx"), line(0.6, 0.95, "Mr Hartly")]}
     hub.add("P", 1, tmp_path / "P_0001.jpg", ocr)
-    first = {"engine": dr.ENGINE, "v": 1, "rotation": "none", "seconds": 3.0,
+    first = {"engine": "glm-ocr", "v": 1, "rotation": "none", "seconds": 3.0,
              "chunks": [{"band": [0, 0.15, 1, 0.3], "text": "Age 21", "seconds": 3.0}],
              "lines": [{"text": "Age 21", "box": [0, 0.15, 1, 0.3], "chunk": 0}]}
     hub.add_deep("P", 1, first)
-    extra = {"engine": dr.ENGINE, "v": 1, "rotation": "none", "seconds": 2.0, "extra": True,
+    extra = {"engine": "glm-ocr", "v": 1, "rotation": "none", "seconds": 2.0, "extra": True,
              "chunks": [{"band": [0, 0.55, 1, 0.68], "text": "Mr Hartley", "seconds": 2.0}],
              "lines": [{"text": "Mr Hartley", "box": [0, 0.55, 1, 0.68], "chunk": 0}]}
     pg = hub.add_deep("P", 1, extra)
@@ -86,7 +86,7 @@ def test_possible_matches_only_the_deep_read_found_can_be_decided_too(tmp_path):
     hub = hub_with(tmp_path, "Hartley,surname,HIT,no,,,\nEgypt,place,HIT,no,,,\n")
     ocr = {"rotation": "none", "rv": 2, "unread": [], "lines": [line(0.2, 0.5, "xx"), line(0.6, 0.95, "in Egypy")]}
     hub.add("P", 1, tmp_path / "P_0001.jpg", ocr)
-    deep = {"engine": dr.ENGINE, "v": 1, "rotation": "none", "seconds": 1.0,
+    deep = {"engine": "glm-ocr", "v": 1, "rotation": "none", "seconds": 1.0,
             "chunks": [{"band": [0, 0.15, 1, 0.3], "text": "Mr Hartly", "seconds": 1.0}],
             "lines": [{"text": "Mr Hartly", "box": [0, 0.15, 1, 0.3], "chunk": 0}]}
     pg = hub.add_deep("P", 1, deep)
@@ -103,7 +103,7 @@ def test_a_possible_match_the_deep_read_finds_is_accepted(tmp_path):
     ocr = {"rotation": "none", "rv": 2, "unread": [], "lines": [line(0.2, 0.95, "Mr Hartly"), line(0.6, 0.95, "in Egypy")]}
     pg = hub.add("P", 1, tmp_path / "P_0001.jpg", ocr)
     assert maybe_terms(pg) == ["Hartley", "Egypt"]
-    read = lambda words: {"engine": dr.ENGINE, "v": 1, "rotation": "none", "seconds": 1.0, "chunks": [{"band": [0, 0.15, 1, 0.3], "text": words, "seconds": 1.0}],
+    read = lambda words: {"engine": "glm-ocr", "v": 1, "rotation": "none", "seconds": 1.0, "chunks": [{"band": [0, 0.15, 1, 0.3], "text": words, "seconds": 1.0}],
                           "lines": [{"text": words, "box": [0, 0.15, 1, 0.3], "chunk": 0}]}
     pg = hub.add_deep("P", 1, read("Mr Hartley"))
     assert maybe_terms(pg) == ["Egypt"] and [(h["term"], h["strength"]) for h in pg["match"]["hits"]] == [("Hartley", "HIT"), ("Egypt", "MAYBE")]

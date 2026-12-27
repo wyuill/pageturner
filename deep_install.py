@@ -1,8 +1,8 @@
-"""Fetching the deep reader (Qwen3-VL 2B run by llama.cpp, about 2.3 GB), from Settings or with tools/get_deep_reader.py.
+"""Fetching the deep reader (one of deep_read.MODELS, run by llama.cpp), from Settings or with tools/get_deep_reader.py.
 
 The files are fixed versions, and each is checked against its published fingerprint (SHA-256) before it is used: one that does not match is
 deleted. A download that was cut short is carried on with the next time. Nothing personal is sent anywhere: these are plain file downloads
-from GitHub (the llama.cpp release) and Hugging Face (the Qwen model).
+from GitHub (the llama.cpp release) and Hugging Face (the models).
 """
 import hashlib
 import shutil
@@ -11,17 +11,19 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from deep_read import FILES, engine_dir, engine_paths
+from deep_read import MODELS, SERVER, chosen_model, engine_dir, model_paths
 
 # to move to a newer version, change the address and the fingerprint together (GitHub and Hugging Face both show it)
 LLAMA = ("https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-cpu-x64.zip",
          "3b7c4304e8dfd557af9f7d7c935d54409ee01ac464c06b79504132274660904a")
-MODEL_URL = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503/{name}"
-MODEL_SHA = {"model": "1e8db19207c8ce0733ddd78c2eff8a9e22c27c82f4443df94c25792ed8fe04f2",
-             "mmproj": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"}
+MODEL_URL = {"glm": "https://huggingface.co/ggml-org/GLM-OCR-GGUF/resolve/65a42de1148dbed2297e922b5dbc7d9b70c36578/{name}",
+             "qwen": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503/{name}"}
+MODEL_SHA = {"glm": {"model": "45bc244a6446aff850521dc41f18bc8d7105ad5f0c2c8c28af04e7cc4f4d50b1",
+                     "mmproj": "9c4b58e33e316ed142eb5dcb41abec3844d3e6e5dc361ffb782c3fa9d175141f"},
+             "qwen": {"model": "1e8db19207c8ce0733ddd78c2eff8a9e22c27c82f4443df94c25792ed8fe04f2",
+                      "mmproj": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"}}
 UA = {"User-Agent": "PageTurner-setup"}
 NAMES = {"model": "the deep reader's model", "mmproj": "the part that sees the page"}
-SIZE_MB = 2300
 
 
 def quiet(_text, _done, _total):
@@ -72,7 +74,7 @@ def _save(r, part, have, name, progress):
 
 
 def get_llama(dest, progress=quiet):
-    server = dest / FILES["server"][0] / FILES["server"][1]
+    server = dest / SERVER[0] / SERVER[1]
     if server.exists():
         return
     url, sha = LLAMA
@@ -83,29 +85,30 @@ def get_llama(dest, progress=quiet):
     z.unlink()
 
 
-def get_models(dest, models_from=None, progress=quiet):
-    """models_from: a folder that may have the two .gguf files already (it is searched, with the folders in it)."""
+def get_models(dest, model, models_from=None, progress=quiet):
+    """model: one of deep_read.MODELS. models_from: a folder that may have the two .gguf files already (it is searched, with the folders in it)."""
     for key in ("model", "mmproj"):
-        sub, name = FILES[key]
+        sub, name = MODELS[model]["files"][key]
         target = dest / sub / name
         if target.exists():
             continue
         found = next(Path(models_from).rglob(name), None) if models_from else None
-        if found and fingerprint(found) == MODEL_SHA[key]:
+        if found and fingerprint(found) == MODEL_SHA[model][key]:
             progress(f"Copying {name}", 0, 1)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(found.resolve(), target)
         else:                                     # none there, or another version of it
-            download(MODEL_URL.format(name=name), target, MODEL_SHA[key], progress, NAMES[key])
+            download(MODEL_URL[model].format(name=name), target, MODEL_SHA[model][key], progress, NAMES[key])
 
 
-def install(cfg, progress=quiet):
-    """Everything that is missing. Raises OSError with a plain reason."""
-    dest = Path(engine_dir(cfg))
+def install(cfg, progress=quiet, model=None):
+    """Everything that is missing for a model (the one chosen in Settings, unless another is named). Raises OSError with a plain reason."""
+    model, dest = model or chosen_model(cfg), Path(engine_dir(cfg))
     dest.mkdir(parents=True, exist_ok=True)
-    have = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file() and f.suffix in (".gguf", ".part"))
-    need = max(0, SIZE_MB * 1_000_000 - have) + 300_000_000
-    if engine_paths(cfg) is None and shutil.disk_usage(dest).free < need:
+    files = [dest / sub / name for sub, name in MODELS[model]["files"].values()]
+    have = sum(f.stat().st_size for g in files for f in (g, g.with_suffix(g.suffix + ".part")) if f.exists())
+    need = max(0, MODELS[model]["mb"] * 1_000_000 - have) + 300_000_000
+    if model_paths(cfg, model) is None and shutil.disk_usage(dest).free < need:
         raise OSError(f"not enough free disk space: {need / 1e9:.1f} GB is needed in {dest}")
     get_llama(dest, progress)
-    get_models(dest, progress=progress)
+    get_models(dest, model, progress=progress)

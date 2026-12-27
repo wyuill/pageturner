@@ -2,6 +2,7 @@
 import threading
 
 import deep_install
+import deep_read
 import language_models
 import sheets
 from settings import save_cfg
@@ -39,31 +40,36 @@ class Downloads:
             self.ev.put({"type": "call", "fn": finished})
         threading.Thread(target=go, daemon=True).start()
 
-    def install_deep(self):
-        """Download the deep reader in the background. If it is cut short, it carries on from there the next time."""
+    def install_deep(self, model=None):
+        """Download the deep reader in the background, with the model chosen in Settings unless another is named. If it is cut short, it carries on from there the next time."""
         if self.installing:
             self._log("Another download is still going on. Try again when it has finished.", "check")
             return
         self.installing = True
-        self._log(f"Downloading the deep reader ({deep_install.SIZE_MB / 1000:.1f} GB). You can go on working. If you close PageTurner, start it again from "
+        model = model or deep_read.chosen_model(self.cfg)
+        name = deep_read.MODELS[model]["name"]
+        self._log(f"Downloading the deep reader {name} ({deep_read.MODELS[model]['mb'] / 1000:.1f} GB). You can go on working. If you close PageTurner, start it again from "
                   "Settings: it carries on where it stopped.")
 
         def go():
             error = ""
             try:
                 deep_install.install(self.cfg, lambda text, done, total: self._stop_download() or self.ev.put(
-                    {"type": "busy", "text": text, "done": done, "total": total}))
+                    {"type": "busy", "text": text, "done": done, "total": total}), model)
             except Exception as e:
                 error = str(e) or type(e).__name__
 
             def finished():
                 self.installing, self._deep_found_at, self._deep_there = False, 0.0, False
                 self.busy.emit("", 0, 0)
-                self._log(f"The deep reader is not installed yet: {error}" if error else "The deep reader is installed. Pages are deep read from now on, when "
-                          "the fast reader has nothing to do.", "check" if error else "ok")
+                self._log(f"{name} is not installed yet: {error}" if error else f"{name} is installed. " + (
+                    "Pages are deep read with it from now on, when the fast reader has nothing to do." if deep_read.chosen_model(self.cfg) == model else
+                    "Choose it in Settings, Reading the text, to use it."), "check" if error else "ok")
                 self.models_changed.emit(error)
                 if not error:
                     self.deep_backlog()
+                if self.cfg.get("deep_read_graphics") and not deep_read.graphics_server(self.cfg):
+                    self.install_graphics()                  # chosen at the same time: one download after the other
             self.ev.put({"type": "call", "fn": finished})
         threading.Thread(target=go, daemon=True).start()
 

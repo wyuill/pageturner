@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 
 import places
-from deep_read import FILES, NO_WINDOW, engine_dir
+from deep_read import NO_WINDOW, SERVER, engine_dir
 
 _HF = "https://huggingface.co/Xenova/{repo}/resolve/{rev}/{file}"
 _GEO = "https://download.geonames.org/export/dump/"
@@ -141,7 +141,7 @@ def install_graphics(cfg, progress=lambda text, done, total: None):
         shutil.rmtree(new, ignore_errors=True)
         with zipfile.ZipFile(z) as f:
             f.extractall(new)
-        if not _has_graphics(new / FILES["server"][1]):
+        if not _has_graphics(new / SERVER[1]):
             raise OSError("no graphics chip that it can use was found")
         shutil.rmtree(target, ignore_errors=True)
         new.replace(target)

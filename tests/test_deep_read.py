@@ -45,6 +45,17 @@ def test_many_poor_areas_are_merged_down_to_the_cap():
     assert len(dr.plan_chunks({"rotation": "none", "lines": lines, "unread": []}, max_chunks=4)) == 4
 
 
+def test_areas_are_cut_between_lines_not_through_them():
+    lines = [line(0.2 + 0.035 * i, 0.4 if i in (4, 5) else 0.97) for i in range(12)]          # close together: the margin reaches the neighbours
+    (_x0, y0, _x1, y1), = dr.plan_chunks({"rotation": "none", "lines": lines, "unread": []})
+    boxes = [l["box"] for l in lines]
+    assert not any(b[1] < y < b[3] for b in boxes for y in (y0 + 1e-4, y1 - 1e-4))
+    assert y0 <= boxes[4][1] and y1 >= boxes[5][3] and y1 - y0 < 0.09
+    assert dr.between_lines(0.4, 0.5, [], 0.03) == (0.4, 0.5)
+    tight = [[0, 0.1, 1, 0.14], [0, 0.13, 1, 0.17], [0, 0.16, 1, 0.2]]                        # overlapping: its own line is whole
+    assert dr.between_lines(0.14, 0.16, tight, 0.04) == (0.13, 0.17)
+
+
 def test_text_lines_drop_fences_blanks_and_runaway_repeats():
     assert dr.text_lines("```\nA\n\nB\nB\nB\nB\n```") == ["A", "B", "B"]
     assert dr.text_lines("y 5 7 " + "5 " * 40 + "\nI was born") == ["I was born"]
@@ -163,7 +174,7 @@ def test_results_keep_the_deep_read_apart_and_spot_new_finds(tmp_path):
            "unread": [], "rv": 2}
     hub.add("P", 1, tmp_path / "P_0001.jpg", ocr)
     assert hub.get("P", 1)["match"]["status"] == "NONE"
-    deep = {"engine": dr.ENGINE, "v": 1, "chunks": [{"band": [0, 0.15, 1, 0.3], "text": "Surname HARTLEY", "seconds": 1}],
+    deep = {"engine": "glm-ocr", "v": 1, "chunks": [{"band": [0, 0.15, 1, 0.3], "text": "Surname HARTLEY", "seconds": 1}],
             "lines": [{"text": "Surname HARTLEY", "box": [0, 0.15, 1, 0.3], "chunk": 0}], "rotation": "none"}
     pg = hub.add_deep("P", 1, deep)
     assert results.new_deep_terms(pg) == ["Hartley"]

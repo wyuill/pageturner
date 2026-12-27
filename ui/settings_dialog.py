@@ -308,16 +308,32 @@ class SettingsDialog(QDialog):
             "If the reader is less sure than this, the page is also tried upside down.")
         installed = deep_read.engine_paths(c) is not None
         dr = check(s, "deep_read", "Deep read the hard-to-read parts in the background (better for handwriting)",
-                   "A slower reader (Qwen3-VL 2B) reads again the parts the fast reader struggled with, mostly handwriting and form entries. "
+                   "A slower reader reads again the parts the fast reader struggled with, mostly handwriting and form entries. "
                    "It only works when the fast reader is idle and at low priority, so pages are still read straight away. Finds it makes "
-                   "that the fast reader missed pop up." + "")
-        if not installed:
-            self.get_deep = QPushButton("The deep reader is being downloaded" if self.ctl.installing else "Download the deep reader (2.3 GB)")
-            self.get_deep.setObjectName("primary")
-            self.get_deep.setEnabled(not self.ctl.installing)
-            self.get_deep.clicked.connect(lambda: (self.ctl.install_deep(), self.get_deep.setEnabled(False), self.get_deep.setText("Downloading\u2026")))
-            s.add("Not installed yet", self.get_deep, "From Hugging Face and GitHub. You can go on working meanwhile, and it carries on where it stopped if it is "
-                  "cut short. Nothing about you or your pages is sent.")
+                   "that the fast reader missed pop up.")
+        self.deep_model = Combo()
+        for k, m in deep_read.MODELS.items():
+            self.deep_model.addItem(m["name"], k)
+        self.deep_model.setCurrentIndex(self.deep_model.findData(deep_read.chosen_model(c)))
+        self.deep_model.currentIndexChanged.connect(self._deep_files)
+        self.get_deep = QPushButton()
+        self.get_deep.setObjectName("primary")
+        self.get_deep.setAutoDefault(False)
+        self.get_deep.clicked.connect(self._get_deep)
+        both = QWidget()
+        row = QHBoxLayout(both)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.deep_model)
+        row.addWidget(self.get_deep)
+        row.addStretch(1)
+        self.w["deep_read_model"] = self.deep_model
+        self._deep_files()
+        s.add("Deep read with", both, "<b>These readers predict.</b> From the picture, and what they have written so far, they work out which words are likely to come next. "
+              "So they all make mistakes, and a wrong name or date can look quite right: check it against the photo.<br>"
+              "<b>GLM-OCR</b> was about twice as fast as <b>Qwen3-VL 2B</b> on our test pages and made up about a third less, but it sometimes leaves out handwriting "
+              "beside print. Which is better depends on the writing, the paper and the photo, so yours may differ: try both on a few of your own pages.<br>"
+              "A model is downloaded once, from Hugging Face and GitHub; nothing about you or your pages is sent. You can go on working, and it carries on "
+              "where it stopped if it is cut short. Until it is there, the other one is used if you have it.")
         dr.setChecked(bool(c.get("deep_read", True)))
         other = check(s, "deep_read_other", "When the open piece is done, deep read other pieces",
                       "Uses the computer while it would otherwise be idle. The open piece always goes first.")
@@ -327,8 +343,8 @@ class SettingsDialog(QDialog):
                     "matches. The page text says how many lines were left out, and can show them or put them back.")
         out.setChecked(bool(c.get("deep_leave_out", True)))
         gpu = check(s, "deep_read_graphics", "Use the graphics chip for the deep read",
-                    "Often faster, and leaves the processor freer. It reads differently: on hard areas it made up more in a small test, so check it "
-                    "against the photo. If it does not work here, the processor is used as before." + ("" if deep_read.graphics_server(c) else f" The first time, {language_models.GRAPHICS_MB} MB is "
+                    "Often about twice as fast, and it leaves the processor freer. In a small test it read about as well. "
+                    "If it does not work here, the processor is used as before." + ("" if deep_read.graphics_server(c) else f" The first time, {language_models.GRAPHICS_MB} MB is "
                                             "downloaded from the llama.cpp project on GitHub; nothing about you or your pages is sent."))
         gpu.setChecked(bool(c.get("deep_read_graphics")))
         cores = os.cpu_count() or 4
@@ -337,7 +353,7 @@ class SettingsDialog(QDialog):
         thr.setValue(int(c.get("deep_read_threads") or deep_read.default_threads()))
         thr.setSuffix(f" of {cores} processor threads")
         add(s, "deep_read_threads", "Deep read uses", thr,
-            "How much of the computer the deep read may use. More is faster but leaves less for everything else; "
+            "How much of the computer the deep read may use. More is faster, up to about three or four, but leaves less for everything else; "
             "it always runs at the lowest priority. Cropping and reading pages again has a limit of its own, in the window it shows."
             + (f"<br><b>Measured on this computer</b>, for four lines of writing: {seen}." if (seen := deep_read.measured(c)) else
                " After it has read a few pages, the speed measured at each setting you have used is shown here."))
@@ -463,6 +479,17 @@ class SettingsDialog(QDialog):
         self.vf_label.setText(self._vf_text(r))
         self.vf_preview.setVisible(r is not None and not self.vf_preview.pixmap().isNull())
 
+    def _deep_files(self):
+        """The button that downloads the chosen model, if it is not here yet."""
+        m = self.deep_model.currentData()
+        self.get_deep.setVisible(deep_read.model_paths(self.cfg, m) is None)
+        self.get_deep.setEnabled(not self.ctl.installing)
+        self.get_deep.setText("Something is being downloaded\u2026" if self.ctl.installing else f"Download it ({deep_read.MODELS[m]['mb'] / 1000:.1f} GB)")
+
+    def _get_deep(self):
+        self.ctl.install_deep(self.deep_model.currentData())
+        self._deep_files()
+
     def _save_templates(self):
         """The blank word list and file list that come with PageTurner."""
         d = QFileDialog.getExistingDirectory(self, "Save the templates in which folder?")
@@ -530,6 +557,8 @@ class SettingsDialog(QDialog):
                 secret.save("deepl", self.deepl.text().strip())
         except (OSError, AttributeError) as e:
             QMessageBox.warning(self, "Settings", f"The DeepL key could not be saved ({e}).")
+        model, was_model = self.deep_model.currentData(), deep_read.chosen_model(c)
+        c["deep_read_model"] = model
         c["deep_read_threads"] = int(w["deep_read_threads"].value())
         c["archive_name"], c["citation_format"] = w["archive_name"].text().strip(), w["citation_format"].text().strip()
         for k in ("crop_margin", "ocr_rot180_conf", "motion_threshold", "still_threshold", "still_seconds", "cooldown",
@@ -551,7 +580,9 @@ class SettingsDialog(QDialog):
             self.ctl.two_pages_changed()
         c["adb_path"] = w["adb_path"].text().strip() or "adb"
         c["serial"] = w["serial"].text().strip()
-        if c["deep_read_graphics"] and not deep_read.graphics_server(c):
+        if model != was_model and not deep_read.model_paths(c, model) and not self.ctl.installing:
+            self.ctl.install_deep()                            # and then what the graphics chip needs
+        elif c["deep_read_graphics"] and not deep_read.graphics_server(c):
             self.ctl.install_graphics()
         fetch = ["sheets"] if c["crop_sheet"] and not sheets.installed(c) else []
         if c.get("translate", "manual") != w["translate"].currentData():
