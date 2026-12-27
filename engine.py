@@ -373,12 +373,12 @@ class Engine:
         disc = folder / "_discarded"
         disc.mkdir(exist_ok=True)
         moved = self._aside(disc / f"{final.stem}_discarded.jpg")
-        self.drop_waiting(n)
         uid = load_meta(self.cfg["base_dir"], self.prefix, n).get("uid")
-        replace_file(final, moved)
+        replace_file(final, moved)                      # first: if the picture is in use, nothing has changed
+        self.drop_waiting(n)
         sidecar = meta_path(self.cfg["base_dir"], self.prefix, n)
         if sidecar.exists():
-            os.replace(sidecar, moved.with_suffix(".json"))
+            replace_file(sidecar, moved.with_suffix(".json"))
         if uid and notes:
             self.notes.discard(self.prefix, uid, self._next_uid(n))
         self._flag(n)
@@ -486,7 +486,7 @@ class Engine:
         if kept.exists():
             sidecar = meta_path(self.cfg["base_dir"], self.prefix, n)
             sidecar.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(kept, sidecar)
+            replace_file(kept, sidecar)
             uid = load_meta(self.cfg["base_dir"], self.prefix, n).get("uid")
             if uid:
                 self.notes.restore(self.prefix, uid)

@@ -47,7 +47,11 @@ class Changing:
         n = n or self.sel
         if n not in self.pages:
             return
-        moved, shots = self.eng.discard_page(n), []
+        try:
+            moved, shots = self.eng.discard_page(n), []
+        except OSError as e:
+            self._log(f"Page {n} was not discarded: another program is using its picture ({e.strerror or e}). Try again in a moment.", "check")
+            return
         if not moved:                                             # a page without a picture: its photo was never copied
             shots = self.eng.discard_waiting(n)
         gone = sorted(self.pages)

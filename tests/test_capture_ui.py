@@ -71,8 +71,11 @@ def test_a_page_that_never_arrived_can_be_discarded_and_brought_back(window, mon
 
 
 def test_discarding_goes_to_the_page_beside_it(window):
-    _app, ctl, _win = window
+    from ui.widgets import photos
+    _app, ctl, win = window
     ctl.select(1)
+    for pool in (win.thumbs.pool, photos._photos.pool):              # a picture that is being read can't be moved: see the test of that below
+        pool.waitForDone()
     ctl.discard()
     assert ctl.sel == 2 and sorted(ctl.pages) == [2, 3]
     ctl.select(3)
@@ -201,3 +204,20 @@ def test_the_deep_reader_can_be_downloaded_from_settings(window, monkeypatch):
 def test_settings_survive_being_held(cfg, monkeypatch):
     settings.save_cfg({**cfg, "still_seconds": 2.0})
     assert json.loads(settings.CFG_PATH.read_text())["still_seconds"] == 2.0
+
+
+def test_a_page_whose_picture_is_in_use_is_not_half_discarded(window, monkeypatch):
+    """OneDrive or a picture viewer has the file open."""
+    import pages
+    _app, ctl, _win = window
+    said = []
+    ctl.log.connect(lambda text, _level: said.append(text))
+    monkeypatch.setattr(pages.time, "sleep", lambda _s: None)
+    ctl.select(1)
+    path = ctl.pages[1]["path"]
+    with open(path, "rb"):                                # Windows doesn't let it be moved now
+        ctl.discard()
+    ctl._pump()
+    assert sorted(ctl.pages) == [1, 2, 3] and ctl.sel == 1 and any("not discarded" in t for t in said)
+    ctl.discard()
+    assert sorted(ctl.pages) == [2, 3]
