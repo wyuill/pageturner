@@ -4,8 +4,17 @@
     python app.py           normal use (phone over adb; settings in capture_config.json)
     python app.py --demo    try it without a phone: example photos from .examples act as the camera
 """
-import argparse, multiprocessing as mp, sys
+import argparse, hashlib, multiprocessing as mp, sys
 from pathlib import Path
+
+
+def only_one(cfg_path):
+    """A lock held until PageTurner is closed, or None if another PageTurner with the same settings has it. One that was left behind by
+    a crash does not count."""
+    from PySide6.QtCore import QDir, QLockFile
+    lock = QLockFile(f"{QDir.tempPath()}/pageturner-{hashlib.md5(str(cfg_path).lower().encode()).hexdigest()[:12]}.lock")
+    lock.setStaleLockTime(0)
+    return lock if lock.tryLock(200) or lock.error() != QLockFile.LockError.LockFailedError else None
 
 
 def main():
@@ -39,7 +48,7 @@ def main():
             pass
 
     from PySide6.QtCore import QTimer
-    from PySide6.QtGui import QFont, QIcon
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
     from ui import theme
@@ -49,9 +58,14 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName("PageTurner")
+    lock = only_one(settings.CFG_PATH)
+    if lock is None:
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(None, "PageTurner", "PageTurner is already open. Two at a time would both take photos and give their pages the same numbers.")
+        return
     app.setApplicationVersion(settings.VERSION)
     app.setStyle("Fusion")
-    app.setFont(QFont(theme.FONT.split(",")[0].strip('" '), 11))
+    theme.load_fonts(app)
     for f in (theme.LOGO_ICO, theme.LOGO):
         if f.exists():
             app.setWindowIcon(QIcon(str(f)))
@@ -79,6 +93,8 @@ def main():
     else:
         win.showMaximized()
     ctl.start()
+    if not (cfg.get("photo_guide_seen") or cfg.get("last_prefix") or a.demo or a.screenshot):
+        QTimer.singleShot(600, win.photo_guide)              # the very first time
     if a.screenshot:
         def snap():
             win.grab().save(a.screenshot)

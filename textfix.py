@@ -12,14 +12,7 @@ As it says what the line was, and where, a correction finds its line again when 
 not guessed at: it is kept and shown as not placed (see apply)."""
 import difflib
 
-try:
-    from rapidfuzz import fuzz
-
-    def _alike(a, b):
-        return fuzz.ratio(a, b) / 100
-except ImportError:
-    def _alike(a, b):
-        return difflib.SequenceMatcher(None, a, b).ratio()
+from rapidfuzz import fuzz
 
 READERS = ("ocr", "deep")
 NEAR = {"ocr": 0.04, "deep": 0.08}       # how far a line may have moved (of the page); the deep read's places are rougher
@@ -46,7 +39,7 @@ def _place(lines, fixes, near):
     lost = []
     for fix in waiting:                  # read a little differently this time, or read rightly
         if fix["was"] is None or not take(fix, lambda l, far, f=fix: far <= near and (
-                _alike(l["text"], f["was"]) >= 0.75 or f["now"] == [l["text"]])):
+                fuzz.ratio(l["text"], f["was"]) >= 75 or f["now"] == [l["text"]])):
             lost.append(fix)
     return spot, lost
 
@@ -96,7 +89,7 @@ def align(old, new):
                 if i == a1 or j == b1:
                     return 0.0, None
                 if (i, j) not in best:
-                    same = _alike(old[i], new[j])
+                    same = fuzz.ratio(old[i], new[j]) / 100
                     best[i, j] = max((pair(i + 1, j)[0], "removed"), (pair(i, j + 1)[0], "added"),
                                      (same + pair(i + 1, j + 1)[0] if same >= 0.3 else -1.0, "same"))
                 return best[i, j]

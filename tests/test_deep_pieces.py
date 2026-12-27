@@ -4,7 +4,7 @@ import threading
 import pytest
 
 import deep_read as dr
-from test_deep_read import FakeServer, engine, poor_page, wait_for     # noqa: F401  (engine is a fixture)
+from test_deep_read import FakeServer, poor_page, wait_for
 
 
 def test_the_open_piece_goes_first_and_others_keep_their_place(engine, tmp_path):

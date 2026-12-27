@@ -2,7 +2,6 @@
 import threading
 import time
 
-import cv2
 import numpy as np
 import pytest
 
@@ -78,15 +77,6 @@ class FakeServer:
 
     def stop(self):
         self.up = False
-
-
-@pytest.fixture
-def engine(tmp_path, monkeypatch):
-    monkeypatch.setattr(dr, "engine_paths", lambda cfg: {"server": "x", "model": "y", "mmproj": "z"})
-    img = np.full((400, 300, 3), 255, np.uint8)
-    p = tmp_path / "P_0001.jpg"
-    cv2.imwrite(str(p), img)
-    return p
 
 
 def poor_page():
@@ -186,3 +176,32 @@ def test_results_keep_the_deep_read_apart_and_spot_new_finds(tmp_path):
     assert again.get("P", 1)["deep"]["lines"][0]["text"] == "Surname HARTLEY"
     hub.add("P", 1, tmp_path / "P_0001.jpg", ocr)
     assert "deep" not in hub.get("P", 1) and not (tmp_path / "_deep" / "P" / "P_0001.json").exists()
+
+
+def test_a_reader_that_cannot_start_gives_up_and_its_page_is_not_being_read(tmp_path, monkeypatch):
+    class Bad:
+        def __init__(self, *a):
+            pass
+
+        def alive(self):
+            return False
+
+        def start(self):
+            raise RuntimeError("no memory")
+
+        def stop(self):
+            pass
+
+    real = time.sleep
+    monkeypatch.setattr(dr, "engine_paths", lambda cfg: {"server": "x", "model": "x", "mmproj": "x"})
+    monkeypatch.setattr(dr.time, "sleep", lambda s: real(min(s, 0.01)))
+    reader = dr.DeepReader({"base_dir": str(tmp_path)}, lambda *a: None, server_cls=Bad)
+    try:
+        reader.submit("P", 1, "x.jpg", {"lines": [{"text": "a", "conf": 0.3, "box": [0.1, 0.1, 0.9, 0.13]}]})
+        end = time.time() + 10
+        while (not reader.broken or reader.current) and time.time() < end:
+            real(0.02)
+        assert "no memory" in reader.broken
+        assert reader.position("P", 1)["now"] is False
+    finally:
+        reader.stop()

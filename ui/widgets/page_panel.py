@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPushButton
                                QVBoxLayout, QApplication, QToolTip)
 
 import page_detect as pd
-from engine import PROBLEM_TEXT
+from engine import FAILED_CODES, PROBLEM_TEXT
 from ocr import READ_CONF
 from results import all_hits, corrected
 from ui import icons, theme
@@ -47,7 +47,7 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None):
                         "is probably in the way."))
         if cuts:
             bad.append(("problem", "Cut off: " + " and ".join(cuts), "Part of the page runs off the edge of the photo on that side."))
-        for code in ("spread_cut", "copy_failed", "unreadable", "processing"):
+        for code in ("spread_cut", *FAILED_CODES):
             if code in c:
                 bad.append(("problem", PROBLEM_TEXT[code].split(" - ")[0], PROBLEM_TEXT[code]))
         if "legacy" in c:
@@ -213,7 +213,7 @@ def page_status(ctl, p):
         return "hit", "Word-list match"
     if p["approved"] and p["codes"]:
         return "ok", "Kept"
-    how = {"box": "cropped loosely", "sheet": "cropped to one sheet"}.get(p.get("how"), "flattened and cropped")
+    how = {"box": "cropped loosely", "sheet": "cropped to one sheet"}.get(p.get("how"), "cropped")
     return "ok", "Saved" + (f" \u00b7 {how}" if p.get("cropped") else "")
 
 
@@ -272,10 +272,10 @@ class PagePanel(QFrame):
         srow.setSpacing(8)
         self.status = status_label()
         self.status.setWordWrap(True)              # a long sentence wraps rather than being cut off
-        srow.addWidget(self.status, 0 if one_line else 3)
+        srow.addWidget(self.status, 0 if one_line else 4)
         self.queue_lbl = QLabel()
         self.queue_lbl.setObjectName("muted")
-        self.queue_lbl.setStyleSheet("font-size: 10pt;")
+        self.queue_lbl.setStyleSheet("font-size: 11pt;")
         # takes only the room left over (clipped, full text in the tooltip): it must never push the panel wider
         self.queue_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.queue_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -294,7 +294,7 @@ class PagePanel(QFrame):
         self.checks = QLabel()
         self.checks.setTextFormat(Qt.TextFormat.RichText)
         self.checks.setWordWrap(True)
-        self.checks.setStyleSheet("font-size: 10pt;")
+        self.checks.setStyleSheet("font-size: 11pt;")
         self.checks.setMinimumHeight(22)
         if one_line:
             srow.insertWidget(1, self.checks, 5)

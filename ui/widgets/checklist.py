@@ -1,12 +1,13 @@
 """'Ready to start' card shown before the first photo: each item is ticked or has a Fix button."""
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from ui import theme
 
 
 class Checklist(QFrame):
     fix = Signal(str)      # "phone", "camera", "book", "page"
+    guide = Signal()
 
     ITEMS = (("phone", "Phone connected", "Plug in the USB cable, unlock the phone and tap Allow on the prompt."),
              ("camera", "Camera app open", "The camera app must be open and showing the page."),
@@ -17,22 +18,25 @@ class Checklist(QFrame):
         super().__init__(parent)
         self.setObjectName("panel")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(36, 30, 36, 30)
+        lay.setContentsMargins(22, 12, 22, 10)
+        lay.setSpacing(4)
+        top = QHBoxLayout()
         t = QLabel("Ready to start?")
-        t.setStyleSheet(f"font-size: 18pt; font-weight: 700; color: {theme.GOLD_HI};")
-        lay.addWidget(t)
-        sub = QLabel("Check these four things, then press Start capturing.")
-        sub.setObjectName("muted")
-        sub.setWordWrap(True)
-        lay.addWidget(sub)
-        lay.addSpacing(12)
+        t.setStyleSheet(f"font-size: 16pt; font-weight: 700; color: {theme.GOLD_HI};")
+        top.addWidget(t, 1)
+        how = QPushButton("How to take good photos")
+        how.setToolTip("Eight steps with pictures: the table, the light, the page and what the colours mean")
+        how.setCursor(Qt.CursorShape.PointingHandCursor)
+        how.clicked.connect(self.guide)
+        top.addWidget(how)
+        lay.addLayout(top)
         g = QGridLayout()
-        g.setVerticalSpacing(14)
+        g.setVerticalSpacing(2)
         self.rows = {}
         for i, (key, label, tip) in enumerate(self.ITEMS):
             icon = QLabel()
             icon.setFixedWidth(34)
-            icon.setStyleSheet("font-size: 18pt; font-weight: 800;")
+            icon.setStyleSheet("font-size: 16pt; font-weight: 800;")
             text = QLabel(label)
             text.setStyleSheet("font-size: 13pt;")
             text.setToolTip(tip)
@@ -45,6 +49,7 @@ class Checklist(QFrame):
             g.addWidget(text, i, 1)
             g.addWidget(btn, i, 2)
             self.rows[key] = (icon, text, btn)
+            self.set_state(key, None)
         g.setColumnStretch(1, 1)
         lay.addLayout(g)
         lay.addStretch()
@@ -53,9 +58,9 @@ class Checklist(QFrame):
         icon, text, btn = self.rows[key]
         if ok is None:
             icon.setText("\u2026")
-            icon.setStyleSheet(f"font-size: 18pt; color: {theme.MUTED};")
+            icon.setStyleSheet(f"font-size: 16pt; color: {theme.MUTED};")
         else:
             col = theme.LEVELS["ok" if ok else "problem"][0]
             icon.setText("\u2713" if ok else "\u00d7")
-            icon.setStyleSheet(f"font-size: 18pt; font-weight: 800; color: {col};")
+            icon.setStyleSheet(f"font-size: 16pt; font-weight: 800; color: {col};")
         btn.setVisible(ok is False)

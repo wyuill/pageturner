@@ -98,7 +98,7 @@ class CaptureWorkspace(Workspace):
         ll.addWidget(self.live_status)
         self.live_line = OneLine(24)
         self.live_line.setTextFormat(Qt.TextFormat.RichText)
-        self.live_line.setStyleSheet(f"color: {theme.MUTED}; font-size: 10.5pt;")
+        self.live_line.setStyleSheet(f"color: {theme.MUTED}; font-size: 11.5pt;")
         ll.addWidget(self.live_line)
         lf.setMinimumWidth(300)
         self.split.addWidget(lf)
@@ -108,6 +108,7 @@ class CaptureWorkspace(Workspace):
         self.page.box.set_ratio(ratio)
         self.check = Checklist()
         self.check.fix.connect(self._fix)
+        self.check.guide.connect(lambda: main.photo_guide())
         self.page.body.insertWidget(0, self.check)
         self.page.setMinimumWidth(300)
         self.split.addWidget(self.page)
@@ -186,11 +187,9 @@ class CaptureWorkspace(Workspace):
                                   "searching and word-list matches.<br>Off: pages are not read.")
         self.deep_switch = Switch("<b>Deep read</b><br>On: the hard parts of each page (handwriting, form entries) are "
                                   "read again, slowly, in the background.<br>Turning it on turns text reading on too.")
-        self.deep_installed = deep_read.engine_paths(ctl.cfg) is not None
-        if not self.deep_installed:
-            self.deep_switch.setEnabled(False)
-            self.deep_switch.setToolTip(self.deep_switch.toolTip() + "<br><br><b>Not installed.</b> Run "
-                                        "<b>python tools/get_deep_reader.py</b> (downloads about 2.3 GB) and restart.")
+        self.deep_switch_tip = self.deep_switch.toolTip()
+        self._deep_there()
+        ctl.models_changed.connect(lambda _e: (self._deep_there(), self._bars()))
         self._deep_wanted = ctl.text_level() == "deep"      # comes back when text reading is switched on again
         self.fast_switch.clicked.connect(self._switch_fast)
         self.deep_switch.clicked.connect(self._switch_deep)
@@ -409,6 +408,13 @@ class CaptureWorkspace(Workspace):
         self.text.show_page(n)
 
     # ------------------------------------------------------------ counts, steps, checklist
+    def _deep_there(self):
+        """Whether the deep reader is installed: it can be downloaded while PageTurner is running."""
+        self.deep_installed = deep_read.engine_paths(self.ctl.cfg) is not None
+        self.deep_switch.setEnabled(self.deep_installed)
+        self.deep_switch.setToolTip(self.deep_switch_tip + ("" if self.deep_installed else "<br><br><b>Not installed.</b> Download it in Settings, Reading the text "
+                                                            "(2.3 GB)."))
+
     def _switch_fast(self, on):
         if not on:
             self._deep_wanted = self.ctl.text_level() == "deep"

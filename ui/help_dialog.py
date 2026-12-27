@@ -5,7 +5,9 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QPushBut
                                QVBoxLayout)
 
 from ui import icons, theme
+from ui.guide import GUIDES, Guide
 from ui.help import help_html
+from ui.widgets.common import name_buttons
 
 
 class HelpDialog(QDialog):
@@ -31,6 +33,12 @@ class HelpDialog(QDialog):
             b.setAutoDefault(False)
             b.clicked.connect(lambda _c=False, d=d: self.step(d))
             row.addWidget(b)
+        row.addSpacing(8)
+        for which in ("app", "photos"):
+            b = QPushButton(GUIDES[which][0])
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _c=False, which=which: Guide(which, self).exec())
+            row.addWidget(b)
         lay.addLayout(row)
         self.text = QTextBrowser()
         self.text.setOpenExternalLinks(True)
@@ -41,6 +49,7 @@ class HelpDialog(QDialog):
         close.setAutoDefault(False)
         close.clicked.connect(self.accept)
         lay.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+        name_buttons(self)
         self._t = QTimer(self, singleShot=True, interval=200, timeout=self.find)
         self.q.textChanged.connect(lambda _t: self._t.start())
         QShortcut(QKeySequence("Ctrl+F"), self).activated.connect(lambda: (self.q.setFocus(), self.q.selectAll()))

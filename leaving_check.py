@@ -2,11 +2,12 @@
 
 It confirms that every page, original photo, note, correction and translation of every piece in the save folder has an identical copy in the
 backup folder, and lists what is still unresolved in the open piece: red and amber pages, gaps in the page numbers,
-pages whose text has not been read, photos still being processed.
+pages whose text has not been read, photos that are still only on the phone.
 """
 import json
 from pathlib import Path
 
+import waiting as not_saved
 from backup import copy, same, wanted, wanted_all
 from pages import ranges
 
@@ -66,6 +67,13 @@ def check(base, backup, prefix, red=(), unread=(), numbers=(), amber=(), waiting
     out = []
     if waiting:
         out.append(("problem", "A photo is still being processed. Wait a moment, then check again."))
+    else:
+        left = {}
+        for s in not_saved.everywhere(base):
+            left.setdefault(s.prefix, set()).update(s.pages)
+        if left:
+            out.append(("problem", "Taken, but not saved on this computer yet: " + "; ".join(f"{p} page(s) {ranges(ns)}" for p, ns in sorted(left.items()))
+                        + ". Connect the phone and choose Copy photos not saved yet in the menu. Don't delete them from the phone."))
     if not backup:
         out.append(("problem", "No backup folder is set, so these photos exist in one place only. Choose one in Settings."))
     elif not Path(backup).exists():

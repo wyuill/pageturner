@@ -29,11 +29,13 @@ def notes_page(n, note, tags, pins):
 
 
 def _fonts():
+    """(headings, text): the font of the app, which comes with it."""
     from PIL import ImageFont
+    here = Path(__file__).resolve().parent / "assets"
     try:
-        return ImageFont.truetype("segoeui.ttf", 38), ImageFont.truetype("consola.ttf", 22)
-    except Exception:
-        return ImageFont.load_default(), ImageFont.load_default()
+        return ImageFont.truetype(str(here / "SourceSans3-Semibold.ttf"), 42), ImageFont.truetype(str(here / "SourceSans3-Regular.ttf"), 27)
+    except OSError:
+        return ImageFont.load_default(38), ImageFont.load_default(22)
 
 
 def draw_pins(im, pins):
@@ -178,13 +180,10 @@ def render_cover(lines, prefix):
 
 
 def _cover_sheet(lines, prefix, count):
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
     cover = Image.new("RGB", (1654, 2339), "white")
     dr = ImageDraw.Draw(cover)
-    try:
-        f_title, f_body = ImageFont.truetype("segoeui.ttf", 38), ImageFont.truetype("consola.ttf", 22)
-    except Exception:
-        f_title = f_body = ImageFont.load_default()
+    f_title, f_body = _fonts()
     dr.rectangle([0, 0, 1654, 130], fill="#17181b")
     dr.rectangle([0, 126, 1654, 132], fill="#E8B04A")
     dr.text((60, 42), f"PageTurner bundle: {prefix}{count}", fill="white", font=f_title)

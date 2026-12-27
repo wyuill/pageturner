@@ -9,7 +9,6 @@ from PySide6.QtGui import QWheelEvent
 import results
 from test_names import page
 from test_names_ui import fill, open_tab
-from test_ui import window     # noqa: F401
 from wordlist import word_term
 
 TERMS = [word_term("Smith"), word_term("Corps")]
@@ -91,7 +90,7 @@ def test_matching_again_does_not_hold_up_the_window(cfg, monkeypatch):
     assert longest < 0.04
 
 
-def test_the_window_starts_at_once_and_fills_in(window):      # noqa: F811
+def test_the_window_starts_at_once_and_fills_in(window):
     app, ctl, win = window
     ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], text("Capt. Smith"))
     ctl.hub.flush()
@@ -111,7 +110,7 @@ def test_the_window_starts_at_once_and_fills_in(window):      # noqa: F811
 
 
 # ---------------------------------------------------------------- the header
-def test_work_signs_say_what_is_going_on(window):      # noqa: F811
+def test_work_signs_say_what_is_going_on(window):
     app, ctl, win = window
     work = {w["key"]: w for w in ctl.work_list()}
     assert list(work) == ["crop", "read", "deep", "names", "translate"]
@@ -123,7 +122,7 @@ def test_work_signs_say_what_is_going_on(window):      # noqa: F811
 
 
 # ---------------------------------------------------------------- capture
-def test_strip_scrolls_with_wheel_swipe_and_drag(window):      # noqa: F811
+def test_strip_scrolls_with_wheel_swipe_and_drag(window):
     app, ctl, win = window
     strip = win.workspace("Capture").strip
     strip.setFixedWidth(200)
@@ -155,12 +154,12 @@ def test_strip_scrolls_with_wheel_swipe_and_drag(window):      # noqa: F811
     assert len(clicked) == 1
 
 
-def test_overlap_buttons_and_page_choices(window):      # noqa: F811
+def test_overlap_buttons_and_page_choices(window):
     app, ctl, win = window
     bar = win.workspace("Capture").actions
-    assert not bar.stepper.isEnabled()
+    assert bar.stepper.isHidden()                       # there is nothing to overlap
     next(b for b, v in bar.lay_b if v == "lr").click()
-    assert ctl.cfg["split_spread"] and ctl.cfg["spread_axis"] == "lr" and bar.stepper.isEnabled()
+    assert ctl.cfg["split_spread"] and ctl.cfg["spread_axis"] == "lr" and bar.stepper.isEnabled() and not bar.stepper.isHidden()
     before = bar.ov.value()
     from PySide6.QtWidgets import QPushButton
     less, more = bar.stepper.findChildren(QPushButton)
@@ -170,7 +169,7 @@ def test_overlap_buttons_and_page_choices(window):      # noqa: F811
     assert bar.ov.value() == before + 1 and ctl.cfg["spread_overlap"] == round((before + 1) / 100, 4)
 
 
-def test_crop_button_turns_the_crop_off_and_on(window):      # noqa: F811
+def test_crop_button_turns_the_crop_off_and_on(window):
     app, ctl, win = window
     bar = win.workspace("Capture").actions
 
@@ -180,7 +179,6 @@ def test_crop_button_turns_the_crop_off_and_on(window):      # noqa: F811
         ctl._pump()
         app.processEvents()
     n = next(k for k, p in ctl.pages.items() if p["cropped"])
-    p = ctl.pages[n]
     ctl.select(n)
     bar.refresh()
     assert bar.crop.isEnabled() and bar.crop.isChecked()
@@ -202,7 +200,7 @@ def test_crop_button_turns_the_crop_off_and_on(window):      # noqa: F811
     assert bar.crop.isChecked() and m["manual_quad"] and m["quad"] == corners
 
 
-def test_page_text_heading_and_copy(window):      # noqa: F811
+def test_page_text_heading_and_copy(window):
     app, ctl, win = window
     ctl.hub.terms = [word_term("Nobody")]
     ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], text("Capt. J. Smith", "13 Corps"))
@@ -224,7 +222,7 @@ def test_page_text_heading_and_copy(window):      # noqa: F811
 
 
 # ---------------------------------------------------------------- review and the pop-up
-def test_fuzzy_can_be_turned_off_in_review(window):      # noqa: F811
+def test_fuzzy_can_be_turned_off_in_review(window):
     app, ctl, win = window
     ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], text("Smyth", "Smith"))
     win.show_workspace(1)
@@ -237,7 +235,7 @@ def test_fuzzy_can_be_turned_off_in_review(window):      # noqa: F811
     assert len(find.hits) == 1 and ctl.cfg["find_similar"] is False
 
 
-def test_match_buttons_only_when_there_is_something_to_decide(window):      # noqa: F811
+def test_match_buttons_only_when_there_is_something_to_decide(window):
     app, ctl, win = window
     maybe = {**word_term("Smith"), "strength": "MAYBE"}
     ctl.hub.terms = [maybe]
@@ -258,7 +256,7 @@ def test_match_buttons_only_when_there_is_something_to_decide(window):      # no
     assert "Smith" not in review.page.checks.text()              # said once, by the pill
 
 
-def test_popup_searches_the_page_and_cites_any_piece(window):      # noqa: F811
+def test_popup_searches_the_page_and_cites_any_piece(window):
     app, ctl, win = window
     ctl.hub.add("OTHER", 7, "OTHER_0007.jpg", text("Smith"))
     ctl.notes.set_setting("OTHER", "reference", "WO 1/2")
@@ -274,7 +272,7 @@ def test_popup_searches_the_page_and_cites_any_piece(window):      # noqa: F811
     d.close()
 
 
-def test_hidden_tabs_catch_up_when_shown_and_photos_are_kept(window):      # noqa: F811
+def test_hidden_tabs_catch_up_when_shown_and_photos_are_kept(window):
     app, ctl, win = window
     review = win.workspace("Review")
     ctl.select(2)
@@ -288,7 +286,7 @@ def test_hidden_tabs_catch_up_when_shown_and_photos_are_kept(window):      # noq
     assert review.view.transform().m11() == before
 
 
-def test_tags_from_other_pieces_are_suggested_while_typing(window):      # noqa: F811
+def test_tags_from_other_pieces_are_suggested_while_typing(window):
     app, ctl, win = window
     from PySide6.QtTest import QTest
     ctl.set_tags("OTHER", 7, ["Court martial"])
@@ -302,7 +300,7 @@ def test_tags_from_other_pieces_are_suggested_while_typing(window):      # noqa:
 
 
 # ---------------------------------------------------------------- analysis
-def test_rows_copy_tag_and_cite(window):      # noqa: F811
+def test_rows_copy_tag_and_cite(window):
     app, ctl, win = window
     ctl.hub.terms = TERMS
     ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], text("Capt. Smith at 13 Corps"))
@@ -329,7 +327,7 @@ def test_rows_copy_tag_and_cite(window):      # noqa: F811
     assert ctl.tags_of("OTHER", 7) == []
 
 
-def test_long_lists_are_drawn_as_they_are_scrolled_to(window):      # noqa: F811
+def test_long_lists_are_drawn_as_they_are_scrolled_to(window):
     app, ctl, win = window
     ctl.hub.terms = TERMS
     ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], text(*["Smith"] * 9))
@@ -349,7 +347,7 @@ def test_long_lists_are_drawn_as_they_are_scrolled_to(window):      # noqa: F811
     assert tab.list.drawn == len(tab.links) and tab.list.toPlainText().count("Found: Smith") == len(tab.links)
 
 
-def test_names_rows_can_be_copied(window):      # noqa: F811
+def test_names_rows_can_be_copied(window):
     app, ctl, win = window
     fill(ctl)
     tab = open_tab(win, "names")
@@ -362,7 +360,7 @@ def test_names_rows_can_be_copied(window):      # noqa: F811
 
 
 # ---------------------------------------------------------------- settings and help
-def test_settings_can_be_searched(window):      # noqa: F811
+def test_settings_can_be_searched(window):
     app, ctl, win = window
     from ui.settings_dialog import SettingsDialog
     d = SettingsDialog(ctl, win)
@@ -381,7 +379,7 @@ def test_settings_can_be_searched(window):      # noqa: F811
     assert ctl.cfg["still_seconds"] == 2.5
 
 
-def test_help_can_be_searched(window):      # noqa: F811
+def test_help_can_be_searched(window):
     app, ctl, win = window
     from ui.help_dialog import HelpDialog
     d = HelpDialog(win)

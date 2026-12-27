@@ -1,8 +1,8 @@
 """Settings, shared constants and small helpers (config file, colours, file-name rules)."""
-import json, os, re, threading
+import json, logging, os, re, threading
 from pathlib import Path
 
-from pages import numbers
+from pages import numbers, replace_file
 
 VERSION = "0.2"
 APP_DIR = Path(__file__).resolve().parent
@@ -10,7 +10,7 @@ CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as yo
 SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
-                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
+                "deep_read_dir", "viewfinder_rect", "photo_guide_seen", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
                 "deep_read_speeds", "deep_read_graphics", "ocr_seconds")
 DEFAULTS = {
     "adb_path": "adb",
@@ -82,6 +82,7 @@ DEFAULTS = {
     "wait_for_whole_page": True,   # auto mode: hold the shutter while the live view shows the page cut off
     "viewfinder_rect": None,       # l, t, r, b fractions of the phone screen holding the 4:3 camera picture
     "view_rotation": 0,            # rotate the live view (0/90/180/270) to match how you see the book
+    "photo_guide_seen": False,     # the guide to taking photos opens by itself the first time
     "window_geometry": "",
     "find_similar": True,          # the Find box in Review and the big viewer also finds similar spellings
     "live_ratio": 0,               # shape of the camera picture last time, so the panels start the right size
@@ -145,11 +146,17 @@ def _write_json(path, data):
     with _cfg_lock:                                     # write to a temp file, then swap: never a half-written config
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        replace_file(tmp, path)                         # a sync program can hold the file for a moment
 
 
 def save_cfg(cfg):
-    _write_json(CFG_PATH, cfg)
+    """Save your settings. Returns False if it cannot be done just now: they are used all the same, and saved with the next change."""
+    try:
+        _write_json(CFG_PATH, cfg)
+        return True
+    except OSError:
+        logging.getLogger("pageturner").exception("saving the settings")
+        return False
 
 
 def shareable(cfg):
@@ -168,6 +175,15 @@ def export_cfg(cfg, path=None):
 def safe_prefix(text):
     t = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", text.strip())
     return re.sub(r"\s+", "_", t).strip("._")[:80]
+
+
+def piece_name(base, text):
+    """The folder name of a piece. Windows takes "wo_95" and "WO_95" to be the same folder, so if there is one its spelling is used."""
+    name = safe_prefix(text)
+    try:
+        return next((d.name for d in Path(base).iterdir() if d.name.lower() == name.lower() and d.is_dir()), name) if name else ""
+    except OSError:
+        return name
 
 
 def next_number(folder, prefix):

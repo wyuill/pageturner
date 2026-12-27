@@ -13,6 +13,7 @@ from PySide6.QtGui import QImage
 
 import citation
 import covers
+import deep_install
 import deep_read
 import export_pdf
 import file_list
@@ -29,9 +30,9 @@ import textfix
 import wordlist
 from engine import FAILED_CODES, keeps_whole, Engine, advice_for, page_level, piece_rules
 from notes import page_uid
-from pages import file_no, half, load_meta, next_rotation, page_no, page_path, update_meta
+from pages import file_no, half, load_meta, next_rotation, page_no, page_path, ranges, update_meta
 from phone import PhoneError
-from settings import safe_prefix, save_cfg
+from settings import piece_name, safe_prefix, save_cfg
 from ui.two_pages import WARNING, TwoPages
 from ui.up_to_date import UpToDate
 
@@ -205,6 +206,10 @@ class Controller(TwoPages, UpToDate, QObject):
             self.deep_backlog()
             self._piece_ready()
             self.pages_changed.emit()
+            bad = self.hub.unreadable.get(prefix)
+            if bad:
+                self._log(f"The saved text of page(s) {ranges(bad)} could not be opened, so " + (
+                    "it is read again. What the deep read found is kept." if self.cfg.get("auto_ocr", True) else "it has to be read again."), "check")
         self.work.emit(self.work_list())
 
     def _piece_ready(self):
@@ -229,6 +234,7 @@ class Controller(TwoPages, UpToDate, QObject):
         if self.phone_banner:
             self.phone_banner.stop()
         self.eng.stop = True
+        self.eng.wait_for_page(8)                    # the page being saved now; photos after it are copied next time (see waiting.py)
         self.svc.stop()
         self.deep.stop()
         self.names.stop()
@@ -300,6 +306,38 @@ class Controller(TwoPages, UpToDate, QObject):
             self.ev.put({"type": "call", "fn": finished})
         threading.Thread(target=go, daemon=True).start()
 
+    def install_deep(self):
+        """Download the deep reader in the background. If it is cut short, it carries on from there the next time."""
+        if self.installing:
+            self._log("Another download is still going on. Try again when it has finished.", "check")
+            return
+        self.installing = True
+        self._log(f"Downloading the deep reader ({deep_install.SIZE_MB / 1000:.1f} GB). You can go on working. If you close PageTurner, start it again from "
+                  "Settings: it carries on where it stopped.")
+
+        def go():
+            error = ""
+            try:
+                deep_install.install(self.cfg, lambda text, done, total: self._stop_download() or self.ev.put(
+                    {"type": "busy", "text": text, "done": done, "total": total}))
+            except Exception as e:
+                error = str(e) or type(e).__name__
+
+            def finished():
+                self.installing, self._deep_found_at, self._deep_there = False, 0.0, False
+                self.busy.emit("", 0, 0)
+                self._log(f"The deep reader is not installed yet: {error}" if error else "The deep reader is installed. Pages are deep read from now on, when "
+                          "the fast reader has nothing to do.", "check" if error else "ok")
+                self.models_changed.emit(error)
+                if not error:
+                    self.deep_backlog()
+            self.ev.put({"type": "call", "fn": finished})
+        threading.Thread(target=go, daemon=True).start()
+
+    def _stop_download(self):
+        if self._stopping:
+            raise OSError("PageTurner was closed")
+
     def install_graphics(self):
         """Download what the deep read needs to use the graphics chip, in the background; the option goes off again if it cannot."""
         if self.installing:
@@ -340,7 +378,7 @@ class Controller(TwoPages, UpToDate, QObject):
         ref = re.sub(r"^\d+\.\s+", "", ref) if self.files else ref
         if not ref:
             return
-        if safe_prefix(ref) == self.eng.prefix:
+        if piece_name(self.cfg["base_dir"], ref).lower() == self.eng.prefix.lower():
             self._remember_reference(ref)
             return
         if self._wait_for_redetect():
@@ -360,7 +398,11 @@ class Controller(TwoPages, UpToDate, QObject):
             self.notes.set_setting(prefix, "reference", ref)
 
     def file_meta(self):
-        return next((it for it in self.files if safe_prefix(it["ref"]) == self.eng.prefix), None)
+        return self._listed(self.eng.prefix)
+
+    def _listed(self, prefix):
+        """A piece in the file list, however its reference is spelt there."""
+        return next((it for it in self.files if safe_prefix(it["ref"]).lower() == prefix.lower()), None)
 
     def _blank(self, n):
         return {"n": n, "path": str(page_path(self.cfg["base_dir"], self.eng.prefix, n)), "original": None,
@@ -428,11 +470,18 @@ class Controller(TwoPages, UpToDate, QObject):
                 flags[n] = {"level": p["level"], "codes": p["codes"], "advice": p["advice"], "notes": p["notes"]}
             self.pages[n] = p
             self._apply_ocr(p, self.hub.get(prefix, n))
+        for s in self.eng.stuck(prefix):                 # taken, but still only on the phone: shown as red, not forgotten
+            p = self.pages.setdefault(s.n, self._blank(s.n))
+            p["raw_codes"] = [c for c in p["raw_codes"] if c not in FAILED_CODES] + ["file_failed" if s.source else "copy_failed"]
+            p["notes"], p["approved"] = s.error or "PageTurner was closed before the photo had been copied", False
+            self._derive(p)
+            flags[s.n] = {"level": p["level"], "codes": p["codes"], "advice": p["advice"], "notes": p["notes"]}
+            self.problem = self.problem or s.n
         self.eng.restore_flags(flags)
         for n in self.pages:
             self._suggest_cover(n)
         if self.pages:
-            self.sel = max(self.pages)
+            self.sel = self.problem or max(self.pages)
 
     def _derive(self, p):
         """Level + advice from codes (approved pages are always 'ok'). The piece's settings decide which of the
@@ -545,7 +594,7 @@ class Controller(TwoPages, UpToDate, QObject):
         running = e.running
         if self.problem and self.problem in self.pages and self.pages[self.problem]["level"] == "problem":
             p = self.pages[self.problem]
-            return {"key": "problem", "level": "problem", "page": self.problem,
+            return {"key": "copy" if self.can_copy(self.problem) else "problem", "level": "problem", "page": self.problem,
                     "banner": f"Page {self.problem}: {p['advice']}", "detail": p["notes"]}
         self.problem = 0
         if not e.prefix:
@@ -1254,13 +1303,15 @@ class Controller(TwoPages, UpToDate, QObject):
         k = self.compute_step()["key"]
         if k == "problem":
             self.retake(self.problem)
+        elif k == "copy":
+            self.copy_again(self.problem)
         elif k == "retake":
             if self.cfg.get("manual_mode") or not self.eng.running:
                 self.take_photo()
             else:
                 self.eng.cancel_retake()
         elif k == "phone":
-            threading.Thread(target=self.eng.preflight, daemon=True).start()
+            self.eng.check_phone()
         elif k == "camera":
             self.launch_camera()
         elif k == "ready":
@@ -1313,6 +1364,9 @@ class Controller(TwoPages, UpToDate, QObject):
         if not self.eng.prefix:
             self._log("Type the piece reference first.", "check")
             return
+        if self.eng.capture_lock.locked():                        # Space pressed twice: one photo is enough
+            self._log("Still taking the last photo. Press Space again when it is done.", "check")
+            return
         if not self.eng.running:
             self.eng.running = True
             self.eng.paused = not self.cfg.get("manual_mode")     # auto mode: take one photo, then wait for Resume
@@ -1325,6 +1379,43 @@ class Controller(TwoPages, UpToDate, QObject):
     def _one_shot(self):
         self.eng.capture_now = False
         self.eng.capture()
+
+    # ------------------------------------------------------------------ photos not saved yet, and photos from elsewhere
+    def can_copy(self, n):
+        """Whether the photo of page n was taken but not copied, so that it can be copied again."""
+        p = self.pages.get(n)
+        return bool(p and set(p["raw_codes"]) & set(FAILED_CODES) and any(n in s.pages for s in self.eng.stuck()))
+
+    def unsaved(self):
+        """How many photos are being taken, or are on their way from the phone."""
+        return len(self.eng.queued) + bool(self.eng.shooting)
+
+    def copy_again(self, n=None):
+        """Copy a photo that did not arrive again, or (no page given) all of them, of every piece."""
+        if self._wait_for_redetect():
+            return
+        count = self.eng.copy_again(self.eng.prefix if n else None, n)
+        if not count:
+            self._log("There are no photos waiting to be copied.", "ok")
+            return
+        self._log(f"Copying the photo of page {n} again." if n else f"Copying {count} photo(s).")
+        if n and self.problem == n:
+            self.problem = 0
+        if self.eng.paused and self.eng.pause_page in (n, None) and self.eng.pause_reason:
+            self.eng.resume()
+        self._emit_step(force=True)
+
+    def add_photos(self, files):
+        """Photos on this computer become new pages of the open piece, in this order. Returns their numbers."""
+        if self._wait_for_redetect() or not self.eng.prefix or not files:
+            return []
+        try:
+            ns = self.eng.add_photos(files)
+        except OSError as e:
+            self._log(f"The photos could not be added ({e}).", "problem")
+            return []
+        self._log(f"Adding {len(files)} photo(s) as page(s) {ranges(ns)}. The files themselves are left as they are.")
+        return ns
 
     def retake(self, n=None):
         if self._wait_for_redetect():
@@ -1363,9 +1454,12 @@ class Controller(TwoPages, UpToDate, QObject):
         n = n or self.sel
         if n not in self.pages:
             return
-        moved = self.eng.discard_page(n)
-        if not moved:
-            return
+        moved, shots = self.eng.discard_page(n), []
+        if not moved:                                             # a page without a picture: its photo was never copied
+            shots = self.eng.discard_waiting(n)
+        gone = sorted(self.pages)
+        i = gone.index(n)
+        beside = (gone[i + 1:i + 2] or gone[max(0, i - 1):i] or [0])[0]
         self.hub.discard(self.eng.prefix, n)
         self.deep.cancel(self.eng.prefix, n)
         old = self.pages.pop(n)
@@ -1373,7 +1467,7 @@ class Controller(TwoPages, UpToDate, QObject):
         if self.problem == n:
             self.problem = 0
         self.page_removed.emit(n)
-        self.sel = max(self.pages) if self.pages else 0
+        self.sel = beside                                         # not the last page: Del once more would discard that
         self.selected.emit(self.sel)
         self._emit_step(force=True)
 
@@ -1385,6 +1479,16 @@ class Controller(TwoPages, UpToDate, QObject):
                 return
             if self.eng.in_use(n):
                 self._log(f"Another page has number {n} by now, so the discarded one stays in the _discarded folder of the piece.", "check")
+                return
+            if not moved:
+                try:
+                    self.eng.keep_waiting(shots)
+                except OSError as e:
+                    self._log(f"Page {n} was not brought back ({e}).", "check")
+                    return
+                self.pages[n] = old
+                self.page_updated.emit(n)
+                self.select(n)
                 return
             if self.eng.undo_discard(n, moved):
                 old["uid"] = load_meta(self.cfg["base_dir"], self.eng.prefix, n).get("uid") or old["uid"]
@@ -1496,7 +1600,10 @@ class Controller(TwoPages, UpToDate, QObject):
 
         def go():
             try:
-                name = self.eng.phone.shoot_and_wait(self.eng.known)
+                name = self.eng.try_shutter()
+                if name is None:
+                    self.eng.info("A photo is being taken already. Try again in a moment.", "check")
+                    return
                 self.eng.info(f"The shutter works: {name} appeared on the phone (not added to the piece).", "ok")
             except PhoneError as e:
                 self.eng.info(f"Shutter test failed: {e}", "problem")
@@ -1867,7 +1974,7 @@ class Controller(TwoPages, UpToDate, QObject):
         prefix = prefix or self.eng.prefix
         if prefix == self.eng.prefix:
             numbers = [n for n in numbers if n in self.pages]
-        meta = next((it for it in self.files if safe_prefix(it["ref"]) == prefix), None) or {}
+        meta = self._listed(prefix or "") or {}
         ranges = self.notes.item_ranges(prefix, self._uids_of(prefix)) if prefix and self.notes.items(prefix) else []
         items = [next((item["title"] for item, ns in ranges if n in ns), "") for n in sorted(numbers)]
         reference = meta.get("ref") or self.notes.settings(prefix).get("reference") or prefix

@@ -4,6 +4,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton
 
 from ui import theme
+from ui.widgets.common import plain
 
 
 class Switch(QAbstractButton):
@@ -12,6 +13,7 @@ class Switch(QAbstractButton):
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(tip)
+        self.setAccessibleName(plain(tip))
         self.setFixedSize(self.sizeHint())
 
     def sizeHint(self):

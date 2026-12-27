@@ -581,6 +581,8 @@ class DeepReader:
             if job is None:
                 return
             if not self._ensure_server():
+                with self.lock:
+                    self.current = None          # it is not being read: it waits
                 continue
             key = (job["prefix"], job["n"])
             try:
@@ -590,6 +592,8 @@ class DeepReader:
                 img = adj.apply(img, job["adjust"])
             except Exception:
                 self.cancel(*key)                # photo gone (discarded / retaken): nothing to read
+                with self.lock:
+                    self.current = None
                 continue
             for i, band in enumerate(job["chunks"]):
                 if i in {d["i"] for d in job["done"]}:

@@ -1,7 +1,14 @@
+import copy
+import hashlib
+import os
 import sys
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -25,3 +32,68 @@ def cfg(tmp_path):
     c.update(base_dir=str(tmp_path / "out"), backup_dir="", poll_seconds=0.02,
              deep_read_dir=str(tmp_path / "engines"))          # not the readers and models installed on this computer
     return c
+
+
+# ---------------------------------------------------------------- the real window, offscreen
+_edges = {}
+
+
+@pytest.fixture
+def window(cfg, tmp_path, monkeypatch):
+    import page_detect
+    find = page_detect.find_page
+
+    def once(img, *a, **kw):
+        """The page's edges in a photo seen before are the same again: finding them takes most of the time of these tests."""
+        key = hashlib.sha1(img.tobytes()).hexdigest(), repr((a, kw))
+        if key not in _edges:
+            _edges[key] = find(img, *a, **kw)
+        return copy.deepcopy(_edges[key])
+    monkeypatch.setattr(page_detect, "find_page", once)
+    from test_engine import Phone2, make_photos
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from ui.controller import Controller
+    from ui.main_window import MainWindow
+    cfg.update(auto_ocr=False, live_ocr=False, deep_read=False)
+    ctl = Controller(cfg, Phone2(cfg, make_photos(tmp_path)), demo=True)
+    win = MainWindow(ctl)
+    ctl.set_book("BOOK")
+    originals = tmp_path / "out" / "BOOK" / "_originals"
+    originals.mkdir(parents=True, exist_ok=True)
+    for n, photo in enumerate(sorted(tmp_path.glob("*.jpg")), 1):
+        orig = originals / f"BOOK_{n:04d}_orig.jpg"
+        orig.write_bytes(photo.read_bytes())
+        ctl.eng.process("BOOK", n, str(orig), phone_name=photo.name)
+    ctl._pump()
+    win.resize(1280, 720)
+    win.show()
+    app.processEvents()
+    yield app, ctl, win
+    win._ask_unsaved = lambda _n: "now"             # nobody is there to answer
+    win.close()
+
+
+@pytest.fixture
+def review(window):
+    from wordlist import word_term
+    from test_editing_ui import TEXT, lines
+    app, ctl, win = window
+    ctl.hub.terms = [word_term("Smith")]
+    for n in (1, 2):
+        ctl.hub.add("BOOK", n, ctl.pages[n]["path"], {"lines": lines(TEXT), "readable": 0.9, "words": 9, "unread": [], "rv": 9})
+    win.show_workspace(1)
+    ctl.select(1)
+    app.processEvents()
+    return app, ctl, win, win.workspace("Review")
+
+
+@pytest.fixture
+def engine(tmp_path, monkeypatch):
+    """A page for the deep reader, which is taken to be installed."""
+    import deep_read as dr
+    monkeypatch.setattr(dr, "engine_paths", lambda cfg: {"server": "x", "model": "y", "mmproj": "z"})
+    img = np.full((400, 300, 3), 255, np.uint8)
+    p = tmp_path / "P_0001.jpg"
+    cv2.imwrite(str(p), img)
+    return p

@@ -3,7 +3,7 @@ no re-scanning, and writes matches.csv / ocr_pages.csv next to the capture log.
 
 The lock is only ever held for a moment (the window waits on it): reading files and matching are done outside it. The
 matches found are kept in _ocr/_matches.json, so starting up does not match every page of every piece again."""
-import csv, hashlib, json, os, threading, time
+import csv, hashlib, json, logging, os, threading, time
 from pathlib import Path
 
 import deep_read
@@ -74,6 +74,19 @@ def best_status(pg):
 MATCH_VERSION = 1            # raise it when wordlist.match_page finds different things
 
 
+def _load(path):
+    """A saved file. A sync program or virus checker can hold it for a moment, so it is tried again for about a second."""
+    for wait in (.05, .1, .2, .4, 0):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise
+        except OSError:
+            if not wait:
+                raise
+            time.sleep(wait)
+
+
 def _save(path, data):
     """Written whole or not at all."""
     tmp = path.with_suffix(".tmp")
@@ -93,6 +106,8 @@ class Results:
         self.pieces = 0                  # pieces with saved text, for "3 of 10"
         self._known, self._known_new = {}, False     # matches by page: see _match_saved
         self._csv_lock = threading.Lock()
+        self._words = None, ""           # the word list, and how it is written in the keys of _known
+        self.unreadable = {}             # piece -> pages whose saved text could not be opened: they are read again
 
     def _dir(self, prefix):
         return Path(self.cfg["base_dir"]) / "_ocr" / prefix
@@ -118,16 +133,22 @@ class Results:
     def _match_saved(self, prefix, n, ocr, deep):
         """(match, deep_match) of a page, from what was found last time if its text, the word list and the piece's own
         words are all the same."""
-        words = [[t["term"], t["group"], t["strength"], t["ctx"], [f["raw"] for f in t["ctxforms"]],
-                  [[f["raw"], f["tol"]] for f in t["forms"]]] for t in self.terms or []]
-        key = hashlib.md5(json.dumps([MATCH_VERSION, words, list(self.words_for(prefix)), ocr["lines"],
-                                      deep["lines"] if deep else None]).encode()).hexdigest()
+        page = json.dumps([list(self.words_for(prefix)), ocr["lines"], deep["lines"] if deep else None])
+        key = hashlib.md5(f"[{MATCH_VERSION}, {self._words_text()}, {page[1:]}".encode()).hexdigest()
         have = self._known.get(f"{prefix}/{n}")
         if not have or have[0] != key:
             have = [key, self._match_plain(ocr, prefix), self._match_plain(deep, prefix) if deep else None]
             self._known[f"{prefix}/{n}"], self._known_new = have, True
         verdicts = self.verdicts_for(prefix, n)
         return apply_verdicts(have[1], verdicts), apply_verdicts(have[2], verdicts) if deep else None
+
+    def _words_text(self):
+        """The word list as text. The same for every page, and long: it is written out once."""
+        terms = self.terms
+        if self._words[0] is not terms or not self._words[1]:
+            self._words = terms, json.dumps([[t["term"], t["group"], t["strength"], t["ctx"], [f["raw"] for f in t["ctxforms"]],
+                                              [[f["raw"], f["tol"]] for f in t["forms"]]] for t in terms or []])
+        return self._words[1]
 
     def _save_known(self):
         if not self._known_new:
@@ -139,7 +160,7 @@ class Results:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self._known), encoding="utf-8")
-            os.replace(tmp, path)
+            replace_file(tmp, path)
         except OSError:                              # only saves time: found again at the next start
             pass
 
@@ -234,11 +255,16 @@ class Results:
             d = self._dir(prefix)
             d.mkdir(parents=True, exist_ok=True)
             _save(d / f"{Path(path).stem}.json", {"prefix": prefix, "n": n, "file": Path(path).name, "ocr": ocr})
-            stale = self._deep_dir(prefix) / f"{Path(path).stem}.json"      # read again: its deep read is out of date
-            if stale.exists():
-                stale.unlink()
-            page = {"prefix": prefix, "n": n, "file": Path(path).name, **self._corrected(prefix, n, ocr, None)}
+            before, deep = self._deep_dir(prefix) / f"{Path(path).stem}.json", None
+            if n in self.unreadable.get(prefix, ()):             # read again only because its text could not be opened: the photo is the same
+                self.unreadable[prefix].discard(n)
+                deep = self._saved_deep(before)
+            elif before.exists():                                # read again: its deep read is out of date
+                before.unlink()
+            page = {"prefix": prefix, "n": n, "file": Path(path).name, **self._corrected(prefix, n, ocr, deep)}
             page["match"] = self._match(page["ocr"], prefix, n)
+            if page.get("deep"):
+                page["deep_match"] = self._match(page["deep"], prefix, n)
             self.pages[(prefix, n)] = page
             self.write_soon()
             return page
@@ -250,6 +276,7 @@ class Results:
         """Forget a page's OCR (its photo was replaced)."""
         with self.lock:
             had = self.pages.pop((prefix, n), None)
+            self.unreadable.get(prefix, set()).discard(n)
             self.uids.pop((prefix, n), None)
             self.verdicts.pop((prefix, n), None)        # a new photo: the engine has cleared its decisions too
             for f in (self._dir(prefix) / f"{prefix}_{n:04d}.json", self._deep_dir(prefix) / f"{prefix}_{n:04d}.json"):
@@ -319,7 +346,7 @@ class Results:
             photos = None
         for i, f in enumerate(sorted(folder.glob("*.json"))):
             try:
-                j = json.loads(f.read_text(encoding="utf-8"))
+                j = _load(f)
                 prefix, n = j["prefix"], page_no(f.stem[len(folder.name) + 1:])      # the file's name counts: a page split later has another number
                 if n is None:
                     continue
@@ -327,7 +354,7 @@ class Results:
                 if photos is not None and j["file"] not in photos:
                     continue                                     # its photo was discarded
                 deep_file = self._deep_dir(prefix) / f.name
-                deep = json.loads(deep_file.read_text(encoding="utf-8")) if deep_file.exists() else None
+                deep = self._saved_deep(deep_file)
                 page = {**j, **self._corrected(prefix, n, j["ocr"], deep)}
                 page["match"], deep_match = self._match_saved(prefix, n, page["ocr"], page.get("deep"))
                 if deep:
@@ -335,10 +362,22 @@ class Results:
                 with self.lock:                                  # unless it was read again, or discarded, meanwhile
                     if (prefix, n) not in self.pages and f.exists():
                         self.pages[(prefix, n)] = page
-            except Exception:
-                pass
+            except Exception:                                    # damaged, or held by another program all this time
+                logging.getLogger("pageturner").exception("opening the saved text %s", f)
+                n = page_no(f.stem[len(folder.name) + 1:])
+                if n is not None and (photos is None or f"{f.stem}.jpg" in photos):
+                    self.unreadable.setdefault(folder.name, set()).add(n)
             if i % 4 == 3:
                 time.sleep(0.001)                                # let the window have a turn
+
+    @staticmethod
+    def _saved_deep(path):
+        """A page's deep read, or None if it has none or it cannot be opened: the page's text is there all the same."""
+        try:
+            return _load(path) if path.exists() else None
+        except (OSError, ValueError):
+            logging.getLogger("pageturner").exception("opening the deep read %s", path)
+            return None
 
     def _rematch_pages(self, wanted, notify, still=lambda: True):
         with self.lock:

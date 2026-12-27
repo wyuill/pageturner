@@ -254,8 +254,7 @@ class Reply:
 
 @pytest.fixture
 def getter(monkeypatch):
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
-    import get_deep_reader as g
+    import deep_install as g
     g.asked = []
 
     def serve(data, status=200):
@@ -265,7 +264,6 @@ def getter(monkeypatch):
         monkeypatch.setattr(g.urllib.request, "urlopen", opened)
     g.serve = serve
     yield g
-    sys.path.pop(0)
 
 
 def test_a_download_that_is_not_the_published_file_is_deleted(getter, tmp_path):

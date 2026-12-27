@@ -1,9 +1,10 @@
 """Small shared pieces: panel frames, status lines, tag badges, the (i) help icon and icon buttons."""
 import html
+import re
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolTip, QVBoxLayout
+from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolTip, QVBoxLayout
 
 from ui import icons, theme
 
@@ -17,7 +18,7 @@ class InfoIcon(QLabel):
             self.setPixmap(icons.pixmap("info", theme.MUTED, 18))
         else:
             self.setText("\u24d8")
-            self.setStyleSheet(f"color: {theme.MUTED}; font-size: 12pt;")
+            self.setStyleSheet(f"color: {theme.MUTED}; font-size: 13pt;")
         self.setToolTip(tip)
         self.setCursor(Qt.CursorShape.WhatsThisCursor)
 
@@ -35,12 +36,26 @@ def icon_button(name, tip, cb, checkable=False):
     b.setIcon(icons.icon(name, size=18))
     b.setIconSize(QSize(18, 18))
     b.setToolTip(tip)
+    b.setAccessibleName(plain(tip))
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setStyleSheet("QPushButton { padding: 3px 7px; min-height: 22px; }")
     b.setCheckable(checkable)
     if cb:
         (b.toggled if checkable else b.clicked).connect(cb)
     return b
+
+
+def plain(tip):
+    """The first line of a tooltip, without its formatting."""
+    line = re.split(r"<br>|\n", tip.strip())[0]
+    return html.unescape(re.sub(r"<[^>]+>", "", line)).strip().rstrip(".")
+
+
+def name_buttons(top):
+    """Give every button that has only a picture its tooltip as its name, for screen readers."""
+    for b in top.findChildren(QAbstractButton):
+        if not b.text() and not b.accessibleName() and b.toolTip():
+            b.setAccessibleName(plain(b.toolTip()))
 
 
 def panel(title, tip):
@@ -86,7 +101,7 @@ def line_label():
     l = QLabel()
     l.setTextFormat(Qt.TextFormat.RichText)
     l.setMinimumHeight(22)
-    l.setStyleSheet(f"color: {theme.MUTED}; font-size: 10.5pt;")
+    l.setStyleSheet(f"color: {theme.MUTED}; font-size: 11.5pt;")
     return l
 
 
@@ -158,7 +173,7 @@ class QueueBar(QProgressBar):
         if level == "disabled":
             track, edge = "#fff9d6", "#c9a800"
         self.setStyleSheet(f"QProgressBar {{ background: {track}; border: 1px solid {edge}; border-radius: 0;"
-                           f" max-height: 20px; color: {fg}; font-size: 9pt; font-weight: 600; }}"
+                           f" max-height: 20px; color: {fg}; font-size: 9.5pt; font-weight: 600; }}"
                            f" QProgressBar::chunk {{ background: {fill}; border-radius: 0; }}")
 
     def show_progress(self, done, total, text, level):

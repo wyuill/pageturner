@@ -1,6 +1,4 @@
 """The real window, offscreen: notes, pins, highlight states, search, items and filters are wired together."""
-import copy
-import hashlib
 import os
 import time
 from pathlib import Path
@@ -10,43 +8,6 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
-from test_engine import Phone2, make_photos      # noqa: E402
-
-
-_edges = {}
-
-
-@pytest.fixture
-def window(cfg, tmp_path, monkeypatch):
-    import page_detect
-    find = page_detect.find_page
-
-    def once(img, *a, **kw):
-        """The page's edges in a photo seen before are the same again: finding them takes most of the time of these tests."""
-        key = hashlib.sha1(img.tobytes()).hexdigest(), repr((a, kw))
-        if key not in _edges:
-            _edges[key] = find(img, *a, **kw)
-        return copy.deepcopy(_edges[key])
-    monkeypatch.setattr(page_detect, "find_page", once)
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from ui.controller import Controller
-    from ui.main_window import MainWindow
-    cfg.update(auto_ocr=False, live_ocr=False, deep_read=False)
-    ctl = Controller(cfg, Phone2(cfg, make_photos(tmp_path)), demo=True)
-    win = MainWindow(ctl)
-    ctl.set_book("BOOK")
-    originals = tmp_path / "out" / "BOOK" / "_originals"
-    originals.mkdir(parents=True, exist_ok=True)
-    for n, photo in enumerate(sorted(tmp_path.glob("*.jpg")), 1):
-        orig = originals / f"BOOK_{n:04d}_orig.jpg"
-        orig.write_bytes(photo.read_bytes())
-        ctl.eng.process("BOOK", n, str(orig), phone_name=photo.name)
-    ctl._pump()
-    win.resize(1280, 720)
-    win.show()
-    app.processEvents()
-    yield app, ctl, win
-    win.close()
 
 
 def test_notes_pins_items_and_filters(window):

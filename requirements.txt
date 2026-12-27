@@ -1,4 +1,6 @@
-# What PageTurner needs, at the versions it was tested with (Python 3.13). To try newer ones, change a number here and run the tests.
+# What PageTurner needs, at the versions it was tested with (Python 3.13). To try newer ones, change a number here and in
+# constraints.txt, and run the tests.
+-c constraints.txt
 PySide6-Essentials==6.12.1        # the window (without PySide6-Addons, 170 MB that is not used)
 rapidocr==3.10.1                  # the fast reader; brings opencv-python-headless, so do not add opencv-python: they overwrite each other
 opencv-python-headless==5.1.0.95

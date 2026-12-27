@@ -7,7 +7,6 @@ import dates
 import entities as E
 from test_names import page
 from test_names_ui import listed, open_tab
-from test_ui import window     # noqa: F401
 
 
 def build(pages, fixes=None):
@@ -97,7 +96,7 @@ def test_ways_to_choose_dates():
     assert dates.might((1944, 6, 0), *dates.window("before", sixth)) and not dates.might((1944, 6, 0), *june[:2])
 
 
-def test_dates_tab_filters(window):      # noqa: F811
+def test_dates_tab_filters(window):
     app, ctl, win = window
     for n, text in {1: "3 May 1944 and 6 June 1944", 2: "June 1944", 3: "20 June 1944 and 2 January 1945"}.items():
         ctl.hub.add("BOOK", n, ctl.pages[n]["path"], page(text)["ocr"])
@@ -130,7 +129,7 @@ def test_dates_tab_filters(window):      # noqa: F811
     assert tab.year.currentData() == 1945 and len(tab.links) == 1
 
 
-def test_join_names_in_the_window(window, monkeypatch):      # noqa: F811
+def test_join_names_in_the_window(window, monkeypatch):
     from ui.workspaces import names_tabs
     app, ctl, win = window
     texts = {1: "Capt. J. Laibach", 2: "Capt. K. Harbour", 3: "Major L. Dockside"}
@@ -178,7 +177,7 @@ def test_join_names_in_the_window(window, monkeypatch):      # noqa: F811
     assert set(listed(tab)) == {"J. Laibach", "K. Harbour", "L. Dockside"} and not ctl.names.store.corrections()
 
 
-def test_join_window_offers_the_word_that_is_different(window):      # noqa: F811
+def test_join_window_offers_the_word_that_is_different(window):
     from ui.workspaces.names_tabs import JoinDialog
     app, ctl, win = window
     pages, found = of("Laibach Garrison", "Ljubljana Garrison", "Harbour Board")
@@ -214,7 +213,7 @@ def test_tags_are_entities_until_combined():
     assert [v["label"] for v in nodes.values() if v["kind"] != "document"] == ["docks to check"]
 
 
-def test_tags_in_the_window_and_what_a_search_found(window):      # noqa: F811
+def test_tags_in_the_window_and_what_a_search_found(window):
     app, ctl, win = window
     for n, text in {1: "Harbour Board met", 2: "Nothing here"}.items():
         ctl.hub.add("BOOK", n, ctl.pages[n]["path"], page(text)["ocr"])

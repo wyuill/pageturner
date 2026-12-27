@@ -1,11 +1,12 @@
 """Colours, fonts and the Qt style sheet.
 
-The look follows the GOV.UK Design System (https://design-system.service.gov.uk): plain Arial type, square buttons with a
-solid shadow line, strong status colours, a black header with a blue rule.
+The look follows the GOV.UK Design System (https://design-system.service.gov.uk): square buttons with a solid shadow line, strong status colours, a black header with a blue rule.
 
 Status colours are only ever used for status, always together with an icon and a word.
 GOLD / GOLD_HI / GOLD_DK are the *accent* colours (GOV.UK blue; the names are from an older look)."""
 from pathlib import Path
+
+from PySide6.QtGui import QFont, QFontDatabase
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 LOGO = ASSETS / "logo.webp"
@@ -14,7 +15,11 @@ TICK = ASSETS / "tick.png"
 CHEVRON, CHEVRON_UP = ASSETS / "chevron.png", ASSETS / "chevron_up.png"
 BRAND = "#E8B04A"                 # the logo's gold, used for the word mark
 
-FONT = 'Arial, "Helvetica Neue", sans-serif'
+# Source Sans 3 comes with PageTurner (assets/, SIL Open Font License): clear at small sizes, narrow enough for the Capture screen, and
+# with letters that cannot be mistaken for each other (I, l, 1), which matters when checking text that was read
+FONT = '"Source Sans 3", Arial, sans-serif'
+FONT_FILES = sorted(ASSETS.glob("SourceSans3-*.ttf"))
+FONT_SIZE = 12
 BG = "#ffffff"
 PANEL = "#ffffff"
 PANEL2 = "#f3f2f1"
@@ -70,6 +75,13 @@ KIND_C = {"person": "#257de0", "place": "#00a383", "org": "#e8590c", "date": "#7
 RADIUS = 0
 
 
+def load_fonts(app):
+    """Before the style sheet is set. If the files are missing, Arial is used."""
+    for f in FONT_FILES:
+        QFontDatabase.addApplicationFont(str(f))
+    app.setFont(QFont(FONT.split(",")[0].strip('" '), FONT_SIZE))
+
+
 def apply_palette(app):
     from PySide6.QtGui import QColor, QPalette
     pal = app.palette()
@@ -99,13 +111,13 @@ def _qss():
     r = RADIUS
     tick, chevron, chevron_up = TICK.as_posix(), CHEVRON.as_posix(), CHEVRON_UP.as_posix()
     return (f"""
-* {{ font-family: {FONT}; font-size: 11pt; color: {TEXT}; }}
+* {{ font-family: {FONT}; font-size: 12pt; color: {TEXT}; }}
 QMainWindow, QDialog, QWidget#root {{ background: {BG}; }}
-QToolTip {{ background: {TIP_BG}; color: {TIP_TEXT}; border: 2px solid {TEXT}; padding: 8px; font-size: 10.5pt; }}
+QToolTip {{ background: {TIP_BG}; color: {TIP_TEXT}; border: 2px solid {TEXT}; padding: 8px; font-size: 11.5pt; }}
 QFrame#panel {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: {r + 2}px; }}
-QLabel#panelTitle {{ font-size: 12pt; font-weight: 700; }}
+QLabel#panelTitle {{ font-size: 13pt; font-weight: 700; }}
 QLabel#muted {{ color: {MUTED}; }}
-QLabel#info {{ color: {MUTED}; font-size: 10pt; }}
+QLabel#info {{ color: {MUTED}; font-size: 11pt; }}
 QFrame#header {{ background: {HEADER_BG}; border: none; border-bottom: 6px solid {HEADER_RULE}; }}
 QFrame#header QLabel {{ color: {HEADER_TEXT}; }}
 QFrame#header QLabel#muted {{ color: {HEADER_MUTED}; }}
@@ -122,7 +134,7 @@ QPushButton:focus, QToolButton:focus {{ outline: none; }}
 QToolButton::menu-indicator {{ image: none; width: 0; }}
 QPushButton#primary {{
     background: {PRIMARY}; color: {ON_PRIMARY}; border: none; border-bottom: 3px solid {PRIMARY_SHADOW}; border-radius: {r}px;
-    font-size: 13pt; font-weight: 700; padding: 6px 20px; min-height: 34px;
+    font-size: 14pt; font-weight: 700; padding: 6px 20px; min-height: 34px;
 }}
 QPushButton#primary:hover {{ background: {PRIMARY_HI}; }}
 QPushButton#primary:disabled {{ background: {BORDER}; color: {MUTED}; }}
@@ -134,7 +146,7 @@ QPushButton#tab {{ background: transparent; border: none; border-bottom: 4px sol
                    padding: 10px 12px 8px 12px; color: {HEADER_MUTED}; font-weight: 700; }}
 QPushButton#tab:hover {{ color: {HEADER_TEXT}; }}
 QPushButton#tab:checked {{ color: {TAB_ON}; border-bottom-color: {TAB_ON}; background: transparent; }}
-QPushButton#chip {{ border-radius: 0px; padding: 3px 10px; min-height: 20px; font-size: 10pt; font-weight: 700; border-bottom-width: 1px; }}
+QPushButton#chip {{ border-radius: 0px; padding: 3px 10px; min-height: 20px; font-size: 11pt; font-weight: 700; border-bottom-width: 1px; }}
 QPushButton#count {{ font-weight: 700; padding: 6px 8px; }}
 QPushButton#link {{ background: transparent; border: none; color: {GOLD}; text-decoration: underline; padding: 0 4px; min-height: 0; }}
 QPushButton#link:hover {{ color: {GOLD_HI}; }}
@@ -163,8 +175,8 @@ QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-position: botto
 QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{ background: {BTN_HI}; }}
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({chevron_up}); width: 11px; height: 11px; }}
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({chevron}); width: 11px; height: 11px; }}
-QComboBox#book {{ font-size: 13pt; font-weight: 700; min-width: 130px; }}
-QLabel#bookLabel {{ font-size: 13pt; font-weight: 700; }}
+QComboBox#book {{ font-size: 14pt; font-weight: 700; min-width: 130px; }}
+QLabel#bookLabel {{ font-size: 14pt; font-weight: 700; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {{ border: 3px solid #ffdd00; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {DISABLED}; background: {PANEL}; border: 1px dashed {DISABLED}; }}
 QLineEdit QToolButton, QLineEdit QToolButton:hover {{ background: transparent; border: none; padding: 0; min-height: 0; }}
@@ -198,7 +210,7 @@ def _qss_govuk():
     return f"""
 QFrame#panel {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 0; }}
 QFrame#toolbar {{ background: {PANEL2}; border: none; }}
-QLabel#panelTitle {{ font-size: 13pt; }}
+QLabel#panelTitle {{ font-size: 14pt; }}
 QPushButton, QToolButton {{ border: none; border-bottom: 2px solid {BTN_SHADOW}; min-height: 28px; }}
 QPushButton:pressed, QToolButton:pressed {{ border-bottom-width: 0; }}
 QPushButton:disabled, QToolButton:disabled {{ color: {DISABLED}; background: {PANEL2}; border: none; border-bottom: 2px solid {BTN_HI}; }}

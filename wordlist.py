@@ -6,23 +6,12 @@ See word_list_template.csv for the columns.
 import csv, io, os, re, unicodedata
 from pathlib import Path
 
-try:
-    from rapidfuzz.distance import Levenshtein as _Lev
-except Exception:                                        # slower pure-python fallback
-    _Lev = None
+from rapidfuzz.distance import Levenshtein
 
 
 def lev(a, b, cut):
     """Edit distance; anything above `cut` is returned as cut + 1."""
-    if _Lev:
-        return _Lev.distance(a, b, score_cutoff=cut)
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        prev = cur
-    return min(prev[-1], cut + 1)
+    return Levenshtein.distance(a, b, score_cutoff=cut)
 
 
 # ---------------------------------------------------------------- text helpers

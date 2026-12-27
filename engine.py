@@ -26,20 +26,25 @@ import geometry
 import page_detect as pd
 import rename_page
 import sheets
+import waiting
 from image_checks import imwrite, is_duplicate, shifted_diff, similarity, load_upright, make_thumb, sharpness, small_gray, thumb_diff, work_gray
 from notes import NotesStore, new_uid, page_uid
 from pages import Half, half, load_meta, numbers, page_no, read_meta, meta_path, page_path, replace_file, save_meta, update_meta
 from phone import PhoneError
-from settings import CAPT, ERR, IDLE, LOG_COLS, RETAKE, SAVED, WAIT, next_number, safe_prefix, save_cfg
+from settings import CAPT, ERR, IDLE, LOG_COLS, RETAKE, SAVED, WAIT, piece_name, save_cfg
+from waiting import Shot
 
 HOLD_SECONDS = 8.0      # auto: longest wait for a cut-off page to be moved or a page to be turned
+FAILED_SHOTS = 3        # auto: pause after this many photos in a row that the camera did not take
+LOW_DISK = 1 << 30      # say so when there is less free space than this where the pages are saved
 
 # Plain-English messages. Every problem says what to do about it.
 PROBLEM_TEXT = {
     "covered": "A hand is over the page - move it away and retake",
-    "copy_failed": "The photo could not be copied from the phone - check the cable and retake",
-    "unreadable": "The photo could not be opened - retake",
-    "processing": "Something went wrong saving this page - retake",
+    "copy_failed": "The photo is still only on the phone - check the cable, then copy it again",
+    "file_failed": "The photo could not be read from its folder - check that it is there, then copy it again",
+    "unreadable": "The photo could not be opened - copy it again, or retake",
+    "processing": "Something went wrong saving this page - copy it again, or retake",
     "spread_cut": "The facing page in this photo is cut off - retake both pages",
 }
 CHECK_TEXT = {
@@ -73,7 +78,7 @@ def page_level(codes):
     return "check" if codes else "ok"
 
 
-FAILED_CODES = ("copy_failed", "unreadable", "processing")    # the new photo did not become a page
+FAILED_CODES = ("copy_failed", "file_failed", "unreadable", "processing")    # the new photo did not become a page
 
 
 def keeps_whole(meta):
@@ -121,7 +126,7 @@ class Engine:
         self.cfg, self.phone, self.ev = cfg, phone, events
         self.prefix, self.counter, self.paused, self.editing = "", 1, False, False
         self.running = False
-        self.pause_reason = ""
+        self.pause_reason, self.pause_page = "", None       # why it paused by itself, and the page it is about
         self.armed, self.capture_now, self.retake, self.last_saved = False, False, None, 0
         self.known, self.prev_thumb = set(), None
         self._flagged, self.flag_lock = {}, threading.Lock()    # n -> {"level", "codes", "advice", "notes"}
@@ -139,6 +144,14 @@ class Engine:
         self.live_find = None           # last PageFind from the live view (view orientation)
         self.vf = None                  # auto-detected viewfinder rectangle for this session
         self.capture_lock = threading.Lock()   # one photo at a time (Space pressed twice, loop + button)
+        # which page comes next, and which is being retaken: read and changed only with this held, never for long
+        self.state = threading.RLock()
+        self.shooting, self.dropped = None, False       # the Shot being taken now, and whether its retake was cancelled meanwhile
+        self.queued = {}                # (piece, key) -> Shot: photos in the queue or being worked on
+        self._worker = None
+        self.failed_shots = 0           # photos in a row that the camera did not take
+        self._busy_checks, self._said = set(), {}       # background checks that are running; what has been said already
+        self._log_rows = []             # log lines that could be written nowhere yet
         self.live_snap = False          # set by the UI: save the next live picture for a text test
         self._snap_thumb = None
         self.live_light = (None, None)  # (brightness 0-255, share of glare) of the page in the live picture
@@ -181,20 +194,27 @@ class Engine:
                 self._flagged.pop(n, None)
 
     def set_prefix(self, text):
-        self.prefix = safe_prefix(text)
-        self.counter = next_number(self.folder(), self.prefix) if self.prefix else 1
-        with self.flag_lock:
-            self._flagged = {}
-        self.retake, self.retake_pair, self.armed, self.last_saved = None, None, False, max(self._numbers(), default=0)
-        self.prev_thumb = None
-        self.live_ref, self.live_same = None, None
-        self.outlines = {}
+        with self.state:                       # a photo being taken belongs to the piece that was open when it was begun
+            self.prefix = piece_name(self.cfg["base_dir"], text)
+            self.counter = self.next_free(self.prefix) if self.prefix else 1
+            with self.flag_lock:
+                self._flagged = {}
+            self.retake, self.retake_pair, self.armed, self.last_saved = None, None, False, max(self._numbers(), default=0)
+            self.prev_thumb = None
+            self.live_ref, self.live_same = None, None
+            self.outlines = {}
         self.ev.put({"type": "prefix", "prefix": self.prefix})
         if self.prefix:
             self.cfg["last_prefix"] = text
             save_cfg(self.cfg)
             self.info(f"Piece {self.prefix}: next page is {self.counter} (saved in {self.folder()})")
         return self.prefix
+
+    def next_free(self, prefix):
+        """The number for the next page of a piece: after its pages, and after the photos that are not saved yet."""
+        used = {int(n) for n in numbers(self.cfg["base_dir"], prefix)}
+        coming = waiting.of(self.cfg["base_dir"], prefix) + [s for s in list(self.queued.values()) + [self.shooting] if s and s.prefix == prefix]
+        return max(used | {int(n) for s in coming for n in s.pages}, default=0) + 1
 
     def restore_flags(self, flags):
         """Re-load unresolved warnings for the current book (read from the log by the UI on start-up)."""
@@ -263,6 +283,9 @@ class Engine:
         m = load_meta(self.cfg["base_dir"], self.prefix, n)
         if "pages" in m:
             return tuple(m["pages"]) if m["pages"] and len(m["pages"]) == 2 else None
+        for s in waiting.of(self.cfg["base_dir"], self.prefix):       # taken, but not saved yet
+            if n in s.pages:
+                return s.pages if len(s.pages) == 2 else None
         log = Path(self.cfg["base_dir"]) / "capture_log.csv"          # older pages: read the capture log
         if not log.exists():
             return None
@@ -288,33 +311,47 @@ class Engine:
         pair = self.spread_pair(n)
         if pair:                                          # a spread is one photo: redo both pages together
             n = min(pair)
-        if self.retake == n:
-            self.cancel_retake()
-            return None
-        self.retake, self.retake_pair = n, pair
-        self.armed = ((max(pair) if pair else n) == self.last_saved)
+        with self.state:
+            if self.retake == n:
+                self.cancel_retake()
+                return None
+            self.retake, self.retake_pair = n, pair
+            self.armed = ((max(pair) if pair else n) == self.last_saved)
         if self.paused and self.pause_reason:
-            self.paused, self.pause_reason = False, ""
+            self.resume()
         label = f"pages {n} and {max(pair)}" if pair else f"page {n}"
         self.info(f"Next photo replaces {label}" + ("" if self.armed else " - turn back to it first."))
         return n
 
     def cancel_retake(self):
-        if self.retake:
-            self.info(f"Retake of page {self.retake} cancelled.")
-        self.retake, self.retake_pair = None, None
+        with self.state:
+            if self.retake:
+                self.info(f"Retake of page {self.retake} cancelled.")
+                self._forget_retake(self.retake)
+            self.retake, self.retake_pair = None, None
+
+    def _forget_retake(self, n):
+        """Page n is not to be retaken after all, even if its new photo is being taken at this moment."""
+        if self.retake == n:
+            self.retake, self.retake_pair = None, None
+        if self.shooting and self.shooting.replacing and n in self.shooting.pages:
+            self.dropped = True
 
     def resume(self):
-        self.paused, self.pause_reason = False, ""
+        self.paused, self.pause_reason, self.pause_page, self.failed_shots = False, "", None, 0
 
     def approve_page(self, n):
         if not self.prefix or not n:
             return False
+        if not page_path(self.cfg["base_dir"], self.prefix, n).exists():
+            self.info(f"Page {n} has no picture yet, so it cannot be kept. Copy its photo again, retake it or discard it.", "check")
+            return False
+        self.drop_waiting(n)                               # a retake that was not copied: the page stays as it was
         self._flag(n)
-        if self.retake == n:
-            self.retake, self.retake_pair = None, None
-        if self.paused and self.pause_reason:
-            self.paused, self.pause_reason = False, ""
+        with self.state:
+            self._forget_retake(n)
+        if self.paused and self.pause_reason and self.pause_page is not None and (self.pause_page == n or self.pause_page not in self.flagged):
+            self.resume()                                  # (not if it paused because of another page)
         if meta_path(self.cfg["base_dir"], self.prefix, n).exists():
             try:
                 update_meta(self.cfg["base_dir"], self.prefix, n, approved=True)
@@ -335,7 +372,8 @@ class Engine:
             return None
         disc = folder / "_discarded"
         disc.mkdir(exist_ok=True)
-        moved = disc / f"{final.stem}_discarded_{datetime.now():%H%M%S}.jpg"
+        moved = self._aside(disc / f"{final.stem}_discarded.jpg")
+        self.drop_waiting(n)
         uid = load_meta(self.cfg["base_dir"], self.prefix, n).get("uid")
         replace_file(final, moved)
         sidecar = meta_path(self.cfg["base_dir"], self.prefix, n)
@@ -344,26 +382,99 @@ class Engine:
         if uid and notes:
             self.notes.discard(self.prefix, uid, self._next_uid(n))
         self._flag(n)
-        if self.retake == n:
-            self.retake, self.retake_pair = None, None
-        left = self._numbers()
-        if int(n) == self.counter - 1 and int(n) not in map(int, left):          # the last photo's number is free again
-            self.counter = int(n)
-        if n == self.last_saved:
-            self.last_saved = max(left, default=0)
+        self._number_freed(n)
         self.log(self.prefix, n, final.name, "", "DISCARDED", "", f"moved to {moved.name}", "", str(moved))
         if notes:
             self.info(f"Page {n} discarded (moved to _discarded).")
         return moved
+
+    def _number_freed(self, n):
+        """Page n is gone."""
+        with self.state:
+            self._forget_retake(n)
+            left = self._numbers()
+            if int(n) == self.counter - 1 and int(n) not in map(int, left):          # the last photo's number is free again
+                self.counter = max(int(n), self.next_free(self.prefix))
+            if n == self.last_saved:
+                self.last_saved = max(left, default=0)
+
+    @staticmethod
+    def _aside(path):
+        """A name for a file that is being put aside: with the date and time, and never one that is there already."""
+        for i in range(1, 1000):
+            p = path.with_name(f"{path.stem}_{datetime.now():%Y%m%d_%H%M%S}{f'_{i}' if i > 1 else ''}{path.suffix}")
+            if not p.exists():
+                return p
+        raise OSError(f"no free name for {path.name}")
+
+    # ------------------------------------------------------------ photos taken but not saved yet (see waiting.py)
+    def stuck(self, prefix=None):
+        """The photos of a piece that were taken but not saved, and that nothing is being done about."""
+        return [s for s in waiting.of(self.cfg["base_dir"], prefix or self.prefix) if (s.prefix, s.key) not in self.queued]
+
+    def copy_again(self, prefix=None, n=None):
+        """Copy photos that are not saved yet: of one page, one piece or (neither given) every piece. Returns how many."""
+        with self.state:
+            left = [s for s in (waiting.of(self.cfg["base_dir"], prefix) if prefix else waiting.everywhere(self.cfg["base_dir"]))
+                    if (s.prefix, s.key) not in self.queued and (n is None or n in s.pages)]
+            for s in left:
+                self._queue(s)
+        return len(left)
+
+    def drop_waiting(self, n):
+        """Stop waiting for photos of page n that could not be copied. They stay where they are. Returns them, for keep_waiting."""
+        out = [s for s in self.stuck() if n in s.pages]
+        for s in out:
+            waiting.remove(self.cfg["base_dir"], s)
+            self.info(f"The photo of page {n} that was not copied is left " + (f"where it is ({s.source})." if s.source else f"on the phone ({s.name})."))
+        return out
+
+    def discard_waiting(self, n):
+        """Discard a page that has no picture, as its photo could not be copied. Returns what keep_waiting needs to undo it."""
+        out = self.drop_waiting(n)
+        for k in {k for s in out for k in s.pages} or {n}:
+            self._flag(k)
+            self._number_freed(k)
+        return out
+
+    def keep_waiting(self, shots):
+        """Undo discard_waiting."""
+        for s in shots:
+            waiting.add(self.cfg["base_dir"], s)
+        with self.state:
+            self.counter = max(self.counter, self.next_free(self.prefix))
+
+    def _queue(self, shot):
+        self.queued[(shot.prefix, shot.key)] = shot
+        self.jobs.put(shot)
+
+    def add_photos(self, files):
+        """Add photos that are on this computer already as new pages, in this order. They are copied: the files themselves are not
+        touched. Returns their page numbers."""
+        out = []
+        with self.state:
+            for f in files:
+                n, two = self._next_number(), bool(self.cfg.get("split_spread"))
+                shot = Shot(self.prefix, n, Path(f).name, False, two, None, self._layout(n, False, two), source=str(f), taken=time.time())
+                waiting.add(self.cfg["base_dir"], shot)
+                self.counter = max(shot.pages) + 1
+                self._queue(shot)
+                out += shot.pages
+        return out
+
+    def _next_number(self):
+        """The next page number, also while a photo is being taken."""
+        s = self.shooting
+        return max(self.counter, int(max(s.pages)) + 1 if s and s.prefix == self.prefix else 0)
 
     def _next_uid(self, n):
         """The id of the next page after n, if there is one."""
         later = [k for k in numbers(self.cfg["base_dir"], self.prefix) if k > n]
         return page_uid(self.cfg["base_dir"], self.prefix, min(later)) if later else None
 
-    def in_use(self, n):
+    def in_use(self, n, prefix=None):
         """Whether there is a page n, or for a half of a photo the whole of it (or the other way round)."""
-        there = numbers(self.cfg["base_dir"], self.prefix)
+        there = numbers(self.cfg["base_dir"], prefix or self.prefix)
         return n in there or (int(n) in there if isinstance(n, Half) else half(n, 1) in there or half(n, 2) in there)
 
     def undo_discard(self, n, moved):
@@ -388,7 +499,39 @@ class Engine:
     # ------------------------------------------------------------ threads
     def start(self):
         threading.Thread(target=self.loop, daemon=True).start()
-        threading.Thread(target=self.worker, daemon=True).start()
+        self._worker = threading.Thread(target=self.worker, daemon=True)
+        self._worker.start()
+
+    def wait_for_page(self, seconds):
+        """After stop: let the worker finish the page it is on."""
+        if self._worker:
+            self._worker.join(seconds)
+
+    def _in_background(self, name, fn):
+        """Run a check on a thread of its own, unless the last one has not finished: a phone that does not answer holds it up."""
+        with self.state:
+            if name in self._busy_checks:
+                return
+            self._busy_checks.add(name)
+
+        def go():
+            try:
+                fn()
+            except Exception:
+                logging.getLogger("pageturner").exception(name)
+            finally:
+                self._busy_checks.discard(name)
+        threading.Thread(target=go, daemon=True, name=name).start()
+
+    def _say_once(self, what, state, text, level="check"):
+        """Say something when it becomes true (state is new), not every time it is looked at."""
+        if self._said.get(what) != state:
+            self._said[what] = state
+            if state:
+                self.info(text, level)
+
+    def check_phone(self):
+        self._in_background("preflight", self.preflight)
 
     def preflight(self):
         """Check the phone and camera app. Safe to call again at any time (e.g. after plugging in late)."""
@@ -412,6 +555,8 @@ class Engine:
             self.info(f"{app} does not seem to be open on the phone.", "check")
         self.phone_ok, self.camera_ok = ok, cam
         self.ev.put({"type": "phone", "connected": ok, "camera": cam})
+        if ok and not was and (left := self.copy_again()):
+            self.info(f"Copying {left} photo(s) that were taken earlier but not saved yet.")
         if was is None and not self.cfg.get("backup_dir"):
             self.info("Tip: choose a backup folder in Settings for a second copy of every page.")
 
@@ -419,8 +564,21 @@ class Engine:
         stats = self.phone.device_stats()
         if stats:
             self.ev.put({"type": "dev_stats", "stats": stats})
-            if stats[0] is not None and stats[0] <= 15:
-                self.info(f"Phone battery low ({stats[0]}%).", "check")
+            if stats[0] is not None:
+                self._say_once("battery", stats[0] // 5 + 1 if stats[0] <= 15 else 0, f"Phone battery low ({stats[0]}%).")
+            if stats[2] is not None:
+                self._say_once("phone space", stats[2] < 1, f"The phone is nearly full ({stats[2]} GB free). Delete or move some photos, but not those of pages "
+                               "that are not saved yet.", "problem")
+
+    def _check_disk(self):
+        """Say so before the disk is full, not when a page could not be saved."""
+        try:
+            base = Path(self.cfg["base_dir"])
+            free = shutil.disk_usage(base if base.exists() else base.anchor or ".").free
+        except OSError:
+            return
+        self._say_once("disk", free < LOW_DISK, f"The disk your pages are saved on is nearly full ({free / LOW_DISK:.1f} GB free). Make some room, or choose "
+                       "another folder in Settings.", "problem")
 
     def _viewfinder(self, frame):
         """The 4:3 camera picture inside the phone screen: set in Settings, else found automatically
@@ -543,25 +701,29 @@ class Engine:
         self.preflight()
         prev, still_since, cooldown_until, last_live, last_stats, last_detect, last_check = None, None, 0.0, 0.0, 0.0, 0.0, time.time()
         blocked_since = None
+        before = None                                  # (view, camera picture) just before the last photo: see _turned_meanwhile
         while not self.stop:
             time.sleep(self.cfg["poll_seconds"])
             now = time.time()
             if now - last_stats >= 30.0:
                 last_stats = now
-                threading.Thread(target=self._poll_stats, daemon=True).start()
+                self._in_background("stats", self._poll_stats)
+                self._in_background("disk", self._check_disk)
                 if self.backup_todo:
-                    threading.Thread(target=self.retry_backups, daemon=True).start()
+                    self._in_background("backup", self.retry_backups)
             # re-check the phone and camera app: often while idle (for the checklist), rarely while capturing
             if now - last_check >= (30.0 if self.running else 5.0) or (not self.phone_ok and now - last_check >= 3.0):
                 last_check = now
-                threading.Thread(target=self.preflight, daemon=True).start()
+                self.check_phone()
             detect = now - last_detect >= 0.33
             if detect:
                 last_detect = now
             if not self.prefix:
                 self.bar("no_book", "Type or pick the piece reference to begin", IDLE)
             if not self.running or self.paused or self.editing:
-                prev, still_since, self.capture_now = None, None, self.capture_now if self.running else False
+                prev, still_since, before = None, None, None
+                if not self.running or self.paused or self.editing:      # (a press of Space may have started it just now)
+                    self.capture_now = False
                 if self.running and self.editing:
                     self.bar("editing", "Editing the piece reference", IDLE)
                 elif self.running and self.paused:
@@ -580,9 +742,10 @@ class Engine:
                 frame = self.phone.screen()
             except PhoneError as e:
                 self.bar("phone", "Check the phone - it is not answering", ERR, force=True)
-                self.info(str(e), "problem")
+                self._say_once("screen", str(e), str(e), "problem")
                 self.phone_ok = False
                 time.sleep(1.5); prev = None; continue
+            self._said["screen"] = None
             now = time.time()
             self._live(frame, detect)
             if self.cfg.get("manual_mode"):
@@ -595,25 +758,25 @@ class Engine:
                     self.capture()
                 time.sleep(0.15)
                 continue
-            g = small_gray(frame, self.cfg.get("viewfinder_rect") or self.vf or self.cfg["motion_crop"])
+            where = tuple(self.cfg.get("viewfinder_rect") or self.vf or self.cfg["motion_crop"])
+            g = small_gray(frame, where)
             if g.mean() < 3:
                 self.bar("screen_off", "The phone screen is off - wake it up", ERR, force=True); prev = None; continue
-            if prev is not None:
-                diff = cv2.absdiff(prev, g)
-                diff[diff < 8] = 0
-                m = float(np.mean(diff))
-            else:
-                m = 0.0
+            m = self._moved(prev, g) if prev is not None else 0.0
             prev = g
             self.ev.put({"type": "motion", "value": m})
             if now < cooldown_until:
                 still_since = None
             elif m > self.cfg["motion_threshold"]:
-                self.armed, still_since = True, None
+                self.armed, still_since, before = True, None, None
             elif m < self.cfg["still_threshold"]:
                 still_since = still_since or now
             else:
                 still_since = None
+            if before and still_since and now - still_since >= .5:         # settled, and the live picture has been looked at since
+                if before[1] == where and self._turned_meanwhile(before[0], g):
+                    self.armed = True
+                before = None
             cut_block = self.armed and still_since and self.live_blocks_shot()
             same_block = self.armed and still_since and not cut_block and self.live_unturned()
             blocked = cut_block or same_block
@@ -641,8 +804,24 @@ class Engine:
                 ready = False
             if self.capture_now or ready:
                 self.capture_now = False
-                self.armed = not self.capture()
+                if self.capture():
+                    before = (g, where)
+                else:
+                    self.armed = True
                 prev, still_since, cooldown_until = None, None, time.time() + self.cfg["cooldown"]
+
+    @staticmethod
+    def _moved(a, b):
+        """How much changed between two small pictures of the camera's view."""
+        diff = cv2.absdiff(a, b)
+        diff[diff < 8] = 0
+        return float(np.mean(diff))
+
+    def _turned_meanwhile(self, before, now):
+        """Whether the page was turned while its photo was being taken, when nothing was watching: without this the new page would
+        be waited for, and missed. Taking a page twice does no harm (it is shown as a duplicate), leaving one out does."""
+        alike = self.live_same is not None and similarity(self.live_same) >= int(self.cfg.get("live_same_percent", 60))
+        return not alike and self._moved(before, now) > self.cfg["motion_threshold"]
 
     def capture(self):
         """Take one photo and queue it. Returns False if it failed, or if a photo is already being taken."""
@@ -653,31 +832,80 @@ class Engine:
         finally:
             self.capture_lock.release()
 
+    def _next_shot(self):
+        """What the next photo is of. It is settled before the photo is taken: that takes seconds, and by then you may have opened another
+        piece, or asked for another page to be retaken."""
+        n, base = self.retake or self._next_number(), self.cfg["base_dir"]
+        if self.retake is None:                            # a new page follows the layout setting
+            two = bool(self.cfg.get("split_spread"))
+            return Shot(self.prefix, n, "", False, two, None, self._layout(n, False, two))
+        # a retake redoes the page the way it was taken (one page, or both halves of a spread), whatever the setting is now
+        pair, axis = self.retake_pair or False, None
+        if pair:
+            axis = load_meta(base, self.prefix, n).get("axis") or next((s.axis for s in waiting.of(base, self.prefix) if n in s.pages), None)
+        return Shot(self.prefix, n, "", True, pair, axis, self._layout(n, True, pair), latest=(max(pair) if pair else n) == self.last_saved)
+
     def _capture(self):
-        n = self.retake or self.counter
+        with self.state:
+            if not self.prefix:
+                return False
+            shot = self.shooting = self._next_shot()
+            self.dropped = False
         seen = self.live_thumb                  # the page as the live view showed it when the shot was taken
-        self.bar("capturing", f"Taking page {n} - hold still", CAPT, force=True)
+        self.bar("capturing", f"Taking page {shot.n} - hold still", CAPT, force=True)
         try:
             name = self.phone.shoot_and_wait(self.known)
         except PhoneError as e:
-            self.bar("shutter_failed", "The camera did not take the photo", ERR, force=True)
-            self.info(f"Shutter failed: {e}. Check the camera app is open, unlocked and in front.", "problem")
-            time.sleep(2)
+            self.shooting = None
+            self._shot_failed(e)
             return False
-        replacing = self.retake is not None
-        # a retake redoes the page the way it was taken (one page, or both halves of a spread), whatever the
-        # layout setting is now; a new page follows the setting
-        splitting = (self.retake_pair or False) if replacing else bool(self.cfg.get("split_spread"))
-        axis = load_meta(self.cfg["base_dir"], self.prefix, n).get("axis") if replacing and splitting else None
-        if replacing:
-            self.retake, self.retake_pair = None, None
-        else:
-            self.counter += 2 if splitting else 1
-            self.live_ref, self.live_ref_n, self.live_same = seen, (n + 1) if splitting else n, None
-        end = max(splitting) if replacing and splitting else (n + 1) if splitting else n
-        self.last_saved = max(self.last_saved, end) if replacing else end     # a retake of an old page must not move "last" back
-        self.jobs.put((self.prefix, n, name, replacing, splitting, axis, self._layout(n, replacing, splitting)))
+        except BaseException:
+            self.shooting = None
+            raise
+        self.failed_shots = 0
+        with self.state:
+            self.shooting, shot = None, shot._replace(name=name, taken=time.time())
+            self.armed = False
+            if self.dropped:
+                self.info(f"Page {shot.n} is left as it was: its retake was cancelled while the photo was being taken ({name}, on the phone).")
+                return True
+            try:
+                waiting.add(self.cfg["base_dir"], shot)
+            except OSError as e:
+                self.info(f"Page {shot.n} could not be noted down as taken ({e}). Wait until it is saved before closing PageTurner.", "check")
+            if shot.prefix == self.prefix:
+                self._taken(shot, seen)
+            self._queue(shot)
         return True
+
+    def _taken(self, shot, seen):
+        """A photo has been taken for the open piece: what comes next?"""
+        end = max(shot.pages)
+        if not shot.replacing:
+            self.counter = max(self.counter, end + 1)
+        elif self.retake == shot.n:                        # (another page may have been asked for meanwhile)
+            self.retake, self.retake_pair = None, None
+        self.last_saved = max(self.last_saved, end) if shot.replacing else end       # a retake of an old page must not move "last" back
+        if shot.latest:
+            self.live_ref, self.live_ref_n, self.live_same = seen, end, None
+
+    def _shot_failed(self, e):
+        self.failed_shots += 1
+        self.bar("shutter_failed", "The camera did not take the photo", ERR, force=True)
+        self.info(f"No photo was taken: {e}. Check the camera app is open, unlocked and in front.", "problem")
+        if self.failed_shots >= FAILED_SHOTS and self.running and not self.cfg.get("manual_mode"):     # not for ever: each try may make a noise
+            self.failed_shots, self.paused, self.pause_page = 0, True, None
+            self.pause_reason = "the camera is not taking photos. Check the phone, then press Resume"
+        time.sleep(2)
+
+    def try_shutter(self):
+        """Take a photo that is not added to the piece. Returns its name, or None if a photo is being taken already."""
+        if not self.capture_lock.acquire(blocking=False):
+            return None
+        try:
+            return self.phone.shoot_and_wait(self.known)
+        finally:
+            self.capture_lock.release()
 
     def _layout(self, n, replacing, splitting):
         """What was chosen for a photo that is not split now: "auto" (split it if it turns out to hold two pages), "one" (it is one
@@ -692,8 +920,17 @@ class Engine:
 
     def worker(self):
         while not self.stop:
-            if not self.do_next():
+            try:
+                idle = not self.do_next()
+            except Exception:                              # whatever it is, the photos after it must still be saved
+                logging.getLogger("pageturner").exception("working on a photo")
+                idle = True
+            if idle:
                 time.sleep(0.05)
+
+    def busy(self):
+        """How many photos are being taken, copied or worked on."""
+        return len(self.queued) + bool(self.shooting) or int(self.working or not self.jobs.empty())
 
     def do_next(self):
         """Do the next job in the queue, if there is one."""
@@ -714,10 +951,8 @@ class Engine:
                 self.info(f"Could not redo {'the split' if job[0] in ('__split__', '__join__') else 'the crop'} of page {job[2]}: {e}. "
                           "The page is unchanged.", "problem")
             else:
-                prefix, n = job[0], job[1]
-                self.info(f"Error finishing page {n}: {e}. The photo is still on the phone ({job[2]}).", "problem")
-                self._report(prefix, n, ["processing"], f"processing error: {e}", None, None)
-                self.log(prefix, n, f"{prefix}_{n:04d}.jpg", job[2], "ERROR", "", str(e), "", "")
+                logging.getLogger("pageturner").exception("saving a page")
+                self._not_saved(Shot(*job), "processing", str(e) or type(e).__name__, "ERROR")
         finally:
             self.working = False
         return True
@@ -743,7 +978,7 @@ class Engine:
             if not tidied and (level == "problem" and self.cfg.get("pause_on_problem", True) or
                                level == "check" and self.cfg.get("pause_on_warning", False) and not settings.get("loose_sheets")):
                 if self.running and not self.cfg.get("manual_mode"):
-                    self.paused = True
+                    self.paused, self.pause_page = True, n
                     self.pause_reason = f"page {n} - {adv.split(' - ')[0].lower()}"
         self.ev.put({"type": "page", "prefix": prefix, "n": n, "level": level, "codes": codes, "raw_codes": raw, "advice": adv,
                      "notes": notes, "path": str(path) if path else None, "original": str(original) if original else None,
@@ -758,28 +993,97 @@ class Engine:
         if orig.exists():
             old = folder / "_replaced"
             old.mkdir(exist_ok=True)
-            replace_file(orig, old / f"{stem}_original_{datetime.now():%H%M%S}.jpg")
+            replace_file(orig, self._aside(old / f"{stem}_original.jpg"))
         replace_file(raw_tmp, orig)
         self._backup_quiet(orig, prefix, sub)
         return orig
 
-    def finish(self, prefix, n, phone_name, replacing, splitting=False, axis=None, layout=None):
-        folder = Path(self.cfg["base_dir"]) / prefix
-        folder.mkdir(parents=True, exist_ok=True)
-        raw_tmp = folder / f"{prefix}_{n:04d}.raw.jpg"
-        err = ""
-        for _ in range(3):
-            try:
-                self.phone.pull(phone_name, raw_tmp); err = ""; break
-            except PhoneError as e:
-                err = str(e); time.sleep(1)
-        if err:
-            self.log(prefix, n, f"{prefix}_{n:04d}.jpg", phone_name, "PULL_FAILED", "", err, "", "")
-            self.info(f"Page {n} could not be copied. It is still on the phone as {phone_name}.", "problem")
-            self._report(prefix, n, ["copy_failed"], err, None, None)
+    def finish(self, *shot):
+        """Copy a photo from the phone and make its page or pages of it. shot: see waiting.Shot."""
+        shot = Shot(*shot)
+        try:
+            self._finish(shot)
+        finally:
+            self.queued.pop((shot.prefix, shot.key), None)
+
+    def _finish(self, shot):
+        base = self.cfg["base_dir"]
+        if shot.late and not waiting.there(base, shot):    # retaken or discarded meanwhile
             return
-        orig = self._keep_original(raw_tmp, folder, prefix, n, splitting)
-        self.process(prefix, n, orig, phone_name, replacing, splitting, axis=axis, layout=layout)
+        if shot.late and load_meta(base, shot.prefix, shot.n).get("phone_file") == shot.name:       # saved, and then PageTurner was stopped
+            waiting.remove(base, shot)
+            return
+        shot = self._own_number(shot)
+        prefix, n = shot.prefix, shot.n
+        folder = Path(base) / prefix
+        folder.mkdir(parents=True, exist_ok=True)
+        raw_tmp, err = folder / f"{prefix}_{n:04d}.raw.jpg", ""
+        for i in range(3):
+            try:
+                self._fetch(shot, raw_tmp); err = ""; break
+            except (PhoneError, OSError) as e:
+                err = str(e)
+                if i < 2:
+                    time.sleep(1)
+        if err:
+            raw_tmp.unlink(missing_ok=True)
+            self._not_saved(shot, "file_failed" if shot.source else "copy_failed", err, "PULL_FAILED")
+            return
+        img = load_upright(raw_tmp)
+        if img is None:                                    # put aside: the photo a retake was to replace stays in use
+            bad = self._aside(folder / f"{prefix}_{int(n):04d}_unreadable.jpg")
+            replace_file(raw_tmp, bad)
+            self._not_saved(shot, "unreadable", f"the photo cannot be opened (a copy is in {bad.name})", "ERROR")
+            return
+        orig = self._keep_original(raw_tmp, folder, prefix, n, shot.splitting)
+        self.process(prefix, n, orig, shot.name, shot.replacing, shot.splitting, axis=shot.axis, layout=shot.layout, img=img,
+                     latest=shot.latest and not shot.late)
+        waiting.remove(base, shot)
+        for s in waiting.of(base, prefix):                 # an earlier photo of the same page that was never copied
+            if s.taken < shot.taken and set(s.pages) <= set(shot.pages):
+                waiting.remove(base, s)
+
+    def _own_number(self, shot):
+        """A photo never takes the place of a page unless it was meant to: if its number is in use by now, it gets the next one."""
+        base = self.cfg["base_dir"]
+        there = numbers(base, shot.prefix)
+        if not any(self.in_use(k, shot.prefix) and not (shot.replacing and k in there) for k in shot.pages):
+            return shot
+        with self.state:
+            n = max(self.next_free(shot.prefix), self._next_number() if shot.prefix == self.prefix else 0)
+            new = shot._replace(n=n, replacing=False, splitting=len(shot.pages) == 2)
+            waiting.remove(base, shot)
+            waiting.add(base, new)
+            if shot.prefix == self.prefix:
+                self.counter = max(new.pages) + 1
+        self.info(f"There is another page {shot.n} by now, so this photo becomes page {n}.", "check")
+        return new
+
+    def _fetch(self, shot, dest):
+        """Copy a photo to dest, a .jpg, and make sure that it is on the disk before it is taken to be safe."""
+        if not shot.source:
+            self.phone.pull(shot.name, dest)
+        elif Path(shot.source).suffix.lower() in (".jpg", ".jpeg"):
+            shutil.copyfile(shot.source, dest)
+        else:
+            img = load_upright(shot.source)
+            if img is None:
+                raise OSError(f"{shot.source} cannot be opened")
+            imwrite(dest, img, [cv2.IMWRITE_JPEG_QUALITY, 97])
+        with open(dest, "rb+") as f:
+            os.fsync(f.fileno())
+
+    def _not_saved(self, shot, code, err, verdict):
+        """A photo has not become a page. It is remembered (see waiting.py), so that it can be copied again."""
+        prefix, n = shot.prefix, shot.n
+        try:
+            waiting.add(self.cfg["base_dir"], shot._replace(error=err))
+        except OSError:
+            pass
+        self.info(("" if prefix == self.prefix else f"{prefix}: ") + f"Page {n} is not saved yet: {err}. " + (
+            f"Its photo is {shot.source}." if shot.source else f"Its photo is on the phone as {shot.name}: don't delete it there."), "problem")
+        self.log(prefix, n, f"{prefix}_{n:04d}.jpg", shot.name, verdict, "", err, "", "")
+        self._report(prefix, n, [code], err, None, None)
 
     def crop_mode(self, prefix, crop=None):
         """How this piece's photos are cropped: "auto" / "file" (never down to one sheet) / "rotate" / "box" / "off"."""
@@ -832,16 +1136,18 @@ class Engine:
         return {"left": x0, "top": y0, "right": size[0] - x1, "bottom": size[1] - y1}[side] < .012 * max(size)
 
     def process(self, prefix, n, orig, phone_name="", replacing=False, splitting=False, quad=None, crop=None, axis=None,
-                only=None, whole_file=False, read=None, layout=None, now=None, at=None, fold=False):
+                only=None, whole_file=False, read=None, layout=None, now=None, at=None, fold=False, img=None, latest=None):
         """Flatten + check + save one original photo as page n (or n and n+1 for a spread; splitting can also be the two numbers).
         layout: see _layout. now: the page's record, to cut its picture as it is now in two, or put it together again.
         at: where to split it (0-1; None = at the fold); fold: that place was chosen by hand.
         quad: a hand-adjusted outline (photo pixels) to use instead of detection. crop=False saves the whole photo.
         only: of a spread, write just these page numbers (the other half has been discarded or replaced).
         whole_file: never crop this page down to one sheet. read: the page has been read, and this is what that says about its
-        crop: {"sheet", "lines"} (see analyse). Otherwise the page is marked to be looked at once it has been read."""
+        crop: {"sheet", "lines"} (see analyse). Otherwise the page is marked to be looked at once it has been read.
+        img: the photo, if it has been opened already. latest: it is the newest page, which the next one is compared with."""
         folder = Path(self.cfg["base_dir"]) / prefix
-        img = load_upright(orig)
+        img = load_upright(orig) if img is None else img
+        latest = not replacing if latest is None else latest
         if img is None:
             self.info(f"Could not open the photo for page {n}. The original is kept as {Path(orig).name}.", "problem")
             self._report(prefix, n, ["unreadable"], "image unreadable", None, orig)
@@ -856,8 +1162,8 @@ class Engine:
             self.outlines[prefix] = (self.outlines.get(prefix, []) + [pd.bounds(find.quad)])[-9:]
         g = work_gray(flat)
         thumb = make_thumb(g)
-        if not replacing and quad is None and crop is not False and phone_name is not None:
-            dup, d = is_duplicate(thumb, self.prev_thumb, self.cfg)
+        if latest and quad is None and crop is not False and phone_name is not None:
+            dup, d = (False, 0) if replacing else is_duplicate(thumb, self.prev_thumb, self.cfg)
             if dup:
                 codes.append("duplicate")
                 notes.append(f"duplicate diff {d:.2f}")
@@ -891,24 +1197,8 @@ class Engine:
             if now and page_n != n:                        # a new page, turned and shown as the one it was part of
                 old_meta = {k: now.get(k) for k in ("rotation", "rotation_set", "adjust", "verdicts", "auto_split", "hand_quad", "whole_file")}
             final = folder / f"{prefix}_{page_n:04d}.jpg"
-            tmp = folder / f"{prefix}_{page_n:04d}.part.jpg"
-            imwrite(tmp, im, [cv2.IMWRITE_JPEG_QUALITY, 95])
-            replaced = ""
-            if final.exists():
-                old = folder / "_replaced"
-                old.mkdir(exist_ok=True)
-                replaced = old / f"{final.stem}_{datetime.now():%H%M%S}.jpg"
-                replace_file(final, replaced)
-            os.replace(tmp, final)
-            pcodes, pnotes = list(codes), list(notes)
-            if side:                                       # a spread: only the edges this half touches count
-                axis_ = axis or "lr"
-                mine = {"first": ("left", "top", "bottom") if axis_ == "lr" else ("top", "left", "right"),
-                        "second": ("right", "top", "bottom") if axis_ == "lr" else ("bottom", "left", "right")}[side]
-                cuts = [c for c in pcodes if c.startswith("cut_")]
-                pcodes = [c for c in pcodes if not c.startswith(("cut_", "edge_")) or c.split("_")[1] in mine]
-                if cuts and not any(c.startswith("cut_") for c in pcodes):
-                    pcodes.append("spread_cut")
+            replaced = self._put_picture(im, final)
+            pcodes, pnotes = self._codes_of_half(codes, side, axis or "lr") if side else list(codes), list(notes)
             sh = sharpness(work_gray(im))
             if self.cfg.get("check_blur", True) and sh < self.cfg["min_sharpness"]:
                 pcodes.append("blurry")
@@ -920,7 +1210,7 @@ class Engine:
             colour = cv2.cvtColor(cv2.resize(im, (64, 64), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
             save_meta(self.cfg["base_dir"], prefix, page_n, {
                 "original": str(Path(orig).relative_to(folder)) if Path(orig).is_relative_to(folder) else str(orig),
-                "uid": uid or new_uid(), "colour": [int(v) for v in np.median(colour.reshape(-1, 3), axis=0)],
+                "phone_file": phone_name or old_meta.get("phone_file"), "uid": uid or new_uid(), "colour": [int(v) for v in np.median(colour.reshape(-1, 3), axis=0)],
                 "geom": geometry.make_geom(size, src, flat_size, boxes[0 if side != "second" else 1]),
                 "quad": quad_list, "cropped": found["how"] != "none", "manual_quad": hand,
                 # corners set by hand, kept while the whole photo is shown so that cropping again brings them back
@@ -959,6 +1249,28 @@ class Engine:
             self._report(prefix, page_n, pcodes, all_notes, final, orig, tidied=bool(read or now))
             if self.on_saved:
                 self.on_saved(prefix, page_n, final, level, pcodes)
+
+    def _put_picture(self, img, final):
+        """Save a page's picture. One that is there already is moved to _replaced: returns where, or ""."""
+        tmp, replaced = final.with_name(f"{final.stem}.part.jpg"), ""
+        imwrite(tmp, img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        if final.exists():
+            old = final.parent / "_replaced"
+            old.mkdir(exist_ok=True)
+            replaced = self._aside(old / final.name)
+            replace_file(final, replaced)
+        replace_file(tmp, final)
+        return replaced
+
+    @staticmethod
+    def _codes_of_half(codes, side, axis):
+        """The warnings of one page of a photo of two: only the edges that this half touches count."""
+        mine = {"first": ("left", "top", "bottom") if axis == "lr" else ("top", "left", "right"),
+                "second": ("right", "top", "bottom") if axis == "lr" else ("bottom", "left", "right")}[side]
+        out = [c for c in codes if not c.startswith(("cut_", "edge_")) or c.split("_")[1] in mine]
+        if any(c.startswith("cut_") for c in codes) and not any(c.startswith("cut_") for c in out):
+            out.append("spread_cut")
+        return out
 
     def recrop(self, n, quad=None, crop=True, whole_file=False):
         """Redo page n from its original photo: with a hand-adjusted outline, re-detected (quad None; whole_file: but not
@@ -1024,6 +1336,7 @@ class Engine:
         """Give a page another number. Raises OSError, with nothing changed, if it cannot be done just now."""
         prefix = self.prefix
         rename_page.rename(self.cfg["base_dir"], prefix, old, new)
+        waiting.renamed(self.cfg["base_dir"], prefix, old, new)
 
         def now(n):
             return new if n == old else n
@@ -1302,12 +1615,32 @@ class Engine:
         return back
 
     def log(self, prefix, n, file, phone_name, verdict, sharp, notes, backup, replaced):
+        """Add a line to the capture log. A log that is open in Excel cannot be written to: its lines wait in a file beside it, and
+        saving pages goes on."""
         path = Path(self.cfg["base_dir"]) / "capture_log.csv"
+        side = path.with_name("capture_log_waiting.csv")
+        row = [datetime.now().isoformat(timespec="seconds"), prefix, n, file, phone_name, verdict, sharp, notes, backup, replaced]
         with self.log_lock:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            new = not path.exists()
-            with open(path, "a", newline="", encoding="utf-8") as f:
-                w = csv.writer(f)
-                if new:
-                    w.writerow(LOG_COLS)
-                w.writerow([datetime.now().isoformat(timespec="seconds"), prefix, n, file, phone_name, verdict, sharp, notes, backup, replaced])
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with open(path, "a", newline="", encoding="utf-8") as f:
+                    w = csv.writer(f)
+                    if f.tell() == 0:
+                        w.writerow(LOG_COLS)
+                    if side.exists():
+                        with open(side, newline="", encoding="utf-8") as g:
+                            w.writerows(csv.reader(g))
+                    w.writerows(self._log_rows + [row])
+                self._log_rows = []
+                side.unlink(missing_ok=True)
+                self._said["log"] = None
+            except OSError as e:
+                self._say_once("log", True, f"capture_log.csv cannot be written to just now ({e.strerror or e}). Is it open in Excel? Pages are saved as usual; "
+                               "the log is brought up to date once it is closed.")
+                self._log_rows.append(row)
+                try:
+                    with open(side, "a", newline="", encoding="utf-8") as f:
+                        csv.writer(f).writerows(self._log_rows)
+                    self._log_rows = []
+                except OSError:
+                    pass

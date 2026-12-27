@@ -25,7 +25,7 @@ class ReviewWorkspace(Workspace):
 
     def __init__(self, ctl, main):
         super().__init__(ctl, main)
-        self.cropping, self._names_w = False, 0
+        self.cropping, self._names_w = False, []
         root = QHBoxLayout(self)
         root.setContentsMargins(12, 10, 12, 10)
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -46,6 +46,8 @@ class ReviewWorkspace(Workspace):
         self.next.setIcon(icons.icon("next"))
         self.next.setToolTip("Next page (\u2192)")
         self.next.clicked.connect(lambda: ctl.step_page(1))
+        for b in (self.prev, self.next):
+            b.setStyleSheet("QPushButton { padding-left: 9px; padding-right: 9px; }")
         head.insertWidget(0, self.prev)
         head.insertWidget(1, self.next)
         self.tools, self._tool_text = [], []
@@ -54,6 +56,8 @@ class ReviewWorkspace(Workspace):
             b = QPushButton(text)
             b.setIcon(icons.icon(ic))
             b.setToolTip(tip)
+            b.setAccessibleName(text)
+            b.setStyleSheet("QPushButton { padding-left: 9px; padding-right: 9px; }")       # room for the names
             b.clicked.connect(cb)
             head.addWidget(b)
             self.tools.append(b)
@@ -296,20 +300,22 @@ class ReviewWorkspace(Workspace):
         QTimer.singleShot(0, self._fit_tools)
 
     def _fit_tools(self):
-        """Icons only when the row of buttons over the photo would not fit with their names."""
+        """As many of the buttons over the photo have their names as there is room for: Retake and Keep lose theirs last."""
         head = self.page.head
-        if not self._names_w:                    # how much room the names take: measured once, so they never flash off and on
-            full = head.sizeHint().width()
-            for b in self.tools:
-                b.setText("")
-            head.invalidate()
-            self._names_w = full - head.sizeHint().width()
-        names = bool(self.tools[0].text())
-        head.invalidate()
-        want = head.sizeHint().width() + (0 if names else self._names_w) <= self.page.width() - 24
-        if want != names:
+        if not self._names_w:                    # how much room each name takes: measured once, so they never flash off and on
+            self._names_w = []
             for b, text in zip(self.tools, self._tool_text):
-                b.setText(text if want else "")
+                b.setText(text)
+                full = b.sizeHint().width()
+                b.setText("")
+                self._names_w.append(full - b.sizeHint().width())
+        head.invalidate()
+        spare = self.page.width() - 24 - head.sizeHint().width() + sum(w for b, w in zip(self.tools, self._names_w) if b.text())
+        for b, text, w in reversed(list(zip(self.tools, self._tool_text, self._names_w))):
+            fits = w <= spare
+            spare = spare - w if fits else -1    # the ones before it lose theirs too: no gaps
+            if bool(b.text()) != fits:
+                b.setText(text if fits else "")
 
     def _show(self, n):
         if not self.showing():                   # shown when the tab is (see activated)

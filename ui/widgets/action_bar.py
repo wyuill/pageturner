@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QMenu, QPushBut
 
 from ui import icons, theme
 from ui.split_dialog import split
+from ui.widgets.common import plain
 
 PRIMARY = {
     "no_book": ("Choose a piece", "Type or pick the piece reference in the Piece box at the top.", "next"),
@@ -17,6 +18,7 @@ PRIMARY = {
     "manual": ("Take photo (Space)", "Take a photo of the page now.", "camera"),
     "paused": ("Resume  (P)", "Carry on taking photos.", "play"),
     "problem": ("Retake page {page} (R)", "Put the page back under the camera and take it again. The bad photo is kept in _replaced.", "retake"),
+    "copy": ("Copy it again (Space)", "The photo was taken but has not been copied from the phone. Plug the phone in and unlock it, then copy it again.", "phone"),
     "retake_shoot": ("Retake {page} (Space)", "Take the replacement photo of page {page} now.", "camera"),
     "retake_wait": ("Cancel retake (R)", "Go back to capturing new pages without replacing this one.", "cancel"),
 }
@@ -44,6 +46,7 @@ def _seg(options, icon_size=22):
         b.setIconSize(QSize(icon_size, icon_size))
         b.setCheckable(True)
         b.setToolTip(tip)
+        b.setAccessibleName(plain(tip))          # it may lose its words
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         r = f"{rad}px" if len(options) == 1 else (f"{rad}px 0 0 {rad}px" if i == 0 else f"0 {rad}px {rad}px 0" if i == len(options) - 1 else "0")
         pad = "6px 8px"
@@ -191,7 +194,13 @@ class ActionBar(QFrame):
         self.ov.blockSignals(True)
         self.ov.setValue(int(round(c.get("spread_overlap", 0.03) * 100)))
         self.ov.blockSignals(False)
-        self.stepper.setEnabled(bool(c.get("split_spread")))
+        self._show_overlap(bool(c.get("split_spread")))
+
+    def _show_overlap(self, two):
+        """Only for two pages in a photo. It is last in the row, so nothing moves when it comes and goes."""
+        if self.stepper.isHidden() == two:
+            self.stepper.setVisible(two)
+            self.needs = []                      # it takes other room now
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -228,7 +237,8 @@ class ActionBar(QFrame):
         else:
             self.ctl.cfg["layout_auto"] = v == "auto"
         self.ctl.set_option("split_spread", two)
-        self.stepper.setEnabled(two)
+        self._show_overlap(two)
+        self._fit()
 
     def _primary(self):
         if self.step.get("key") == "no_book":
@@ -261,7 +271,7 @@ class ActionBar(QFrame):
         locked = running and k == "auto"
         self.mode_w.setEnabled(not locked)
         self.lay_w.setEnabled(not locked)
-        self.stepper.setEnabled(not locked and bool(self.ctl.cfg.get("split_spread")))
+        self.stepper.setEnabled(not locked)
 
     def refresh(self, *_):
         """Re-check which buttons apply, e.g. after another page is selected or a page's warning changes."""

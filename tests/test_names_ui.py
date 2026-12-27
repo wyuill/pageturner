@@ -2,7 +2,6 @@
 import csv
 
 from test_names import page
-from test_ui import window     # noqa: F401
 
 
 def fill(ctl):
@@ -29,7 +28,7 @@ def listed(tab):
     return {tab.table.item(r, 0).text(): int(tab.table.item(r, 1).text()) for r in range(tab.table.rowCount())}
 
 
-def test_names_tab_lists_corrects_undoes_and_saves(window, tmp_path):      # noqa: F811
+def test_names_tab_lists_corrects_undoes_and_saves(window, tmp_path):
     app, ctl, win = window
     fill(ctl)
     tab = open_tab(win, "names")
@@ -65,7 +64,7 @@ def test_names_tab_lists_corrects_undoes_and_saves(window, tmp_path):      # noq
     assert list(listed(tab)) == ["J. Smith"] and not ctl.names.store.corrections()
 
 
-def test_network_tab_draws_and_follows_the_sliders(window):      # noqa: F811
+def test_network_tab_draws_and_follows_the_sliders(window):
     app, ctl, win = window
     fill(ctl)
     tab = open_tab(win, "network")
@@ -93,7 +92,7 @@ def test_network_tab_draws_and_follows_the_sliders(window):      # noqa: F811
     tab.view.grab()                                              # paints without errors
 
 
-def test_search_by_meaning(window):      # noqa: F811
+def test_search_by_meaning(window):
     app, ctl, win = window
     fill(ctl)
     tab = open_tab(win, "search")
@@ -114,7 +113,7 @@ def test_search_by_meaning(window):      # noqa: F811
     assert sorted(tab.keys) == [("BOOK", 1), ("BOOK", 3)]
 
 
-def test_translation_is_sent_only_after_you_agree(window, monkeypatch):      # noqa: F811
+def test_translation_is_sent_only_after_you_agree(window, monkeypatch):
     app, ctl, win = window
     import secret
     import translate as tr
@@ -143,7 +142,7 @@ def test_translation_is_sent_only_after_you_agree(window, monkeypatch):      # n
     assert len(sent) == 1 and "The command." in tab.list.toPlainText() and "translated" in tab.pages.item(0).text()
 
 
-def test_download_button_reports_a_failure(window, monkeypatch):      # noqa: F811
+def test_download_button_reports_a_failure(window, monkeypatch):
     app, ctl, win = window
     import time
 
@@ -162,7 +161,7 @@ def test_download_button_reports_a_failure(window, monkeypatch):      # noqa: F8
     assert "no internet" in tab.install.label.text() and tab.install.btn.isEnabled()
 
 
-def test_names_settings_and_key_are_saved(window):      # noqa: F811
+def test_names_settings_and_key_are_saved(window):
     app, ctl, win = window
     import secret
     from ui.settings_dialog import SettingsDialog

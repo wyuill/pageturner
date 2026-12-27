@@ -1,21 +1,30 @@
 """Main window: header (logo, piece, tabs, menu), the status banner, and the workspaces."""
+import re
+
 from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
-from pages import half
+import waiting
+from pages import half, ranges
 from settings import VERSION, save_cfg
 from ui import icons, theme
 from ui.help_dialog import HelpDialog
 from ui.settings_dialog import SettingsDialog
 from ui.widgets.banner import Banner
+from ui.widgets.common import name_buttons
 from ui.widgets.filmstrip import ThumbCache
 from ui.widgets.notes_panel import ask_item
 from ui.widgets.toast import Toast
 from ui.widgets.work_signs import WorkSigns
 from ui.workspaces import WORKSPACES
+
+
+def in_order(path):
+    """To sort file names as people do: photo 2 before photo 10."""
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", path.lower())]
 
 
 class MainWindow(QMainWindow):
@@ -24,10 +33,11 @@ class MainWindow(QMainWindow):
         self.ctl = ctl
         self.setWindowTitle(f"PageTurner {VERSION}" + ("  (demo)" if ctl.demo else ""))
         self.setWindowIcon(QApplication.windowIcon())
-        self.setMinimumSize(1280, 720)
+        self.setMinimumSize(1240, 640)                           # a 1920 x 1080 laptop at 150% has 1280 x 720, less its taskbar
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)          # so the window itself can take focus from text boxes
         self.thumbs = ThumbCache(self)
         self.page_dlg = None
+        self.closing = False                                     # close as soon as the photos on their way are saved
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
@@ -47,7 +57,7 @@ class MainWindow(QMainWindow):
             logo.setPixmap(QPixmap(str(theme.LOGO)).scaled(42, 42, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         hl.addWidget(logo)
         name = QLabel("page<span style='color:%s'>turner</span>" % theme.BRAND)
-        name.setStyleSheet("font-size: 15pt; font-weight: 800;")
+        name.setStyleSheet("font-size: 16pt; font-weight: 800;")
         hl.addWidget(name)
         hl.addSpacing(16)
         bl = QLabel("Piece")
@@ -118,6 +128,13 @@ class MainWindow(QMainWindow):
         m.addAction("Load file list (Excel)\u2026", self._load_files)
         m.addAction("Save blank word list and file list templates\u2026", self._save_templates)
         m.addSeparator()
+        self.add_action = m.addAction("Add photos from this computer\u2026", self._add_photos)
+        self.copy_action = m.addAction("Copy photos not saved yet", lambda: ctl.copy_again())
+        m.aboutToShow.connect(lambda: (self.add_action.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting),
+                                       self.copy_action.setEnabled(bool(ctl.eng.prefix) and bool(waiting.everywhere(ctl.cfg["base_dir"])))))
+        m.addSeparator()
+        m.addAction("How to take good photos\u2026", self.photo_guide)
+        m.addAction("How to use PageTurner\u2026", lambda: self.photo_guide("app"))
         m.addAction("Open camera on phone", ctl.launch_camera)
         m.addAction("Test the shutter", ctl.test_shutter)
         m.addAction("Read text on unread pages", lambda: ctl.ocr_backlog())
@@ -160,6 +177,7 @@ class MainWindow(QMainWindow):
         ctl.busy.connect(self._busy)
         ctl.toast.connect(lambda msg, cb: self.toast.show_message(msg, cb, "Undo" if any(w in msg for w in ("discarded", "corrected", "split into")) else "Open folder"))
         self._shortcuts()
+        name_buttons(self)
         g = ctl.cfg.get("window_geometry")
         if g:
             self.restoreGeometry(QByteArray.fromBase64(g.encode()))
@@ -246,8 +264,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"PageTurner {VERSION} \u2014 {prefix}" + ("  (demo)" if self.ctl.demo else ""))
 
     def _phone_clicked(self):
-        import threading
-        threading.Thread(target=self.ctl.eng.preflight, daemon=True).start()
+        self.ctl.eng.check_phone()
         self.toast.show_message("Checking the phone\u2026", ms=2500)
 
     # ------------------------------------------------------------ banner
@@ -261,6 +278,11 @@ class MainWindow(QMainWindow):
         if k == "problem":
             n = s["page"]
             acts = [("Keep anyway", lambda: ctl.keep(n), ""), (f"\u21ba  Retake page {n}", lambda: ctl.retake(n), "strong")]
+        elif k == "copy":
+            n = s["page"]
+            acts = [("Retake", lambda: ctl.retake(n), ""), ("Copy it again", lambda: ctl.copy_again(n), "strong")]
+            if ctl.pages[n]["mtime"]:                              # a retake: the page it was to replace is still there
+                acts.insert(0, ("Keep the old one", lambda: ctl.keep(n), ""))
         elif level == "check" and s.get("page"):
             n = s["page"]
             acts = [("It's fine", lambda: ctl.keep(n), ""), ("Retake", lambda: ctl.retake(n), "")]
@@ -273,7 +295,7 @@ class MainWindow(QMainWindow):
         elif k == "no_book":
             acts = [("Type the piece reference", self.focus_book, "")]
         self.banner.set_state(level, s["banner"], acts, s.get("detail", ""))
-        if k == "problem" and not self.isActiveWindow():
+        if level == "problem" and not self.isActiveWindow():
             QApplication.alert(self, 0)
 
     def _deep_found(self, prefix, n, terms):
@@ -309,6 +331,20 @@ class MainWindow(QMainWindow):
         if p:
             self.ctl.load_file_list(p)
 
+    def _add_photos(self):
+        """Photos taken with another camera, or before PageTurner was used."""
+        files, _ = QFileDialog.getOpenFileNames(self, "Photos to add as new pages", "", "Photos (*.jpg *.jpeg *.png *.tif *.tiff)")
+        if not files:
+            return
+        files.sort(key=in_order)
+        two = bool(self.ctl.cfg.get("split_spread"))
+        first = self.ctl.eng.counter
+        last = first + len(files) * (1 + two) - 1
+        if QMessageBox.question(self, "Add photos", f"Add {len(files)} photo{'s' if len(files) != 1 else ''} to {self.ctl.eng.prefix} as page{'s' if last > first else ''} "
+                                f"{ranges(range(first, last + 1))}, in the order of their names?\n\n" + ("Each is split into two pages, as chosen on the Capture screen. " if two else "")
+                                + "They are cropped, checked and read like any other page. The files themselves are left as they are.") == QMessageBox.StandardButton.Yes:
+            self.ctl.add_photos(files)
+
     def _save_templates(self):
         import shutil
         from pathlib import Path
@@ -326,6 +362,12 @@ class MainWindow(QMainWindow):
                     shutil.copy2(src, dst)
                 done.append(dst.name)
         self.toast.show_message(f"Saved {' and '.join(done)}. Fill them in, then use Load from this menu.")
+
+    def photo_guide(self, which="photos"):
+        from ui.guide import Guide
+        self.ctl.cfg["photo_guide_seen"] = True
+        save_cfg(self.ctl.cfg)
+        Guide(which, self).exec()
 
     def quick_start(self):
         HelpDialog(self).exec()
@@ -401,14 +443,15 @@ class MainWindow(QMainWindow):
         def key(seq, fn, typing_ok=False):
             sc = QShortcut(QKeySequence(seq), self)
             sc.setContext(Qt.ShortcutContext.WindowShortcut)
+            sc.setAutoRepeat(seq in ("Left", "Right"))            # Space or Del held a moment too long must not do it again
             sc.activated.connect(lambda: None if (not typing_ok and self._typing()) else fn())
 
         def space():
             s = ctl.compute_step()["key"]
             if s == "paused":
                 ctl.resume()
-            elif s == "problem":
-                ctl.retake(ctl.problem)
+            elif s in ("problem", "copy"):
+                ctl.primary()
             else:
                 ctl.take_photo()
         key("Space", space)
@@ -430,7 +473,42 @@ class MainWindow(QMainWindow):
         for i in range(len(self.workspaces)):
             key(f"Ctrl+{i + 1}", lambda i=i: self.show_workspace(i), typing_ok=True)
 
+    # ------------------------------------------------------------ closing
+    def _ask_unsaved(self, n):
+        """Photos are still being copied. Returns "wait", "now" or "stay"."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Photos are still being saved",
+                          f"{n} photo{'s are' if n != 1 else ' is'} still being copied from the phone.", parent=self)
+        box.setInformativeText("If you close now, PageTurner copies them the next time the phone is connected. Until then they are only on the "
+                               "phone: don't delete them there.")
+        wait = box.addButton("Save them, then close", QMessageBox.ButtonRole.AcceptRole)
+        now = box.addButton("Close now", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("Don't close", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(wait)
+        box.exec()
+        return {wait: "wait", now: "now"}.get(box.clickedButton(), "stay")
+
+    def _close_when_saved(self):
+        if not self.closing:
+            return
+        if self.ctl.unsaved():
+            QTimer.singleShot(250, self._close_when_saved)
+        else:
+            self.close()
+
     def closeEvent(self, e):
+        n = self.ctl.unsaved()
+        if n:
+            if self.ctl.eng.running:
+                self.ctl.stop_capture()
+            answer = self._ask_unsaved(n)
+            self.closing = answer == "wait"
+            if answer != "now":
+                e.ignore()
+                if self.closing:
+                    self.toast.show_message("Saving the last photos, then closing\u2026", ms=60000)
+                    self._close_when_saved()
+                return
+        self.closing = False
         self.workspace("Review").notes.flush()          # anything typed in the last moment
         for w in (self.workspace("Review"), self.workspace("Capture"), self.page_dlg):
             if w:

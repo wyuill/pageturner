@@ -2,10 +2,7 @@
 import re
 from functools import lru_cache
 
-try:
-    from rapidfuzz import fuzz
-except ImportError:                     # fuzzy matching is skipped without rapidfuzz
-    fuzz = None
+from rapidfuzz import fuzz
 
 
 @lru_cache(maxsize=1 << 16)
@@ -43,7 +40,7 @@ class Query:
                 if q == w:
                     score = 100
                 elif len(q) >= 3 or len(self.words) == 1:                # short words in a longer search must be the same
-                    if fuzz is not None and abs(len(w) - len(q)) <= 3 and (r := fuzz.ratio(q, w)) >= 72:
+                    if abs(len(w) - len(q)) <= 3 and (r := fuzz.ratio(q, w)) >= 72:
                         score, how = int(r), f"~{int(r)}%"
                     if score < 85 and key and len(w) >= 3 and phonetic_key(w) == key:
                         score, how = 85, "sounds like"

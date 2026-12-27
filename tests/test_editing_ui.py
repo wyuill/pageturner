@@ -7,26 +7,12 @@ import pytest                                     # noqa: E402
 from PySide6.QtCore import QPoint, Qt             # noqa: E402
 from PySide6.QtTest import QTest                  # noqa: E402
 
-from test_ui import window                        # noqa: E402,F401
 
 TEXT = ["Headquarters", "Capt Wxyz to Bari", "Two guns recieved"]
 
 
 def lines(texts, y=0.1):
     return [{"text": t, "box": [0.1, y + 0.05 * i, 0.9, y + 0.03 + 0.05 * i], "conf": 0.9} for i, t in enumerate(texts)]
-
-
-@pytest.fixture
-def review(window):                               # noqa: F811
-    from wordlist import word_term
-    app, ctl, win = window
-    ctl.hub.terms = [word_term("Smith")]
-    for n in (1, 2):
-        ctl.hub.add("BOOK", n, ctl.pages[n]["path"], {"lines": lines(TEXT), "readable": 0.9, "words": 9, "unread": [], "rv": 9})
-    win.show_workspace(1)
-    ctl.select(1)
-    app.processEvents()
-    return app, ctl, win, win.workspace("Review")
 
 
 def shown(ctl, n=1, reader="ocr"):

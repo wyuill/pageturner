@@ -48,7 +48,7 @@ class LeavingDialog(QDialog):
         red = [n for n, p in pages.items() if p["level"] == "problem"]
         amber = [n for n, p in pages.items() if p["level"] != "problem" and ctl.tile_level(p) == "check"]
         unread = [n for n in pages if not ctl.hub.get(prefix, n)]
-        waiting = ctl.eng.working or not ctl.eng.jobs.empty()
+        waiting = ctl.eng.busy() > 0
 
         def work():
             failed = 0

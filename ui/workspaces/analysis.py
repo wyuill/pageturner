@@ -196,7 +196,7 @@ class _Tab(QWidget):
         acts = " &nbsp;&nbsp; ".join(f"<a href='{k}:{i}' {style}>{label}</a>" for k, label in
                                      (("copy", "Copy text"), ("tag", "Tag\u2026"), ("cite", "Cite")))
         return row(self.list.thumb(self.ctl.page_ref(*key), f"open:{i}"),
-                   f"{content}<div style='font-size:10pt; margin-top:5px'>{acts}{' &nbsp;&nbsp; ' + tags if tags else ''}</div>")
+                   f"{content}<div style='font-size:11pt; margin-top:5px'>{acts}{' &nbsp;&nbsp; ' + tags if tags else ''}</div>")
 
     def _open(self, link):
         what, _, i = link.partition(":")
@@ -247,7 +247,7 @@ class SearchTab(_Tab):
         super().__init__(ctl, main)
         self.q = QLineEdit()
         self.q.setPlaceholderText("Type a name, number or word\u2026")
-        self.q.setStyleSheet("font-size: 14pt; padding: 8px;")
+        self.q.setStyleSheet("font-size: 15pt; padding: 8px;")
         self.q.setClearButtonEnabled(True)
         self.top.addWidget(self.q, 1)
         self.fuzzy = QCheckBox("Similar spellings")
@@ -432,7 +432,7 @@ class MatchesTab(_Tab):
         notes = f" <span style='color:{theme.MUTED}'>({html.escape(note)})</span>" if note else ""
         return self.page_row(i, f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, key[0])}Page {key[1]}</b></a>"
                        f" &nbsp;<span style='background:{bg}; color:{fg}; font-weight:700'>&nbsp;{word}: {html.escape(h['term'])}&nbsp;</span>{notes}"
-                       f"<br><span style='font-size:12pt'>{html.escape(before)}<span style='background:{bg}; color:{fg}; "
+                       f"<br><span style='font-size:13pt'>{html.escape(before)}<span style='background:{bg}; color:{fg}; "
                        f"font-weight:700'>&nbsp;{html.escape(match)}&nbsp;</span>{html.escape(after)}</span>")
 
 

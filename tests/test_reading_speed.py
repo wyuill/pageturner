@@ -11,7 +11,7 @@ import pytest
 
 import deep_read as dr
 import ocr
-from test_deep_read import FakeServer, engine, poor_page, wait_for      # noqa: F401
+from test_deep_read import FakeServer, poor_page, wait_for
 
 
 # ---------------------------------------------------------------- which way up
@@ -128,7 +128,7 @@ def test_reading_stops_when_the_model_is_stuck():
 
 
 # ---------------------------------------------------------------- memory and time estimates
-def test_the_model_is_put_away_when_idle_and_comes_back(engine, tmp_path, monkeypatch):      # noqa: F811
+def test_the_model_is_put_away_when_idle_and_comes_back(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(dr.DeepReader, "REST", 0.1)
     got, cfg = [], {"base_dir": str(tmp_path), "deep_read_threads": 2, "deep_read_speeds": {"1": 3.0, "2": 2.0}}
     r = dr.DeepReader(cfg, lambda *a: got.append(a), server_cls=FakeServer)
@@ -172,7 +172,7 @@ class Chip(FakeServer):
 
 
 @pytest.mark.parametrize("fail", ["", "start", "read"])
-def test_the_graphics_chip_is_used_if_chosen_and_the_processor_if_it_fails(engine, tmp_path, monkeypatch, fail):      # noqa: F811
+def test_the_graphics_chip_is_used_if_chosen_and_the_processor_if_it_fails(engine, tmp_path, monkeypatch, fail):
     monkeypatch.setattr(dr, "graphics_server", lambda cfg: "chip.exe")
     Chip.fail, Chip.used = fail, []
     got, said = [], []
@@ -223,7 +223,7 @@ def test_the_graphics_download_is_checked_before_it_is_used(tmp_path, monkeypatc
     assert [p.name for p in tmp_path.iterdir()] == (["llama-graphics"] if chip and whole else [])
 
 
-def test_turning_the_deep_read_off_frees_the_memory_at_once(engine, tmp_path):      # noqa: F811
+def test_turning_the_deep_read_off_frees_the_memory_at_once(engine, tmp_path):
     got, cfg = [], {"base_dir": str(tmp_path)}
     r = dr.DeepReader(cfg, lambda *a: got.append(a), server_cls=FakeServer)
     try:

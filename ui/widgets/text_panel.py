@@ -113,7 +113,7 @@ class TextPanel(QWidget):
         self.words_lbl = QLabel()        # words highlighted while working, with remove / save links
         self.words_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.words_lbl.setWordWrap(True)
-        self.words_lbl.setStyleSheet(f"color: {theme.MUTED}; font-size: 10pt;")
+        self.words_lbl.setStyleSheet(f"color: {theme.MUTED}; font-size: 11pt;")
         self.words_lbl.linkActivated.connect(self._word_link)
         self.words_lbl.hide()
         lay.addWidget(self.words_lbl)
@@ -294,11 +294,11 @@ class TextPanel(QWidget):
         if self.title_lbl is None:
             return
         def small(t):
-            return f" <span style='color:{theme.MUTED}; font-weight:400; font-size:9pt'>&nbsp;{html.escape(t)}</span>" if t else ""
+            return f" <span style='color:{theme.MUTED}; font-weight:400; font-size:9.5pt'>&nbsp;{html.escape(t)}</span>" if t else ""
         extra, text, tips = self.deep_title(), html.escape(self.title_base), []
         if self.read:
             mark, words, more = self.read
-            text += f" &nbsp;<span style='font-size:9pt'>{mark}</span>"
+            text += f" &nbsp;<span style='font-size:9.5pt'>{mark}</span>"
             doc = QTextDocument()
             doc.setDefaultFont(self.title_lbl.font())
             deep = "\u25c6 deep reading" if extra.startswith("\u25c6 Deep reading") else "\u25c6 deep read waiting" if extra else ""
@@ -578,7 +578,7 @@ class TextPanel(QWidget):
             sub_lines = [deep["lines"][li] for li in idx]
             remap = {li: j for j, li in enumerate(idx)}
             sub_hits = [(i, {**h, "line": remap[h["line"]]}) for i, h in hits if h["line"] in remap]
-            out.append(f"<div style='margin-top:6px; color:{muted}; font-size:9pt'>Area {k + 1}</div>")
+            out.append(f"<div style='margin-top:6px; color:{muted}; font-size:9.5pt'>Area {k + 1}</div>")
             out += self._lines_html(sub_lines, sub_hits, {j: self.search[("deep", li)] for li, j in remap.items()
                                                           if ("deep", li) in self.search}, "deep", idx)
         return out

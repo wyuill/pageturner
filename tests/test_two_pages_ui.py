@@ -11,8 +11,7 @@ from PySide6.QtTest import QTest                  # noqa: E402
 import ocr                                        # noqa: E402
 import page_detect                                # noqa: E402
 from pages import half, load_meta, numbers, page_path, update_meta          # noqa: E402
-from test_editing_ui import lines, review, shown  # noqa: E402,F401
-from test_ui import window                        # noqa: E402,F401
+from test_editing_ui import lines, shown         # noqa: E402
 from ui.two_pages import second_first, shown_axis  # noqa: E402
 
 TWO = {"axis": "lr", "at": .5}
@@ -35,7 +34,7 @@ def work(app, ctl):
 
 
 @pytest.fixture
-def two(review):                                  # noqa: F811
+def two(review):
     """Three pages that have been read; the second looks like two."""
     app, ctl, win, r = review
     ctl.eng.counter, ctl.eng.last_saved = 4, 3
@@ -202,7 +201,7 @@ def test_automatic_splitting_while_you_carry_on(two):
     assert [load_meta(ctl.cfg["base_dir"], "BOOK", n)["pages"] for n in (A, B, c, d)] == [[A, B], [A, B], [c, d], [c, d]]
 
 
-def test_the_button_for_automatic_splitting(window):                       # noqa: F811
+def test_the_button_for_automatic_splitting(window):
     app, ctl, win = window
     bar = win.workspace("Capture").actions
     auto = bar.lay_b[0][0]

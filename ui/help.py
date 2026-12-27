@@ -22,7 +22,7 @@ def help_html():
     return f"""
 <style>
 h2 {{ margin-top: 18px; }} h3 {{ margin-top: 12px; }} td {{ padding: 3px 6px; vertical-align: top; }}
-p, li {{ font-size: 11.5pt; line-height: 140%; }}
+p, li {{ font-size: 12.5pt; line-height: 140%; }}
 </style>
 <h1>PageTurner help <span style="font-size:small; font-weight:normal">version {VERSION}</span></h1>
 <p><a href='#start'>Getting started</a> &middot; <a href='#photos'>Taking better photos</a> &middot; <a href='#capture'>The Capture screen</a> &middot;
@@ -41,30 +41,33 @@ p, li {{ font-size: 11.5pt; line-height: 140%; }}
 <li>In the bar under the pictures choose <b>Auto</b> (a photo is taken by itself) or <b>Space</b> (you press Space), and how
     many pages are in each photo: one page, two side by side (an open book) or two stacked.</li>
 <li>Press the big <b>Start capturing</b> button.</li>
-<li><b>Turn a page and hold still.</b> When the outline in the live picture is green and the page is still, the photo is taken.
-    When the banner at the top turns <b style='color:{L['ok'][0]}'>green</b> (&ldquo;&#10004; Page 12 saved &mdash; turn the page&rdquo;), turn to the next page. While it is <b>grey</b> (&ldquo;Taking page 12 &mdash; hold still&rdquo;) the photo is being taken: don't touch the page.
-    <b>Did the page turn?</b> Under the live picture, &ldquo;42% like page 12&rdquo; says how alike the page in view is to
-    the last one photographed. If it is still the same page, the outline turns <b style='color:{L['check'][0]}'>amber</b>
-    (&ldquo;Page 12 again? (73% alike) &mdash; turn the page&rdquo;). In Auto it then waits (up to 8 seconds) instead of taking the same page again. The limit and the wait are both in Settings, under Automatic photos.</li>
-<li>If the banner turns {red}, do what it says, then press <b>Retake</b> &mdash; or <b>Keep anyway</b> if the page is fine.</li>
+<li><b>Turn a page and hold still.</b> The photo is taken when the page is still and the outline in the live picture is green. While the banner is
+    <b>grey</b> the photo is being taken: don't touch the page. When it turns <b style='color:{L['ok'][0]}'>green</b> (&ldquo;Page 12 saved &mdash; turn the page&rdquo;), turn to the next.</li>
+<li>If the banner turns {red}, do what it says, then press <b>Retake</b> &mdash; or <b>Keep anyway</b> if the page is fine. If it says the photo is still on the phone, see <a href='#lost'>below</a>.</li>
 <li>When the piece is done, press <b>Export PDF</b>.</li>
 </ol>
+<p><b>Did the page turn?</b> Under the live picture, &ldquo;42% like page 12&rdquo; says how alike the page in view is to the last one photographed. If it is
+still the same page the outline turns <b style='color:{L['check'][0]}'>amber</b>, and Auto waits up to 8 seconds before it takes it again. Both can be changed in Settings, Automatic photos.</p>
+<a name='lost'></a><h3>Photos that are still on the phone</h3>
+<p>Every photo is noted down as soon as it is taken, and copied from the phone a moment later. If that goes wrong, because the cable came loose, the disk is full or PageTurner
+was closed, its page is <b>red</b> and keeps its number, also after a restart. Plug the phone in and unlock it: the photos are then copied by themselves. Or press <b>Copy it again</b>.
+<b>Don't delete photos from the phone until <a href='#leaving'>Before you leave</a> says that all are saved.</b></p>
+<p><b>Closing.</b> If photos are still being copied, PageTurner asks whether to save them first. If you close anyway, they are copied the next time.</p>
+<p><b>Photos you already have</b>, from another camera or from before, can be added as new pages: &#9881; menu, <b>Add photos from this computer&hellip;</b> They are copied; the files
+themselves are not touched.</p>
 
 <a name='photos'></a><h2>Taking better photos</h2>
-<p>A few minutes setting up saves crops to mend and pages to photograph again. Ask the reading room staff first: some have their own rules on what may
-lie on the table or touch the documents.</p>
-<table>
-<tr><td><b>Cover the table</b></td><td>Lay plain paper of a <b>different colour</b> under everything, in strong contrast to your pages: dark for white paper,
-light for brown or blue. The edges of the page are found by colour, so this helps most of all. Avoid wood grain, patterns and shiny surfaces.</td></tr>
-<tr><td><b>Hide the other pages</b></td><td>Slide a clean <b>blank sheet</b>, bigger than the page (A3, say), under the page you are photographing. It covers the
-pages below, whose writing can show through thin paper, and any edges that stick out. Lay another over pages that are turned over beside or above it, or
-their writing is read as part of your page. (Writing on the back of the page itself can still show.) Never force a page that is bound or fastened.</td></tr>
-<tr><td><b>Right way up</b></td><td>Turn the document or the phone so that the writing is the right way up in the picture. Sideways and upside-down pages are turned by
-themselves, but reading them takes longer and now and then goes wrong, above all when two pages lie different ways up.</td></tr>
-<tr><td><b>Light</b></td><td>Even light from the side, no shadow of the phone or your hands, no lamp reflected in the page.</td></tr>
-</table>
-<p>The cost is time: moving a blank sheet for every page slows you down. It is worth it for thin paper, files with many loose sheets and pages that matter most;
-for a clean, bound volume, contrasting paper on the table is usually enough.</p>
+<p>Press <b>How to take good photos</b> at the top of this window for eight steps with pictures (<b>How to use PageTurner</b> does the same for the app). In short:</p>
+<ul>
+<li><b>Phone on a stand</b>, level, straight above the table.</li>
+<li><b>Plain paper between the page and the ones below.</b> In a folder, slide a plain sheet directly under the page you are photographing, and move it on with each page.
+It hides the writing on the pages below, the folder and the table, and makes the edges easy to find, so it helps most of all. It should be bigger than the page and
+another colour: dark under white paper, light under brown or blue.</li>
+<li><b>Cover the pages beside it</b> with another plain sheet, unless you want both. If time is short, do it for thin paper and loose sheets.</li>
+<li><b>Right way up.</b> Turned pages are put right by themselves, but that is slower and now and then goes wrong.</li>
+<li><b>Even light</b>: no shadow of the phone or your hands, no lamp reflected in the page.</li>
+</ul>
+<p>Ask the reading room staff first what is allowed, and never force a page that is bound or fastened.</p>
 
 <a name='capture'></a><h2>The Capture screen</h2>
 <table>
@@ -99,7 +102,7 @@ Corners you set by hand (More, Adjust crop) come back too.</td></tr>
 <tr><td><b>Auto / Space</b></td><td>Take photos by themselves when the page is still, or only when you press Space.</td></tr>
 <tr><td><b>1 page, 2 L/R, 2 T/B</b></td><td>One page per photo, two pages side by side (an open book, split into left and right), or two
 pages stacked (split into top and bottom). If you chose <b>Split them for me</b> in Settings there is also <b>1 or 2</b>: see <a href='#two'>Two pages in one photo</a>.</td></tr>
-<tr><td><b>% overlap</b></td><td>For two pages per photo: how much of the middle goes on both pages, so text near the fold isn't lost.
+<tr><td><b>% overlap</b></td><td>Only there for two pages per photo: how much of the middle goes on both pages, so text near the fold isn't lost.
 Press &minus; and + to change it, or type a number.</td></tr>
 <tr><td><b>On / Off switches</b><br>(bottom right)</td><td>Beside the two progress bars. <b>Text read</b>: the fast reader reads each page as it is saved and checks it against the word list. <b>Deep read</b>: then a slower read of the hard parts (handwriting) in the background. A bar with a yellow edge is switched off.</td></tr>
 <tr><td><b>Finishing</b></td><td>Press <b>Pause</b> (P) when you are done or need a break; nothing is lost, and Resume carries on with the next page number.</td></tr>
@@ -113,11 +116,11 @@ Colour is always shown with a sign and a word.</p>
 <tr><td>{_tag('problem', 'Something on the page')}</td><td>A hand is over the page. Move it away and retake.</td></tr>
 <tr><td>{_tag('check', 'At edge')}</td><td>The page reaches the edge of the photo there. Often fine; check nothing is missing.</td></tr>
 <tr><td>{_tag('check', 'Ragged')}</td><td>The page outline is very uneven. Check nothing is lying over it.</td></tr>
-<tr><td>{_tag('problem', 'Copy failed')}</td><td>The photo couldn't be copied from the phone. Check the cable and retake.</td></tr>
+<tr><td>{_tag('problem', 'The photo is still only on the phone')}</td><td>It couldn't be copied. Check the cable and press <b>Copy it again</b>: see <a href='#lost'>Photos that are still on the phone</a>.</td></tr>
 <tr><td>{_tag('check', 'Blurry')}</td><td>The text looks soft. Hold still (or check the focus) and retake &mdash; or keep it if it reads fine.</td></tr>
 <tr><td>{_tag('check', 'Same as the page before?')}</td><td>Did the page turn? Retake, or keep it if it really is a new page.</td></tr>
 <tr><td>{_tag('check', 'Edges not found')}</td><td>The whole photo was kept. Use <b>Crop</b> in Review to set the corners. If it happens often,
-put <a href='#photos'>paper of another colour</a> under the page.</td></tr>
+slide <a href='#photos'>plain paper of another colour</a> under the page.</td></tr>
 <tr><td>{_tag('check', 'Two pages?')}</td><td>One page was expected, but the photo looks like two. <a href='#two'>Split it</a>, or keep it.</td></tr>
 <tr><td>{_tag('check', '30% text read')}</td><td>Most of the writing couldn't be read. Look at the red outlines on the photo; retake if
 it's blurry or in shadow. Old handwriting often reads poorly however good the photo.</td></tr>
@@ -418,6 +421,7 @@ archive name and layout in Settings.</td></tr>
 <tr><td><b>PIECE_0001.jpg</b></td><td>the flattened, cropped page</td></tr>
 <tr><td><b>PIECE_0003_1.jpg</b>, <b>PIECE_0003_2.jpg</b></td><td>the two pages of a photo that was <a href='#two'>split</a> after it was taken</td></tr>
 <tr><td><b>_originals</b></td><td>the photos as taken, so a crop can always be redone</td></tr>
+<tr><td><b>_waiting</b></td><td>notes of photos that are still only on the phone</td></tr>
 <tr><td><b>_replaced</b>, <b>_redetect_undo</b></td><td>pages as they were before a retake or before they were cropped again</td></tr>
 <tr><td><b>_export</b></td><td>the PDF and its summary</td></tr>
 <tr><td><b>_ocr</b>, <b>ocr_pages.csv</b>, <b>matches.csv</b></td><td>the text read from each page, and every word-list match (open in Excel)</td></tr>
@@ -459,8 +463,8 @@ are translated as they stand. The language is guessed from common words, so shor
 
 <a name='leaving'></a><h2>Before you leave</h2>
 <p>From the &#9881; menu, <b>Before you leave&hellip;</b> checks your work while you can still photograph pages again. Every
-page, original photo, note, correction and translation of <b>every piece</b> is compared, byte for byte, with the backup copy. For the <b>open
-piece</b> it also lists red and amber pages, files missing from the computer, gaps in the page numbers and pages not yet read.
+page, original photo, note, correction and translation of <b>every piece</b> is compared, byte for byte, with the backup copy. It also lists photos
+of any piece that are still only on the phone. For the <b>open piece</b> it lists red and amber pages, files missing from the computer, gaps in the page numbers and pages not yet read.
 <b>Copy to the backup</b> copies what is missing or different; a backup copy that differs is renamed and kept, never
 overwritten.</p>
 
@@ -470,6 +474,9 @@ overwritten.</p>
 The Capture screen shows whether it is connected; press the big button there to check again.</td></tr>
 <tr><td><b>No photos in Auto</b></td><td>Hold the page still until the outline is green. If the live line says the page is cut off,
 the camera waits for the whole page &mdash; move the page or the phone. Or press Space to take one anyway.</td></tr>
+<tr><td><b>It paused by itself</b></td><td>Either a page needs you (it says which), or the camera took no photo three times in a row. Then check that the camera app
+is open, unlocked and in front, and press Resume.</td></tr>
+<tr><td><b>&ldquo;capture_log.csv cannot be written to&rdquo;</b></td><td>It is open in Excel. Pages are saved as usual; close it and the log catches up.</td></tr>
 <tr><td><b>Pages flagged as cut off but fine</b></td><td>Press <b>Keep</b>. If it happens a lot, leave a little more space round
 the page.</td></tr>
 <tr><td><b>Text reading stopped</b></td><td>The activity list says so. It restarts by itself; if it keeps failing, restart PageTurner &mdash;

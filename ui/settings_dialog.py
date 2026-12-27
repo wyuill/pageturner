@@ -70,7 +70,7 @@ class Section(QWidget):
         self.lay.setContentsMargins(0, 0, 14, 18)
         self.lay.setSpacing(14)
         h = QLabel(title)
-        h.setStyleSheet(f"font-size: 15pt; font-weight: 700; border-bottom: 2px solid {theme.GOLD}; padding-bottom: 4px;")
+        h.setStyleSheet(f"font-size: 16pt; font-weight: 700; border-bottom: 2px solid {theme.GOLD}; padding-bottom: 4px;")
         self.lay.addWidget(h)
         if about:
             self.lay.addWidget(self.said(about))
@@ -80,7 +80,7 @@ class Section(QWidget):
         l = QLabel(text)
         l.setWordWrap(True)
         l.setTextFormat(Qt.TextFormat.RichText)
-        l.setStyleSheet(f"color: {theme.MUTED}; font-size: 10pt;")
+        l.setStyleSheet(f"color: {theme.MUTED}; font-size: 11pt;")
         return l
 
     def add(self, label, widget, tip):
@@ -292,8 +292,14 @@ class SettingsDialog(QDialog):
         dr = check(s, "deep_read", "Deep read the hard-to-read parts in the background (better for handwriting)",
                    "A slower reader (Qwen3-VL 2B) reads again the parts the fast reader struggled with, mostly handwriting and form entries. "
                    "It only works when the fast reader is idle and at low priority, so pages are still read straight away. Finds it makes "
-                   "that the fast reader missed pop up." + ("" if installed else f"<br><b style='color:{theme.LEVELS['problem'][0]}'>Not installed.</b> Run "
-                                                            "<b>python tools/get_deep_reader.py</b> (downloads about 2.3 GB) and restart."))
+                   "that the fast reader missed pop up." + "")
+        if not installed:
+            self.get_deep = QPushButton("The deep reader is being downloaded" if self.ctl.installing else "Download the deep reader (2.3 GB)")
+            self.get_deep.setObjectName("primary")
+            self.get_deep.setEnabled(not self.ctl.installing)
+            self.get_deep.clicked.connect(lambda: (self.ctl.install_deep(), self.get_deep.setEnabled(False), self.get_deep.setText("Downloading\u2026")))
+            s.add("Not installed yet", self.get_deep, "From Hugging Face and GitHub. You can go on working meanwhile, and it carries on where it stopped if it is "
+                  "cut short. Nothing about you or your pages is sent.")
         dr.setChecked(bool(c.get("deep_read", True)))
         other = check(s, "deep_read_other", "When the open piece is done, deep read other pieces",
                       "Uses the computer while it would otherwise be idle. The open piece always goes first.")
@@ -453,6 +459,9 @@ class SettingsDialog(QDialog):
         except ValueError as e:
             QMessageBox.warning(self, "Settings", str(e) if str(e) and not str(e).startswith("could not") else "Please check the numbers.")
             return
+        if base != c.get("base_dir") and self.ctl.eng.busy():
+            QMessageBox.warning(self, "Settings", "Photos are still being saved. Wait a moment before choosing another folder for the pages.")
+            return
         old_base, old_dir, old_out = c.get("base_dir"), c.get("camera_dir"), bool(c.get("deep_leave_out", True))
         c["base_dir"], c["backup_dir"] = base, self.backup.text().strip()
         for k in ("auto_crop", "crop_sheet", "straighten", "audio_cues", "check_framing", "check_obstruction", "check_blur", "check_duplicate",
@@ -489,7 +498,9 @@ class SettingsDialog(QDialog):
             self.ctl.install_graphics()
         if c["crop_sheet"] and not sheets.installed(c):
             self.ctl.install_models(["sheets"])
-        save_cfg(c)
+        if not save_cfg(c):
+            QMessageBox.warning(self, "Settings", "The settings are used now, but could not be written to their file, so they may be gone next time. "
+                                "Is the PageTurner folder being synced or read-only?")
         if c["deep_leave_out"] != old_out:
             self.ctl.leave_out_again()
         self.ctl.names.changed()
