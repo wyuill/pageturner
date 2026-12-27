@@ -48,7 +48,7 @@ class RedoWindow(QDialog):
         self.stop = QPushButton()
         self.stop.clicked.connect(ctl.stop_redoing)
         hide = QPushButton("Hide")
-        hide.setToolTip("It goes on. To see this again, choose Crop and read again in the settings menu.")
+        hide.setToolTip("It goes on. To see this again, choose Crop and read again in the settings menu, and there See progress.")
         hide.clicked.connect(self.hide)
         row.addWidget(self.stop)
         row.addWidget(hide)

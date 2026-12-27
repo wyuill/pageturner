@@ -407,11 +407,16 @@ class MainWindow(QMainWindow):
         self.redo_win.open_now()
 
     def _again(self):
-        """Which pages to do again or, while that is going on, how far it is."""
-        if self.ctl.redo_state():
+        """Which pages to do again. While pages are being cropped nothing can be added, so then it is how far that is."""
+        s = self.ctl.redo_state()
+        if s and s["step"] != "read":
             self.show_redoing()
             return
-        UpToDateDialog(self.ctl, self).exec()
+        d = UpToDateDialog(self.ctl, self)
+        d.exec()
+        d.deleteLater()
+        if d.see_progress:
+            self.show_redoing()
 
     def _leaving_check(self):
         from ui.leaving_dialog import LeavingDialog

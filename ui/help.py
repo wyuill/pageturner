@@ -290,6 +290,8 @@ written down stays right. If you cited page 3 itself, say which half you meant. 
 If deep read is off, you can switch it on (or off) there. It is then on for new pages too.</li>
 <li>If the computer runs out of memory, PageTurner makes room, waits a moment and tries again, up to three times. Pages that still could not be done are named in the activity
 list with their piece, and are offered here the next time: <i>Only the pages that could not be cropped</i>.</li>
+<li>With <b>All pages</b>, pages that have no text yet are read too, and first. If there are any that are not waiting to be read already, for example because you stopped it,
+you can also choose <i>Only the pages with no text</i>.</li>
 <li>Press <b>Start</b>.</li>
 </ol>
 <p><b>See before and after</b> shows how the pages of this piece would be cropped, before anything is changed.</p>
@@ -301,7 +303,8 @@ cannot be undone.</p>
 take photos or open another piece until the cropping is done; after that you can work on while the pages are read again, and new photos are read first. The deep read waits
 until all is done.</p>
 <p><b>While it is going on</b> a window shows how far it is. <b>Stop</b> ends it after the page it is on, and the pages not done yet stay as they are. If the computer is slow, lower
-the number of <b>processor threads</b> there. <b>Hide</b> puts the window away; to see it again, choose <b>Crop and read again&hellip;</b> in the settings menu.</p>
+the number of <b>processor threads</b> there. <b>Hide</b> puts the window away; to see it again, choose <b>Crop and read again&hellip;</b> in the settings menu and there, while pages are being read, <b>See progress</b>.
+While pages are being read you can choose more: they are added to those waiting, so there is no need to stop it first.</p>
 
 <a name='analysis'></a><h2>Analysis</h2>
 <table>

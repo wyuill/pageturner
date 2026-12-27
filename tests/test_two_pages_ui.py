@@ -346,9 +346,9 @@ def test_cropping_every_piece_again(pieces, monkeypatch):
     d.where.setCurrentIndex(1)
     assert "1 photo" in d.boxes["crop"].text() and "GB" in d.tips["crop"].text()
     d.which.setCurrentIndex(0)
-    pg = ctl.hub.pages.pop(("BOOK", 1))                                   # never read: it is once it has been cropped
+    pg = ctl.hub.pages.pop(("BOOK", 1))                                   # never read: counted as well
     d._count()
-    assert "3 pages" in d.boxes["text"].text()
+    assert "4 pages" in d.boxes["text"].text() and "1 of them has no text" in d.tips["text"].text()
     d.boxes["crop"].setChecked(True)
     assert "4 photos" in d.boxes["crop"].text() and "4 pages" in d.boxes["text"].text()
     ctl.hub.pages[("BOOK", 1)] = pg
@@ -440,7 +440,8 @@ def test_reading_again_waits_its_turn_and_can_be_stopped(pieces, monkeypatch):
     answer(("BOOK", 2))
     assert sent[2:] == [("BOOK", 9, 0), ("BOOK", 3, 1)] and "2 of 4" in (win.redo_win.refresh() and win.redo_win.says.text())
     win.redo_win.hide()
-    win._again()                                                          # the menu shows how far it is, not the window to start it
+    monkeypatch.setattr("ui.main_window.UpToDateDialog.exec", lambda self: self._see())
+    win._again()                                                          # See progress, in the window the menu opens
     assert win.redo_win.isVisible() and win.work.can_stop()
     win.redo_win.stop.click()
     assert not ctl.again_wait and not win.work.can_stop() and ("OTHER", 1) not in ctl.queued
@@ -573,3 +574,64 @@ def test_hand_made_crops_by_an_older_version(two, monkeypatch):
     monkeypatch.setattr(page_detect, "VERSION", 99)
     for m in ({"manual_quad": True}, {"whole": True, "cropped": False}, {"whole_file": True}):
         assert ctl.crop_outdated({"original": "x", **m}, by_hand=True) and not ctl.crop_outdated({"original": "x", "made": 99, "looked": True, **m}, by_hand=True)
+
+
+def test_more_can_be_added_while_pages_are_read(pieces, monkeypatch):
+    from ui import main_window
+    from ui.up_to_date import UpToDateDialog
+    app, ctl, win, base = pieces
+    sent = []
+    monkeypatch.setattr(ctl.svc, "submit", lambda prefix, n, *a, **k: sent.append((prefix, n)))
+    monkeypatch.setattr(type(ctl.svc), "pending", property(lambda self: len(sent)))            # they stay with the reader
+    ctl.hub.pages.pop(("BOOK", 2))
+    ctl.hub.pages.pop(("OTHER", 1))
+    assert ctl.never_read() == [("BOOK", 2)] and ctl.never_read(True) == [("BOOK", 2), ("OTHER", 1)]
+    d = UpToDateDialog(ctl)
+    assert d.now.isHidden() and "3 pages" in d.boxes["text"].text() and "1 of them has no text" in d.tips["text"].text()
+    d.which.setCurrentIndex(d.which.findData("unread"))
+    d.where.setCurrentIndex(1)
+    assert "2 pages" in d.which.currentText() and "2 pages" in d.boxes["text"].text() and not d.boxes["crop"].isEnabled()
+    ctl.read_again({("BOOK", 1): None, ("BOOK", 3): None, ("OTHER", 1): None})
+    assert sent == [("BOOK", 1), ("BOOK", 3)] and ctl.redo_state()["step"] == "read"
+    shown_ = []
+
+    def choose(self):
+        shown_.append(self.now_says.text())
+        assert not self.now.isHidden() and "Only the 1 page with" in self.which.itemText(2)      # the other one is waiting already
+        self.where.setCurrentIndex(1)
+        self.boxes["text"].setChecked(True)
+        self._go()
+    monkeypatch.setattr(main_window.UpToDateDialog, "exec", choose)
+    win._again()                                                          # the choices, not only how far it is
+    assert "0 of 3 pages done" in shown_[0] and ctl.redo_state()["total"] == 4
+    assert set(ctl.again_wait) | set(sent) == {("BOOK", 1), ("BOOK", 2), ("BOOK", 3), ("OTHER", 1)}
+    monkeypatch.setattr(main_window.UpToDateDialog, "exec", lambda self: self._see())
+    win.redo_win.hide()
+    win._again()
+    assert win.redo_win.isVisible()
+    ctl.stop_redoing()
+    assert ("BOOK", 2) in ctl.never_read(True, idle=True)                 # offered again
+
+
+def test_cropping_while_pages_are_read(pieces, monkeypatch):
+    app, ctl, win, base = pieces
+    sent = []
+    monkeypatch.setattr(ctl.svc, "submit", lambda prefix, n, *a, **k: sent.append((prefix, n)))
+    monkeypatch.setattr(type(ctl.svc), "pending", property(lambda self: 0 if not sent else 2))
+    ctl.read_again({("BOOK", n): None for n in (1, 2, 3)})
+    ctl.bring_up_to_date(crop=[("BOOK", 1), ("OTHER", 1)])
+    done(app, ctl)
+    assert set(ctl.again_wait) | set(sent) == {("BOOK", 1), ("BOOK", 2), ("BOOK", 3), ("OTHER", 1)} and ctl.redo_state()["total"] == 4
+
+
+def test_the_counts_wait_for_the_saved_text(two):
+    from ui.up_to_date import UpToDateDialog
+    app, ctl, win, r = two
+    ctl.hub.loading = True
+    d = UpToDateDialog(ctl)
+    assert d.which.findData("unread") < 0
+    ctl.hub.pages.pop((ctl.eng.prefix, 1))
+    assert not d.boxes["text"].isEnabled() and "being loaded" in d.now_says.text() and not d.now.isHidden()
+    ctl.hub.loading = False
+    ctl.work.emit(ctl.work_list())
+    assert d.boxes["text"].isEnabled() and d.now.isHidden() and "Only the 1 page with" in d.which.itemText(d.which.findData("unread"))

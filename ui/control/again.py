@@ -121,7 +121,7 @@ class Again:
                 self.again_total -= len(left)
             if left:
                 self._log(f"Stopped reading again. {len(left)} page{'s were' if len(left) != 1 else ' was'} not done" + (
-                    f"; {len(unread)} of them ha{'ve' if len(unread) != 1 else 's'} no text now, and will be read when you next start PageTurner, or with Review, "
-                    "\u2026 beside Pages, Read text on unread pages." if unread else ": the text is as it was."))
+                    f"; {len(unread)} of them ha{'ve' if len(unread) != 1 else 's'} no text now, and will be read when you next start PageTurner. To read them "
+                    "now: settings menu, Crop and read again, Only the pages with no text." if unread else ": the text is as it was."))
             self.deep_backlog()
         self.work.emit(self.work_list())
