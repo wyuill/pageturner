@@ -8,6 +8,7 @@ import adjust as adj
 from ui import icons, theme
 from ui.split_dialog import split as split_by_hand
 from ui.two_pages import shown_axis
+from ui.widgets.common import more_button
 from ui.widgets.filmstrip import Filmstrip
 from ui.widgets.find_bar import FindBar
 from ui.widgets.notes_panel import NotesPanel, text_and_notes
@@ -108,6 +109,14 @@ class ReviewWorkspace(Workspace):
         t = QLabel("Pages")
         t.setObjectName("panelTitle")
         fl.addWidget(t)
+        self.all_more, m = more_button("All pages of this piece: find the edges again, split, bring up to date, read")
+        self.redetect = m.addAction("Re-detect all pages\u2026", main._redetect)
+        self.undo_redetect = m.addAction("Undo re-detect", ctl.undo_redetect)
+        self.split_all = m.addAction("Split pages that look like two\u2026", main._split_suggested)
+        self.update_all = m.addAction("Bring pages up to date\u2026", main._up_to_date)
+        self.read_all = m.addAction("Read text on unread pages", lambda: ctl.ocr_backlog())
+        m.aboutToShow.connect(self._all_menu)
+        fl.addWidget(self.all_more)
         fl.addStretch()
         self.fgroup = QButtonGroup(self)
         for i, (label, key, tip) in enumerate((("All", None, "Every page"), ("To retake", "problem", "Pages with a red problem"),
@@ -290,6 +299,13 @@ class ReviewWorkspace(Workspace):
             self.two_lbl.setText("Looks like two pages, " + ("side by side" if shown_axis(two["axis"], p["rotation"]) == "lr" else "one above the other") + ".")
         self.cover_bar.setVisible(bool(s) and not two)
         self.cover_lbl.setToolTip(s["why"] if s and isinstance(s["why"], str) else ", ".join(s["why"]) if s else "")
+
+    def _all_menu(self):
+        """What can be done to all the pages just now."""
+        ok = bool(self.ctl.eng.prefix) and not self.ctl.redetecting
+        for a in (self.redetect, self.undo_redetect, self.update_all, self.read_all):
+            a.setEnabled(ok)
+        self.split_all.setEnabled(ok and bool(self.ctl.suggested()))
 
     def _found(self):
         self.page.redraw()

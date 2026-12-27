@@ -1,12 +1,12 @@
-"""The search box above the page text: "3 of 7", previous / next, similar spellings or exact, on this page or the whole piece."""
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+"""The search box for the page text: "3 of 7", previous / next, and in its "..." menu similar spellings or exact, this page or the
+whole piece. FindPopup is the same box, called up by a button where there is no room for it (Capture)."""
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QActionGroup
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from settings import save_cfg
-from ui import icons
-
-
-NARROW = 520                    # pixels
+from ui import icons, theme
+from ui.widgets.common import more_button
 
 
 class FindBar(QWidget):
@@ -18,17 +18,11 @@ class FindBar(QWidget):
         super().__init__(parent)
         self.ctl, self.current = ctl, current
         self.hits, self.i = [], -1
-        both = QVBoxLayout(self)
-        both.setContentsMargins(0, 0, 0, 0)
-        both.setSpacing(4)
-        lay, self.under = QHBoxLayout(), QHBoxLayout()
-        for row in (lay, self.under):
-            row.setSpacing(4)
-            both.addLayout(row)
-        self.under.addStretch()
-        self.top = lay
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
         self.q = QLineEdit()
-        self.q.setPlaceholderText("Find (Ctrl+F)\u2026")
+        self.q.setToolTip("Find a word in the text (Ctrl+F)")
         self.q.setClearButtonEnabled(True)
         lay.addWidget(self.q, 1)
         self.count = QLabel()
@@ -41,47 +35,49 @@ class FindBar(QWidget):
             b.setStyleSheet("QPushButton { padding: 3px 8px; }")
             b.clicked.connect(lambda _c=False, d=d: self.step(d))
             lay.addWidget(b)
-        self.similar = QPushButton("Fuzzy")
-        self.similar.setObjectName("chip")
+        self.more, menu = more_button("How to search: similar spellings or exact, this page or the whole piece")
+        self.similar = menu.addAction("Also similar spellings")
         self.similar.setCheckable(True)
         self.similar.setChecked(bool(ctl.cfg.get("find_similar", True)))
         self.similar.setToolTip("<b>On</b>: also find words spelled a little differently or that sound alike (Smith / Smyth), as old "
                                 "writing is often misread.<br><b>Off</b>: only exactly what you type.")
         self.similar.toggled.connect(self._similar)
-        lay.addWidget(self.similar)
-        self.scope = QComboBox()
-        self.scope.addItem("This piece", "piece")
-        self.scope.addItem("This page", "page")
+        menu.addSeparator()
+        self.where = {"piece": menu.addAction("In the whole piece"), "page": menu.addAction("On this page only")}
+        one = QActionGroup(self)
+        for a in self.where.values():
+            a.setCheckable(True)
+            one.addAction(a)
         self.set_scope(scope)
-        lay.addWidget(self.scope)
-        self.two_rows = False
+        one.triggered.connect(lambda _a: (self._say_how(), self.search()))
+        lay.addWidget(self.more)
         self._t = QTimer(self, singleShot=True, interval=250, timeout=self.search)
         self.q.textChanged.connect(lambda _t: self._t.start())
         self.q.returnPressed.connect(self._enter)
-        self.scope.currentIndexChanged.connect(lambda _i: self.search())
         self._re = QTimer(self, singleShot=True, interval=600, timeout=self.refresh)
         ctl.page_updated.connect(lambda _n: self._re.start() if self.q.text().strip() else None)
         ctl.pages_changed.connect(lambda: self._re.start() if self.q.text().strip() else None)
 
-    def resizeEvent(self, e):
-        """In a narrow panel the choices go on a second row, so there is always room to see what you type."""
-        super().resizeEvent(e)
-        two = self.width() < NARROW
-        if two != self.two_rows:
-            self.two_rows = two
-            for w in (self.similar, self.scope):
-                (self.under if two else self.top).addWidget(w)          # takes it out of the other row
+    @property
+    def scope(self):
+        return "page" if self.where["page"].isChecked() else "piece"
 
     def set_scope(self, scope):
-        self.scope.setCurrentIndex(self.scope.findData(scope))
+        self.where[scope].setChecked(True)
+        self._say_how()
+
+    def _say_how(self):
+        """What is chosen in the menu, said in the empty box."""
+        self.q.setPlaceholderText(("Find in this piece" if self.scope == "piece" else "Find on this page") + ("" if self.similar.isChecked() else ", exactly") + "\u2026")
 
     def _similar(self, on):
         self.ctl.cfg["find_similar"] = on
         save_cfg(self.ctl.cfg)
+        self._say_how()
         self.search()
 
     def _hits(self, q, prefix, n):
-        return self.ctl.find(q, prefix, n if self.scope.currentData() == "page" else None, self.similar.isChecked())
+        return self.ctl.find(q, prefix, n if self.scope == "page" else None, self.similar.isChecked())
 
     def focus(self):
         self.q.setFocus()
@@ -132,7 +128,7 @@ class FindBar(QWidget):
         if not self.q.text().strip():
             return
         prefix, n = self.current()
-        if self.scope.currentData() == "page" or (self.hits and self.hits[0]["prefix"] != prefix):
+        if self.scope == "page" or (self.hits and self.hits[0]["prefix"] != prefix):
             self.search()
         elif self.i < 0 or self.hits[self.i]["n"] != n:
             here = next((i for i, h in enumerate(self.hits) if h["n"] == n), None)
@@ -157,3 +153,24 @@ class FindBar(QWidget):
             if (h["prefix"], h["n"]) == (prefix, n) and h["source"] != "note":
                 out.setdefault((h["source"], h["line"]), []).append((h["a"], h["b"], i == self.i))
         return out
+
+
+class FindPopup(QFrame):
+    """The search box, opened under a button. A click beside it or Esc closes it; what was found stays marked until the box is emptied."""
+
+    def __init__(self, ctl, current, parent):
+        super().__init__(parent, Qt.WindowType.Popup)
+        self.setObjectName("findPopup")
+        self.setStyleSheet(f"QFrame#findPopup {{ background: {theme.PANEL}; border: 2px solid {theme.TEXT}; }}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 10, 10, 10)
+        self.find = FindBar(ctl, current)
+        lay.addWidget(self.find)
+        self.setFixedWidth(440)
+
+    def open_under(self, button):
+        """Level with the right side of the button, as it is at the right of the window."""
+        self.adjustSize()
+        self.move(button.mapToGlobal(QPoint(button.width() - self.width(), button.height() + 4)))
+        self.show()
+        self.find.focus()

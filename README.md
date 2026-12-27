@@ -99,7 +99,7 @@ Press **F1** in the app for the full help.
 
 ## How to use PageTurner
 
-The numbers in each picture match the lines below it. The same guide is in the settings menu (**How to use PageTurner**), and the full help is under **F1**.
+The numbers in each picture match the lines below it. The same guide is at the top of the help (**F1**), and on the Capture screen before the first photo.
 The documents in the pictures are made up.
 
 ### Capture: Choose a piece, then start
@@ -134,7 +134,7 @@ The documents in the pictures are made up.
 
 ![Find words, correct the text, add notes](assets/guide/app-4-text.png)
 
-1. **Find** a word in this piece. Fuzzy also finds similar spellings, as old print and handwriting are often misread.
+1. **Find** a word in this piece. The … button beside it chooses similar spellings or exact, and the piece or just this page.
 2. **Correct** the text where it was read wrongly. Search and lists then use your version.
 3. **Notes**: write about the page, and add tags to find it by.
 4. **Cite** copies a reference to this page, ready to paste.
@@ -166,11 +166,12 @@ The documents in the pictures are made up.
 3. **Reading the text**: turn on the deep read, which is slower but better at handwriting.
 4. **Word list and file list**: the names, numbers and units to look out for.
 
-**This piece**, **Add photos from this computer** and **Before you leave**, the check that everything is saved, are in the settings menu at the top right.
+**This piece** and **Before you leave**, the check that everything is saved, are in the settings menu at the top right. **Add photos from this computer** is under More (…) on the Capture
+screen, and what is done to all pages of a piece, such as **Re-detect all pages**, is under the … beside **Pages** in Review.
 
 ## How to take good photos
 
-Eight steps. PageTurner shows them the first time it is opened, and again from the settings menu (**How to take good photos**).
+Eight steps, also at the top of the help (**F1**) and on the Capture screen before the first photo.
 The one that helps most is step 2, the plain paper between the pages.
 
 ### 1. Put the phone on a stand, straight above the table
@@ -357,7 +358,7 @@ Photos go to the save folder (default
 | `capture_log.csv` | one line for every photo taken. While it is open in Excel, new lines wait in `capture_log_waiting.csv` |
 
 With a backup folder set, the pages, photos, notes, corrections and translations are copied there too. Errors are written to
-`%LOCALAPPDATA%\PageTurner\pageturner.log` (settings menu, **Show the log of errors**); it never holds the text of your pages.
+`%LOCALAPPDATA%\PageTurner\pageturner.log` (**Show the log of errors**, at the bottom of the help); it never holds the text of your pages.
 
 ## Running the tests
 

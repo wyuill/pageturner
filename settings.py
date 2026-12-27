@@ -10,7 +10,7 @@ CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as yo
 SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
-                "deep_read_dir", "viewfinder_rect", "photo_guide_seen", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
+                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
                 "deep_read_speeds", "deep_read_graphics", "ocr_seconds")
 DEFAULTS = {
     "adb_path": "adb",
@@ -82,7 +82,6 @@ DEFAULTS = {
     "wait_for_whole_page": True,   # auto mode: hold the shutter while the live view shows the page cut off
     "viewfinder_rect": None,       # l, t, r, b fractions of the phone screen holding the 4:3 camera picture
     "view_rotation": 0,            # rotate the live view (0/90/180/270) to match how you see the book
-    "photo_guide_seen": False,     # the guide to taking photos opens by itself the first time
     "window_geometry": "",
     "find_similar": True,          # the Find box in Review and the big viewer also finds similar spellings
     "live_ratio": 0,               # shape of the camera picture last time, so the panels start the right size

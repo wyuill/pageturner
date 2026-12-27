@@ -275,7 +275,7 @@ class Engine:
         try:
             self._backup_copy(path, prefix, sub)
         except Exception as e:
-            self.info(f"Backup of {Path(path).name} failed ({e}). 'Back up now' in the menu will retry it.", "check")
+            self.info(f"Backup of {Path(path).name} failed ({e}). 'Back up now' in Settings will retry it.", "check")
 
     # ------------------------------------------------------------ retake / approve / discard
     def spread_pair(self, n):
@@ -946,7 +946,7 @@ class Engine:
             (special[job[0]](*job[1:]) if job[0] in special else self.finish(*job))
         except Exception as e:
             if job[0] == "__renamed__":
-                self.info(f"Page {job[2]} could not be given its new number in the backup folder ({e}). 'Back up now' in the menu puts it right.", "check")
+                self.info(f"Page {job[2]} could not be given its new number in the backup folder ({e}). 'Back up now' in Settings puts it right.", "check")
             elif job[0] in special:
                 self.info(f"Could not redo {'the split' if job[0] in ('__split__', '__join__') else 'the crop'} of page {job[2]}: {e}. "
                           "The page is unchanged.", "problem")

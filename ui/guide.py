@@ -63,7 +63,7 @@ APP = (
       "Turn the <b>Crop</b> off and on, <b>Retake</b> the page, or <b>Keep</b> it as it is.",
       "Show only the pages <b>To retake</b>, <b>To check</b>, or with <b>Matches</b>.")),
     ("Review", "app-4-text.png", "Find words, correct the text, add notes",
-     ("<b>Find</b> a word in this piece. Fuzzy also finds similar spellings, as old print and handwriting are often misread.",
+     ("<b>Find</b> a word in this piece. The \u2026 button beside it chooses similar spellings or exact, and the piece or just this page.",
       "<b>Correct</b> the text where it was read wrongly. Search and lists then use your version.",
       "<b>Notes</b>: write about the page, and add tags to find it by.",
       "<b>Cite</b> copies a reference to this page, ready to paste.")),

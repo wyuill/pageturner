@@ -5,6 +5,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QMenu, QPushButton, QSpinBox, QToolButton, QWidget
 
+import waiting
 from ui import icons, theme
 from ui.split_dialog import split
 from ui.widgets.common import plain
@@ -99,6 +100,7 @@ def _divider():
 class ActionBar(QFrame):
     focus_book = Signal()
     adjust_crop = Signal()
+    add_photos = Signal()
 
     def __init__(self, ctl, parent=None):
         super().__init__(parent)
@@ -140,9 +142,8 @@ class ActionBar(QFrame):
         self.more.setMinimumSize(44, 42)
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.more.setToolTip("More fixes for the selected page: rotate, crop, find the edges again, read again, discard")
+        self.more.setToolTip("<b>More</b><br>For the selected page: adjust the crop, find the edges again, split it, read it again. For the piece: add photos you already have.")
         m = QMenu(self.more)
-        m.addAction(icons.icon("rotate"), "Rotate 90\u00b0", lambda: ctl.rotate(ctl.sel)).setToolTip("Turn the page a quarter turn clockwise")
         m.addAction(icons.icon("crop"), "Adjust crop\u2026", self.adjust_crop.emit)
         m.addAction(icons.icon("sync"), "Find the edges again", lambda: ctl.recrop(ctl.sel))
         m.addAction(icons.icon("expand"), "Crop to the whole open file", lambda: ctl.recrop(ctl.sel, whole_file=True))
@@ -150,8 +151,13 @@ class ActionBar(QFrame):
         self.join = m.addAction(icons.icon("page1"), "Make it one page again", lambda: ctl.join_page(ctl.sel))
         m.aboutToShow.connect(lambda: (self.split.setVisible(ctl.can_split(ctl.sel)), self.join.setVisible(ctl.can_join(ctl.sel))))
         m.addAction(icons.icon("text"), "Read the text again", lambda: ctl.reread(ctl.sel))
+        of_page = [a for a in m.actions() if not a.isSeparator()]
         m.addSeparator()
-        m.addAction(icons.icon("delete"), "Discard page  (Del)", lambda: ctl.discard(ctl.sel))
+        self.add = m.addAction(icons.icon("photo"), "Add photos from this computer\u2026", self.add_photos.emit)
+        self.copy_left = m.addAction(icons.icon("phone"), "Copy photos not saved yet", lambda: ctl.copy_again())
+        m.aboutToShow.connect(lambda: [a.setEnabled(ctl.sel in ctl.pages) for a in of_page])
+        m.aboutToShow.connect(lambda: (self.add.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting),
+                                       self.copy_left.setVisible(bool(waiting.everywhere(ctl.cfg["base_dir"])))))
         m.setToolTipsVisible(True)
         self.more.setMenu(m)
         row.addWidget(self.more)
@@ -263,7 +269,7 @@ class ActionBar(QFrame):
         self.retake.setEnabled(has_pages and k not in ("problem", "retake_shoot", "retake_wait"))
         # any warning on the selected page can be cleared here, including "hard to read" / "maybe match"
         self.keep.setEnabled(bool(sel) and self.ctl.tile_level(sel) in ("problem", "check"))
-        self.more.setEnabled(bool(sel))
+        self.more.setEnabled(bool(sel or self.ctl.eng.prefix))          # photos can be added to an empty piece
         busy = self.ctl.crop_wanted.get(self.ctl.sel) if sel else None       # not None: being done now
         self.crop.setEnabled(bool(sel) and bool(sel["original"]) and busy is None)
         self.crop.setChecked(bool(sel) and bool(sel["cropped"] if busy is None else busy))

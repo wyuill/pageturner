@@ -259,6 +259,7 @@ class Filmstrip(QListView):
                               QListView.SelectionMode.SingleSelection)
         self.setMouseTracking(True)
         self.shown = 0                            # the page last scrolled to
+        self.own_drag = not grid                  # see touch_scroll.py
         self._from = None                         # [mouse x, scroll position, dragging yet] while the button is down on the strip
         if not grid:
             self.setFixedHeight(size.height() + 16)

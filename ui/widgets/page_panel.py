@@ -475,8 +475,9 @@ class PageDialog(QDialog):
         self.text.line_shown.connect(self._line)
         self.finished.connect(lambda _r: self.text.flush())
         self.notes = NotesPanel(ctl, self.view)
-        rl.addWidget(text_and_notes(self.text, self.notes, (self.text.edit_button("Correct"), self.text.copy_button("Copy text"), small_button(
-            "cite", "Cite", "Copy a citation for this page, ready to paste (Ctrl+Shift+C)", self.cite))), 1)
+        self.tabs = text_and_notes(self.text, self.notes, (self.text.edit_button("Correct"), self.text.copy_button("Copy text"), small_button(
+            "cite", "Cite", "Copy a citation for this page, ready to paste (Ctrl+Shift+C)", self.cite)))
+        rl.addWidget(self.tabs, 1)
         split.addWidget(right)
         split.setSizes([700, 420])
         split.setStretchFactor(0, 3)

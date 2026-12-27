@@ -1,16 +1,16 @@
 """Main window: header (logo, piece, tabs, menu), the status banner, and the workspaces."""
 import re
 
-from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
-import waiting
 from pages import half, ranges
 from settings import VERSION, save_cfg
 from ui import icons, theme
+from ui.guide import Guide
 from ui.help_dialog import HelpDialog
 from ui.settings_dialog import SettingsDialog
 from ui.widgets.banner import Banner
@@ -115,35 +115,9 @@ class MainWindow(QMainWindow):
         menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         m = QMenu(menu_btn)
         m.addAction("Settings\u2026", self.open_settings)
-        self.piece_action = m.addAction("This piece\u2026", self._piece_settings)
-        self.redetect_action = m.addAction("Re-detect all pages\u2026", self._redetect)
-        self.undo_redetect_action = m.addAction("Undo re-detect", ctl.undo_redetect)
-        self.split_action = m.addAction("Split pages that look like two\u2026", self._split_suggested)
-        self.update_action = m.addAction("Bring pages up to date\u2026", self._up_to_date)
-        m.aboutToShow.connect(lambda: [a.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting) for a in
-                                       (self.piece_action, self.redetect_action, self.undo_redetect_action, self.update_action)])
-        m.aboutToShow.connect(lambda: self.split_action.setEnabled(bool(ctl.suggested()) and not ctl.redetecting))
-        m.addSeparator()
-        m.addAction("Load word list (CSV)\u2026", self._load_words)
-        m.addAction("Load file list (Excel)\u2026", self._load_files)
-        m.addAction("Save blank word list and file list templates\u2026", self._save_templates)
-        m.addSeparator()
-        self.add_action = m.addAction("Add photos from this computer\u2026", self._add_photos)
-        self.copy_action = m.addAction("Copy photos not saved yet", lambda: ctl.copy_again())
-        m.aboutToShow.connect(lambda: (self.add_action.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting),
-                                       self.copy_action.setEnabled(bool(ctl.eng.prefix) and bool(waiting.everywhere(ctl.cfg["base_dir"])))))
-        m.addSeparator()
-        m.addAction("How to take good photos\u2026", self.photo_guide)
-        m.addAction("How to use PageTurner\u2026", lambda: self.photo_guide("app"))
-        m.addAction("Open camera on phone", ctl.launch_camera)
-        m.addAction("Test the shutter", ctl.test_shutter)
-        m.addAction("Read text on unread pages", lambda: ctl.ocr_backlog())
-        m.addAction("Back up now", ctl.sync_backup)
-        self.leaving_action = m.addAction("Before you leave\u2026", self._leaving_check)
-        m.aboutToShow.connect(lambda: self.leaving_action.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting))
-        m.addAction("Copy citation\tCtrl+Shift+C", self.copy_citation)
-        m.addAction("Open the piece's folder", ctl.open_folder)
-        m.addAction("Show the log of errors", self._show_log)
+        here = [m.addAction("This piece\u2026", self._piece_settings), m.addAction("Open the piece's folder", ctl.open_folder),
+                m.addAction("Before you leave\u2026", self._leaving_check)]
+        m.aboutToShow.connect(lambda: [a.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting) for a in here])
         menu_btn.setMenu(m)
         hl.addWidget(menu_btn)
         help_btn = QPushButton()
@@ -321,16 +295,6 @@ class MainWindow(QMainWindow):
             if hasattr(ws, "actions"):
                 ws.actions._load()
 
-    def _load_words(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Word list", "", "CSV (*.csv);;All files (*.*)")
-        if p:
-            self.ctl.load_word_list(p)
-
-    def _load_files(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Order plan spreadsheet", "", "Excel (*.xlsx);;All files (*.*)")
-        if p:
-            self.ctl.load_file_list(p)
-
     def _add_photos(self):
         """Photos taken with another camera, or before PageTurner was used."""
         files, _ = QFileDialog.getOpenFileNames(self, "Photos to add as new pages", "", "Photos (*.jpg *.jpeg *.png *.tif *.tiff)")
@@ -345,28 +309,7 @@ class MainWindow(QMainWindow):
                                 + "They are cropped, checked and read like any other page. The files themselves are left as they are.") == QMessageBox.StandardButton.Yes:
             self.ctl.add_photos(files)
 
-    def _save_templates(self):
-        import shutil
-        from pathlib import Path
-        d = QFileDialog.getExistingDirectory(self, "Save the templates in which folder?")
-        if not d:
-            return
-        app = Path(__file__).resolve().parent.parent
-        done = []
-        for name in ("word_list_template.csv", "file_list_template.xlsx"):
-            src, dst = app / name, Path(d) / name
-            if src.exists():
-                if dst.exists() and dst.resolve() != src.resolve():
-                    dst = dst.with_name(dst.stem + "_new" + dst.suffix)
-                if dst.resolve() != src.resolve():
-                    shutil.copy2(src, dst)
-                done.append(dst.name)
-        self.toast.show_message(f"Saved {' and '.join(done)}. Fill them in, then use Load from this menu.")
-
-    def photo_guide(self, which="photos"):
-        from ui.guide import Guide
-        self.ctl.cfg["photo_guide_seen"] = True
-        save_cfg(self.ctl.cfg)
+    def open_guide(self, which="photos"):
         Guide(which, self).exec()
 
     def quick_start(self):
@@ -405,13 +348,10 @@ class MainWindow(QMainWindow):
             QApplication.clipboard().setText(text)
             self.toast.show_message(f"Copied: {text}")
 
-    def _show_log(self):
-        import applog
-        if not (applog.path().exists() and QDesktopServices.openUrl(QUrl.fromLocalFile(str(applog.path())))):
-            self.toast.show_message(f"The log is {applog.path()}, but it could not be opened")
-
     def _find(self):
-        if self.current == 1:
+        if self.current == 0:
+            self.workspace("Capture").open_find()
+        elif self.current == 1:
             self.workspace("Review").find.focus()
         else:
             self.show_workspace(2)

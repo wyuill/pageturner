@@ -269,7 +269,7 @@ class Changing:
     def _redetected(self, count, total):
         self._redone()
         self._log(f"Edges found again on {count} photo(s)" + (f" of {total}. You stopped it: the others are as they were" if self.stop_redetect else "")
-                  + ". Undo is in the settings menu.", "ok")
+                  + ". Undo is in Review, in the \u2026 menu beside Pages.", "ok")
         self.redetect_done.emit(count)
 
     def undo_redetect(self):

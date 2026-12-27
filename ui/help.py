@@ -50,10 +50,10 @@ p, li {{ font-size: 12.5pt; line-height: 140%; }}
 still the same page the outline turns <b style='color:{L['check'][0]}'>amber</b>, and Auto waits up to 8 seconds before it takes it again. Both can be changed in Settings, Automatic photos.</p>
 <a name='lost'></a><h3>Photos that are still on the phone</h3>
 <p>Every photo is noted down as soon as it is taken, and copied from the phone a moment later. If that goes wrong, because the cable came loose, the disk is full or PageTurner
-was closed, its page is <b>red</b> and keeps its number, also after a restart. Plug the phone in and unlock it: the photos are then copied by themselves. Or press <b>Copy it again</b>.
+was closed, its page is <b>red</b> and keeps its number, also after a restart. Plug the phone in and unlock it: the photos are then copied by themselves. Or press <b>Copy it again</b>, or for all of them <b>&middot;&middot;&middot; More</b>, <b>Copy photos not saved yet</b>.
 <b>Don't delete photos from the phone until <a href='#leaving'>Before you leave</a> says that all are saved.</b></p>
 <p><b>Closing.</b> If photos are still being copied, PageTurner asks whether to save them first. If you close anyway, they are copied the next time.</p>
-<p><b>Photos you already have</b>, from another camera or from before, can be added as new pages: &#9881; menu, <b>Add photos from this computer&hellip;</b> They are copied; the files
+<p><b>Photos you already have</b>, from another camera or from before, can be added as new pages: <b>&middot;&middot;&middot; More</b> on the Capture screen, <b>Add photos from this computer&hellip;</b> They are copied; the files
 themselves are not touched.</p>
 
 <a name='photos'></a><h2>Taking better photos</h2>
@@ -83,6 +83,7 @@ word-list words before you take the photo ({_tag('hit', 'FOUND')}). The test use
 in brackets. <b>Copy</b> (the two sheets) copies the text, and the pencil <a href='#correct'>corrects</a> it. The pills are the word-list terms found, with how many
 times, e.g. <span style='background:{L['hit'][0]}; color:{theme.on('hit')}'>&nbsp;&#9733; Smith (3)&nbsp;</span>. Click a pill to
 jump to the next place it was found; it is outlined on the photo too. If there are many pills they scroll on their own.</td></tr>
+<tr><td><b>Magnifying glass</b><br>and <b>&middot;&middot;&middot;</b></td><td>Beside <b>Page text</b>: correct or copy the text, cite the page, notes and tags. The magnifying glass beside it finds a word.</td></tr>
 <tr><td><b>Activity</b></td><td>Everything that has happened, newest at the bottom. Click a line to see all of it and to show
 that page.</td></tr>
 <tr><td><b>Page strip</b></td><td>Every page saved. Click one to show it. Scroll with the wheel or two fingers, or drag the pictures along. The <b>to retake</b> and <b>to check</b> buttons jump to
@@ -98,7 +99,7 @@ the next page that needs you.</td></tr>
 <tr><td><b>Keep</b></td><td>The warning on the selected page is wrong or doesn't matter: clear it (K).</td></tr>
 <tr><td><b>Crop</b></td><td>Blue when the selected page is cropped. If the crop cut something off, press it to use the whole photo; press it again to crop.
 Corners you set by hand (More, Adjust crop) come back too.</td></tr>
-<tr><td><b>&middot;&middot;&middot; More</b></td><td>Rotate, adjust the crop, find the edges again, split into two pages or make one page of them again, read the text again, discard the page.</td></tr>
+<tr><td><b>&middot;&middot;&middot; More</b></td><td>Adjust the crop, find the edges again, split into two pages or make one page of them again, read the text again. To turn the page use the button above it; to discard it, Del or a right-click on it in the strip. Also for the piece: add photos you already have, and copy those not saved yet.</td></tr>
 <tr><td><b>Auto / Space</b></td><td>Take photos by themselves when the page is still, or only when you press Space.</td></tr>
 <tr><td><b>1 page, 2 L/R, 2 T/B</b></td><td>One page per photo, two pages side by side (an open book, split into left and right), or two
 pages stacked (split into top and bottom). If you chose <b>Split them for me</b> in Settings there is also <b>1 or 2</b>: see <a href='#two'>Two pages in one photo</a>.</td></tr>
@@ -217,8 +218,8 @@ them back. They are searched by Analysis and listed in <b>notes.csv</b>. To put 
 <a name='find'></a><h2>Find and highlight</h2>
 <p>The <b>highlight</b> button (a pen; key <b>H</b>) has three settings: <b>all</b> (text read, not read, and matches), <b>matches</b> only, and
 <b>none</b> (just the photo).</p>
-<p><b>Find</b> (Ctrl+F in Review and the big viewer) outlines every hit on the photo and in the text, shows &ldquo;3 of 7&rdquo;,
-and steps through them with the arrows or Enter, across the whole piece or one page. The big viewer starts with the page you opened. <b>Fuzzy</b> also finds words read with
+<p><b>Find</b> (Ctrl+F in Capture, Review and the big viewer; the magnifying glass in Capture) outlines every hit on the photo and in the text, shows &ldquo;3 of 7&rdquo;,
+and steps through them with the arrows or Enter, across the whole piece or one page. The <b>&middot;&middot;&middot;</b> button beside it chooses this page or the whole piece, and similar spellings or exactly what you type. The big viewer starts with the page you opened. <b>Similar spellings</b> also finds words read with
 small mistakes or that sound alike (Smith / Smyth); turn it off for exact words only.</p>
 <p><b>New words:</b> select a word in the page text and right-click. <i>Highlight on this piece</i> marks it on every page of the
 piece; <i>Add to the word list</i> also writes it into your CSV (close it in Excel first).</p>
@@ -242,7 +243,7 @@ fast reader cannot read. If it leaves out something you need, use More, <b>Crop 
 in <b>This piece&hellip;</b>.</p>
 <p><b>Level lines.</b> Writing is often not square to its paper. Once a page has been read it is turned so that the lines are level (if
 they all slope the same way). This can be turned off in Settings. Corners you set by hand are left exactly as you set them.</p>
-<p><b>Re-detect all pages&hellip;</b> (&#9881; menu) finds the edges again from the original photos, showing before and after
+<p><b>Re-detect all pages&hellip;</b> (Review, the <b>&middot;&middot;&middot;</b> beside <b>Pages</b>) finds the edges again from the original photos, showing before and after
 first. Notes, tags, pins, rotation, picture settings, match decisions and hand-set crops are kept, and <b>Undo re-detect</b>
 puts the pages back (until PageTurner is closed; pages you have changed since are left as they are).</p>
 
@@ -250,7 +251,7 @@ puts the pages back (until PageTurner is closed; pages you have changed since ar
 <p>When every photo shows two pages, choose <b>2 L/R</b> or <b>2 T/B</b> on the Capture screen and each is split as it is taken. If you forget, or only some do:</p>
 <ul>
 <li><b>PageTurner tells you.</b> When a photo taken as one page turns out to hold two, it gets an amber warning, and Review asks. <b>Split it</b> cuts it where
-the pages meet; <b>Choose where&hellip;</b> lets you drag the line; <b>It is one page</b> stops it asking. To do all of them at once: &#9881; menu, <b>Split pages that look
+the pages meet; <b>Choose where&hellip;</b> lets you drag the line; <b>It is one page</b> stops it asking. To do all of them at once: the <b>&middot;&middot;&middot;</b> beside <b>Pages</b>, <b>Split pages that look
 like two&hellip;</b> Pages from before this was added are looked at when you open the piece.</li>
 <li><b>Or it splits them itself.</b> Choose <b>Split them for me</b> in Settings (Two pages in one photo). The page buttons then start with <b>1 or 2</b>: PageTurner
 tells. Pressing <b>1 page</b>, <b>2 L/R</b> or <b>2 T/B</b> overrules it for the photos that follow. A photo is split
@@ -265,7 +266,7 @@ written down stays right. If you cited page 3 itself, say which half you meant. 
 
 <a name='update'></a><h2>Bringing pages up to date</h2>
 <p>When a new version crops better, or reads with newer models, the pages you saved before stay as they were. The activity list says so when you open such a
-piece. &#9881; menu, <b>Bring pages up to date&hellip;</b> shows how many pages were cropped, read or deep read by an older version, and does the ones you tick again in
+piece. In Review, the <b>&middot;&middot;&middot;</b> beside <b>Pages</b>, <b>Bring pages up to date&hellip;</b> shows how many pages were cropped, read or deep read by an older version, and does the ones you tick again in
 the background, for this piece or for every piece. <b>Every page</b> does them all again, whatever made them. Your notes, tags, corrections, match
 decisions and hand-set corners are kept; the old text stays until the new is there. Cropping again can be undone with <b>Undo re-detect</b> until you close PageTurner, reading again cannot.</p>
 <p><b>Cropping every piece again</b> can take hours if you have many pages, and the pages as they were are kept, which takes room: the window says how much. You cannot
@@ -341,7 +342,7 @@ Misread words give odd translations, so check anything you rely on. If you then 
 say <i>changed since</i>, and translating again does (or sends) only those.</p>
 
 <a name='lists'></a><h2>Word list and file list</h2>
-<p>From the &#9881; menu: <b>Save blank word list and file list templates</b>, fill them in, then <b>Load</b> them.</p>
+<p>In Settings, Word list and file list: <b>Save blank lists to fill in</b>, fill them in, then choose them there with <b>Browse</b>.</p>
 <ul>
 <li><b>Word list</b> (CSV): the names and words to look for. <i>Strong</i> terms are {_tag('hit', 'Found')} matches; <i>weaker</i>
     or slightly misspelt ones are {_tag('maybe', 'Maybe')}. Loading a new list re-checks every page at once, without reading them again.</li>
@@ -395,7 +396,7 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 <tr><td><b>N</b></td><td>Go to the next page that needs attention</td></tr>
 <tr><td><b>&larr; &rarr;</b></td><td>Previous / next page</td></tr>
 <tr><td><b>Ctrl+1, 2, 3</b></td><td>Capture, Review, Analysis</td></tr>
-<tr><td><b>Ctrl+F</b></td><td>Find in Review or the big viewer, in this help and in Settings; otherwise search in Analysis</td></tr>
+<tr><td><b>Ctrl+F</b></td><td>Find in Capture, Review or the big viewer, in this help and in Settings; in Analysis, search</td></tr>
 <tr><td><b>H</b></td><td>Highlight: all / matches / none</td></tr>
 <tr><td><b>I</b></td><td>Start an item on this page</td></tr>
 <tr><td><b>Ctrl+E</b></td><td>Export PDF</td></tr>
@@ -409,6 +410,7 @@ archive name and layout in Settings.</td></tr>
 </table>
 
 <a name='touch'></a><h2>Tablets and touch screens</h2>
+<p><b>Swipe</b> up or down anywhere on a list, the page text, Settings or this help to scroll it.</p>
 <ul>
 <li><b>Press and hold</b> any button or tag for a second to see what it does. Holding shows the help without pressing the button.</li>
 <li><b>Tap the &#9432; signs</b> next to panel titles for more help.</li>
@@ -485,7 +487,7 @@ unread pages are read then.</td></tr>
 and holding still help; handwriting is often hard to read whatever you do. For faint or stained pages, try
 <b>Image</b> in Review.</td></tr>
 <tr><td><b>The text is wrong</b></td><td><a href='#correct'>Correct it</a>.</td></tr>
-<tr><td><b>&ldquo;Something went wrong&rdquo;</b></td><td>PageTurner carries on where it can. What happened is written in a log: &#9881; menu, <b>Show the log of errors</b>
+<tr><td><b>&ldquo;Something went wrong&rdquo;</b></td><td>PageTurner carries on where it can. What happened is written in a log: <b>Show the log of errors</b>, at the bottom of this window
 (<i>pageturner.log</i> in <code>%LOCALAPPDATA%\\PageTurner</code>). It holds error messages and file names, not the text of your pages, and is not sent
 anywhere. If you report a problem, the last lines of it help most.</td></tr>
 <tr><td><b>Page read sideways or upside down</b></td><td>The reader turns pages it finds sideways or upside down by itself.

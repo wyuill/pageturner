@@ -1,7 +1,9 @@
 """Settings: one list under headings, with what each one does written beside it. The list on the left goes to a heading, and
 the box at the top shows only the settings that mention what is typed."""
 import os
+import shutil
 import threading
+from pathlib import Path
 
 import cv2
 from PySide6.QtCore import Qt
@@ -178,8 +180,14 @@ class SettingsDialog(QDialog):
         self.base = QLineEdit(c.get("base_dir", ""))
         s.add("Save pages in", _path_row(self.base, "Folder for saved pages"), "Each piece gets its own folder here.")
         self.backup = QLineEdit(c.get("backup_dir", ""))
-        s.add("Backup copy in", _path_row(self.backup, "Backup folder"),
-              "Optional: a second copy of every page, e.g. on a USB drive. Leave empty for none.")
+        row = _path_row(self.backup, "Backup folder")
+        now = QPushButton("Back up now")
+        now.setToolTip("Copy every page that is not in the backup yet, or has another number there")
+        now.setAutoDefault(False)
+        now.setEnabled(bool(c.get("backup_dir")))              # the one that is saved, not what is being typed
+        now.clicked.connect(lambda: (ctl.sync_backup(), now.setEnabled(False), now.setText("Copying\u2026 see Activity")))
+        row.layout().addWidget(now)
+        s.add("Backup copy in", row, "Optional: a second copy of every page, e.g. on a USB drive. Leave empty for none.")
         check(s, "auto_crop", "Flatten and crop each photo to the page edges",
               "Straightens tilted pages and trims away the desk. The photo as taken is always kept in the _originals folder.")
         check(s, "crop_sheet", "In an open file, crop to the one sheet with the writing on it",
@@ -212,7 +220,13 @@ class SettingsDialog(QDialog):
         sh = Combo()
         sh.addItems(["Volume button (recommended)", "Tap the screen"])
         sh.setCurrentIndex(0 if c.get("shutter") != "tap" else 1)
-        add(s, "shutter", "Take photos by", sh, "How PageTurner presses the shutter on the phone.")
+        add(s, "shutter", "Take photos by", sh, "How PageTurner presses the shutter on the phone. To try another choice, save it first.")
+        test = QPushButton("Try the shutter")
+        test.setToolTip("Take one photo on the phone, to see that it works. What happened is in Activity on the Capture screen.")
+        test.setAutoDefault(False)
+        test.clicked.connect(ctl.test_shutter)
+        s.lay.addWidget(test, 0, Qt.AlignmentFlag.AlignLeft)
+        s.rows.append((test, "try test the shutter " + s.title.lower()))
         add(s, "shutter_key", "Button key code", num("shutter_key", 0, 400, 1, 0), "24 = volume up, 27 = camera button.")
         tap = QLineEdit(", ".join(str(v) for v in c.get("shutter_tap", [540, 2400])))
         add(s, "shutter_tap", "Tap position (x, y)", tap, "Screen position of the shutter button, used with \u201cTap the screen\u201d.")
@@ -331,6 +345,11 @@ class SettingsDialog(QDialog):
         # ---- Lists
         s = section("Word list and file list")
         self.words = QLineEdit(c.get("word_list", ""))
+        blank = QPushButton("Save blank lists to fill in\u2026")
+        blank.setAutoDefault(False)
+        blank.clicked.connect(self._save_templates)
+        s.lay.addWidget(blank, 0, Qt.AlignmentFlag.AlignLeft)
+        s.rows.append((blank, "blank empty template word list file list " + s.title.lower()))
         s.add("Word list (CSV)", _path_row(self.words, "Word list", False, "CSV (*.csv)"),
               "Names and words to look for on every page. See word_list_template.csv for the columns.")
         self.files = QLineEdit(c.get("file_list", ""))
@@ -426,6 +445,23 @@ class SettingsDialog(QDialog):
         self.vf_value = r
         self.vf_label.setText(self._vf_text(r))
         self.vf_preview.setVisible(r is not None and not self.vf_preview.pixmap().isNull())
+
+    def _save_templates(self):
+        """The blank word list and file list that come with PageTurner."""
+        d = QFileDialog.getExistingDirectory(self, "Save the templates in which folder?")
+        if not d:
+            return
+        app = Path(__file__).resolve().parent.parent
+        done = []
+        for name in ("word_list_template.csv", "file_list_template.xlsx"):
+            src, dst = app / name, Path(d) / name
+            if src.exists():
+                if dst.exists() and dst.resolve() != src.resolve():
+                    dst = dst.with_name(dst.stem + "_new" + dst.suffix)
+                if dst.resolve() != src.resolve():
+                    shutil.copy2(src, dst)
+                done.append(dst.name)
+        QMessageBox.information(self, "Blank lists", f"Saved {' and '.join(done)}. Fill them in, then choose them here with Browse.")
 
     def _find_vf(self):
         r, scr = self.ctl.find_viewfinder()

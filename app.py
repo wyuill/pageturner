@@ -74,6 +74,8 @@ def main():
     app.setStyleSheet(theme.QSS)
     from ui.touch_help import TouchTips
     app._touch_tips = TouchTips(app)          # press and hold for help on touch screens (no hover there)
+    from ui.touch_scroll import TouchScroll
+    app._touch_scroll = TouchScroll(app)      # and swipe to scroll
     from ui.key_focus import KeyFocus
     app._key_focus = KeyFocus(app, lambda: app._touch_tips.by_key)        # show where the keyboard is
     if a.demo:
@@ -93,8 +95,6 @@ def main():
     else:
         win.showMaximized()
     ctl.start()
-    if not (cfg.get("photo_guide_seen") or cfg.get("last_prefix") or a.demo or a.screenshot):
-        QTimer.singleShot(600, win.photo_guide)              # the very first time
     if a.screenshot:
         def snap():
             win.grab().save(a.screenshot)

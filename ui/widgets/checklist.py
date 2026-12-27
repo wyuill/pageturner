@@ -1,13 +1,14 @@
 """'Ready to start' card shown before the first photo: each item is ticked or has a Fix button."""
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QPushButton, QVBoxLayout
 
 from ui import theme
+from ui.guide import GUIDES
 
 
 class Checklist(QFrame):
     fix = Signal(str)      # "phone", "camera", "book", "page"
-    guide = Signal()
+    guide = Signal(str)    # "photos", "app": see guide.py
 
     ITEMS = (("phone", "Phone connected", "Plug in the USB cable, unlock the phone and tap Allow on the prompt."),
              ("camera", "Camera app open", "The camera app must be open and showing the page."),
@@ -20,16 +21,9 @@ class Checklist(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 12, 22, 10)
         lay.setSpacing(4)
-        top = QHBoxLayout()
         t = QLabel("Ready to start?")
         t.setStyleSheet(f"font-size: 16pt; font-weight: 700; color: {theme.GOLD_HI};")
-        top.addWidget(t, 1)
-        how = QPushButton("How to take good photos")
-        how.setToolTip("Eight steps with pictures: the table, the light, the page and what the colours mean")
-        how.setCursor(Qt.CursorShape.PointingHandCursor)
-        how.clicked.connect(self.guide)
-        top.addWidget(how)
-        lay.addLayout(top)
+        lay.addWidget(t)
         g = QGridLayout()
         g.setVerticalSpacing(2)
         self.rows = {}
@@ -52,6 +46,13 @@ class Checklist(QFrame):
             self.set_state(key, None)
         g.setColumnStretch(1, 1)
         lay.addLayout(g)
+        lay.addSpacing(4)
+        how = QLabel(" &nbsp;\u00b7&nbsp; ".join(f"<a href='{which}' style='color:{theme.GOLD}'>{name}</a>" for which, (name, _steps) in GUIDES.items()))
+        how.setWordWrap(True)
+        how.setStyleSheet("font-size: 12pt;")
+        how.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        how.linkActivated.connect(self.guide)
+        lay.addWidget(how)
         lay.addStretch()
 
     def set_state(self, key, ok):

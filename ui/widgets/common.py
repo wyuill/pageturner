@@ -4,7 +4,7 @@ import re
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QSizePolicy, QToolTip, QVBoxLayout
+from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton, QSizePolicy, QToolButton, QToolTip, QVBoxLayout
 
 from ui import icons, theme
 
@@ -43,6 +43,22 @@ def icon_button(name, tip, cb, checkable=False):
     if cb:
         (b.toggled if checkable else b.clicked).connect(cb)
     return b
+
+
+def more_button(tip, size=18):
+    """A "..." button. Returns (button, its menu)."""
+    b = QToolButton()
+    b.setIcon(icons.icon("more", size=size))
+    b.setIconSize(QSize(size, size))
+    b.setToolTip(tip)
+    b.setAccessibleName(plain(tip))
+    b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    b.setStyleSheet("QToolButton { padding: 3px 7px; min-height: 22px; } QToolButton::menu-indicator { image: none; }")
+    m = QMenu(b)
+    m.setToolTipsVisible(True)
+    b.setMenu(m)
+    return b, m
 
 
 def plain(tip):

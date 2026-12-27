@@ -1,9 +1,10 @@
 """The help window: the help page (help.py) with a find box."""
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QColor, QKeySequence, QShortcut, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextBrowser, QTextEdit,
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QShortcut, QTextCharFormat, QTextCursor
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTextBrowser, QTextEdit,
                                QVBoxLayout)
 
+import applog
 from ui import icons, theme
 from ui.guide import GUIDES, Guide
 from ui.help import help_html
@@ -45,10 +46,14 @@ class HelpDialog(QDialog):
         self.text.setStyleSheet("border: none;")
         self.text.setHtml(help_html())
         lay.addWidget(self.text, 1)
-        close = QPushButton("Close")
-        close.setAutoDefault(False)
-        close.clicked.connect(self.accept)
-        lay.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+        under = QHBoxLayout()
+        for words, fn in (("Show the log of errors", self._show_log), ("Close", self.accept)):
+            b = QPushButton(words)
+            b.setAutoDefault(False)
+            b.clicked.connect(fn)
+            under.addWidget(b)
+        under.insertStretch(1)
+        lay.addLayout(under)
         name_buttons(self)
         self._t = QTimer(self, singleShot=True, interval=200, timeout=self.find)
         self.q.textChanged.connect(lambda _t: self._t.start())
@@ -63,6 +68,11 @@ class HelpDialog(QDialog):
             self.find() if self._t.isActive() else self.step(-1 if back else 1)
             return
         super().keyPressEvent(e)
+
+    def _show_log(self):
+        path = applog.path()
+        if not (path.exists() and QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))):
+            QMessageBox.information(self, "The log", f"There is nothing in the log yet. It is kept in {path}" if not path.exists() else f"The log could not be opened. It is {path}")
 
     def find(self):
         """Every place the words are, starting from the top."""

@@ -129,9 +129,9 @@ def test_in_capture_it_opens_the_big_viewer(review):
     win.show_workspace(0)
     cap = win.workspace("Capture").text
     cap.show("BOOK", 1)
-    cap.edit_btn.click()
+    cap.edit_btn.menu().actions()[0].trigger()                      # Correct the text...
     d = win.page_dlg
-    assert d.isVisible() and d.text.editing and not cap.editing and not cap.edit_btn.isChecked()
+    assert d.isVisible() and d.text.editing and not cap.editing
     d.text.editor.edits["ocr"].setPlainText("Headquarters")
     d.close()                                                                                  # kept, as when leaving a page
     app.processEvents()

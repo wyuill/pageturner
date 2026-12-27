@@ -52,7 +52,7 @@ class UpToDate:
             self.said_outdated.add(prefix)
             what = " and ".join(w for w in (f"{crop} page{'s were' if crop != 1 else ' was'} cropped" if crop else "",
                                             f"{text} page{'s were' if text != 1 else ' was'} read" if text else "") if w)
-            self._log(f"{what} by an older version of PageTurner or its models. You can do them again: settings menu, Bring pages up to date.")
+            self._log(f"{what} by an older version of PageTurner or its models. You can do them again: Review, \u2026 beside Pages, Bring pages up to date.")
 
     def bring_up_to_date(self, crop=(), text=(), deep=()):
         """Do these pages again (as from outdated()). A page cropped again is read again too, and a page read again is deep read
@@ -145,7 +145,7 @@ class UpToDateDialog(QDialog):
                                   "the hard parts are deep read again, which takes longer. Until it is done you cannot take photos or open another "
                                   "piece, but you can stop it (click the signs at the top right) and do the rest another time. "
                                   f"The old pages are kept, which takes about {max(room, .1):.1f} GB. You can undo it until you close PageTurner (Undo "
-                                  "re-detect, in the settings menu). To see the difference first, use Re-detect all pages.")
+                                  "re-detect, in the same menu). To see the difference first, use Re-detect all pages.")
         self.boxes["text"].setText(f"Read again: {n['text']} page{'s' if n['text'] != 1 else ''}" + (f", read{old}" if old else ""))
         self.tips["text"].setText(f"{eta_text(n['text'] * ctl.ocr_avg)}, in the background. The hard parts are deep read again after that.")
         self.boxes["deep"].setText(f"Only deep read again: {n['deep']} page{'s' if n['deep'] != 1 else ''}" + (f", deep read{old}" if old else ""))

@@ -248,7 +248,7 @@ class Words:
         word = " ".join(word.split())[:80]
         path = self.cfg.get("word_list")
         if not path or not Path(path).exists():
-            self._log("Load a word list first (from the settings menu), then save words to it.", "check")
+            self._log("Choose a word list first (Settings, Word list and file list), then save words to it.", "check")
             return False
         try:
             added = wordlist.append_term(path, word)

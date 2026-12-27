@@ -19,6 +19,7 @@ from ui.widgets.aspect_box import AspectBox
 from ui.widgets.checklist import Checklist
 from ui.widgets.common import OneLine, QueueBar, badge, eta_short, icon_button, info_icon, panel, set_status
 from ui.widgets.filmstrip import Filmstrip
+from ui.widgets.find_bar import FindPopup
 from ui.widgets.image_view import ImageView
 from ui.widgets.phone_chip import PhoneChip
 from ui.widgets.switch import Switch
@@ -108,7 +109,7 @@ class CaptureWorkspace(Workspace):
         self.page.box.set_ratio(ratio)
         self.check = Checklist()
         self.check.fix.connect(self._fix)
-        self.check.guide.connect(lambda: main.photo_guide())
+        self.check.guide.connect(main.open_guide)
         self.page.body.insertWidget(0, self.check)
         self.page.setMinimumWidth(300)
         self.split.addWidget(self.page)
@@ -133,8 +134,13 @@ class CaptureWorkspace(Workspace):
                                f"<span style='background:{mb[0]}; color:{mb[1]}'>&nbsp;maybe&nbsp;</span>"))
         tl.addLayout(th)
         self.text = TextPanel(ctl, stats=True)
-        th.addWidget(self.text.edit_button())
-        th.addWidget(self.text.copy_button())
+        self.finder = FindPopup(ctl, lambda: (ctl.eng.prefix, ctl.sel), self)
+        self.page.find = self.finder.find
+        self.finder.find.go_to.connect(ctl.select)
+        self.finder.find.changed.connect(self._found)
+        self.find_btn = icon_button("search", "Find a word in the text of this piece (Ctrl+F)", self.open_find)
+        th.addWidget(self.find_btn)
+        th.addWidget(self.text.more_menu(("cite", "Copy a citation", main.copy_citation), ("tag", "Notes and tags\u2026", self._open_notes)))
         self.text.set_title(t)
         self.text.hit_focused.connect(self.page.set_focus)
         self.text.edit_elsewhere = lambda reader, line: (self.page.open_dialog(), main.page_dlg and main.page_dlg.text.edit(reader, line))
@@ -147,8 +153,10 @@ class CaptureWorkspace(Workspace):
         self.log.page_clicked.connect(ctl.select)
         self.log.other_page_clicked.connect(lambda prefix, n: main.open_page([(prefix, n)], 0))
         al.addWidget(self.log)
-        self.side.addWidget(tw)
-        self.side.addWidget(aw)
+        self.text.stack.setMinimumHeight(40)
+        for w in (tw, aw):
+            w.setMinimumHeight(96)               # either can be made nearly as tall as the window
+            self.side.addWidget(w)
         self.side.setMinimumWidth(240)
         self.split.addWidget(self.side)
         self.split.setStretchFactor(0, 4)
@@ -164,6 +172,7 @@ class CaptureWorkspace(Workspace):
         # ---------------- action bar
         self.actions = ActionBar(ctl)
         self.actions.focus_book.connect(main.focus_book)
+        self.actions.add_photos.connect(main._add_photos)
         self.actions.adjust_crop.connect(lambda: main.open_review(crop=True))
         root.addWidget(self.actions)
 
@@ -406,6 +415,20 @@ class CaptureWorkspace(Workspace):
         self.page.title.setText(f"Last page \u00b7 {n}" if last else f"Page {n}")
         self.page.show_page(n, keep_focus=True)
         self.text.show_page(n)
+        self.finder.find.page_changed()
+        self._found()
+
+    def _found(self):
+        self.page.redraw()
+        self.text.set_search(self.finder.find.spans(self.ctl.eng.prefix, self.ctl.sel))
+
+    def open_find(self):
+        self.finder.open_under(self.find_btn)
+
+    def _open_notes(self):
+        self.page.open_dialog()
+        if self.main.page_dlg:
+            self.main.page_dlg.tabs.setCurrentIndex(1)
 
     # ------------------------------------------------------------ counts, steps, checklist
     def _deep_there(self):

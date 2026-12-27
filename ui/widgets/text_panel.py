@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QPushButton, QScrol
 from results import all_hits, as_read, corrected
 from search import page_text
 from ui import icons, theme
-from ui.widgets.common import badge, eta_text
+from ui.widgets.common import badge, eta_text, more_button
 from ui.widgets.flow import FlowLayout
 from ui.widgets.text_editor import TextEditor
 
@@ -202,6 +202,15 @@ class TextPanel(QWidget):
         if pg:
             QApplication.clipboard().setText(plain_text(pg))
             QToolTip.showText(self.copy_btn.mapToGlobal(self.copy_btn.rect().bottomLeft()), "Copied the text of this page", self.copy_btn)
+
+    def more_menu(self, *others):
+        """The same in one "..." button, for a narrow panel. others: (icon, words, what it does)."""
+        b, m = more_button("Correct or copy the text, cite the page, or write a note")
+        for icon, words, fn in (("edit", "Correct the text\u2026", self.toggle_edit), ("copy", "Copy the text", self.copy), *others):
+            m.addAction(icons.icon(icon), words, fn)
+        self.edit_btn = self.copy_btn = b            # off while there is no text, like the buttons
+        b.setEnabled(False)
+        return b
 
     # ------------------------------------------------------------ search and words
     def set_search(self, spans):

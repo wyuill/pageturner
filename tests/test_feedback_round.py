@@ -231,7 +231,7 @@ def test_fuzzy_can_be_turned_off_in_review(window):
     find.q.setText("smith")
     find.search()
     assert len(find.hits) == 2
-    find.similar.click()
+    find.similar.trigger()
     assert len(find.hits) == 1 and ctl.cfg["find_similar"] is False
 
 
@@ -262,13 +262,13 @@ def test_popup_searches_the_page_and_cites_any_piece(window):
     ctl.notes.set_setting("OTHER", "reference", "WO 1/2")
     win.open_page([("OTHER", 7), ("BOOK", 1)], 0)
     d = win.page_dlg
-    assert d.find.scope.currentData() == "page"
+    assert d.find.scope == "page"
     d.cite()
     assert app.clipboard().text() == "WO 1/2, image 7"
     d.find.set_scope("piece")
     d.close()
     win.open_page([("BOOK", 1)], 0)
-    assert d.find.scope.currentData() == "page"
+    assert d.find.scope == "page"
     d.close()
 
 
