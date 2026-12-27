@@ -164,7 +164,8 @@ def main():
 
     win.show_workspace(1)
     ctl.select(1)
-    save("app-3-review.png", win, [(rev.next, "top"), (rev.page.view, "in"), (named(rev.page, "Crop"), "top"), (named(rev, "To retake"), "top")])
+    save("app-3-review.png", win, [(rev.next, "top"), (rev.page.view, "in"), (named(rev.page, "Crop"), "top"), (named(rev.page, "Read area"), "top"),
+                                     (named(rev, "To retake"), "top")])
     rev.find.q.setText("Smith")
     settle(20)
     at = rev.find.mapTo(win, QPoint(0, 0))
@@ -214,6 +215,7 @@ def main():
     words = [s.nav.item(i).text() for i in range(s.nav.count())]
     save("app-8-settings.png", s, [(s.q, "end"), (s.backup, "left"), (nav[words.index("Reading the text")], "end"),
                                    (nav[words.index("Word list and file list")].translated(50, 0), "end")])
+    shutil.rmtree(tmp, ignore_errors=True)                                 # what atexit has is not done after this
     os._exit(0)
 
 

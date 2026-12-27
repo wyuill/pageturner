@@ -131,8 +131,9 @@ The documents in the pictures are made up.
 
 1. Go from page to page with the arrows, or the arrow keys.
 2. Scroll to zoom in. Words on your word list are marked. Double-click a spot to look closer.
-3. Turn the **Crop** off and on, **Retake** the page, or **Keep** it as it is.
-4. Show only the pages **To retake**, **To check**, or with **Matches**.
+3. **Crop**: set the corners of the page yourself. The buttons after it take the page again, or keep it as it is.
+4. **Read area**: drag a box round writing that was missed, to have it read.
+5. Show only the pages **To retake**, **To check**, or with **Matches**.
 
 ### Review: Find words, correct the text, add notes
 
