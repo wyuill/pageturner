@@ -15,8 +15,9 @@ GLYPH = {
     "lines": 0xE8E4, "back": 0xE72B, "next": 0xE72A, "whole": 0xE7C3,
     "brightness": 0xE706, "highlight": 0xE7E6, "copy": 0xE8C8, "cite": 0xE9B2, "tag": 0xE8EC, "findings": 0xE70B,
     "people": 0xE716, "translate": 0xE8C1, "minus": 0xE738, "plus": 0xE710, "up": 0xE70E, "down": 0xE70D, "edit": 0xE70F,
+    "bold": 0xE8DD, "italic": 0xE8DB, "list": 0xE8FD, "link": 0xE71B,
 }
-DRAWN = ("page_auto", "page1", "page_lr", "page_tb", "network", "deep", "area")
+DRAWN = ("page_auto", "page1", "page_lr", "page_tb", "network", "deep", "area", "heading", "numbers", "table")
 _font = None
 
 
@@ -71,6 +72,20 @@ def _draw(p, name, col, s):
         p.setPen(QPen(QColor(col), max(1.4, s / 14)))
         for y, to in ((0.41, 0.72), (0.6, 0.56)):
             p.drawLine(QPointF(s * 0.27, s * y), QPointF(s * to, s * y))
+    elif name in ("heading", "numbers"):
+        f = QFont(theme.FONT.split(",")[0].strip('" '))
+        f.setBold(True)
+        f.setPixelSize(round(s * (.8 if name == "heading" else .42)))
+        p.setFont(f)
+        if name == "heading":
+            p.drawText(QRectF(0, 0, s, s), Qt.AlignmentFlag.AlignCenter, "H")
+        for k, y in enumerate((.26, .74)) if name == "numbers" else ():
+            p.drawText(QRectF(0, s * (y - .25), s * .34, s * .5), Qt.AlignmentFlag.AlignCenter, str(k + 1))
+            p.drawLine(QPointF(s * .42, s * y), QPointF(s * .92, s * y))
+    elif name == "table":
+        p.drawRect(QRectF(s * .1, s * .18, s * .8, s * .64))
+        p.drawLine(QPointF(s * .1, s * .4), QPointF(s * .9, s * .4))
+        p.drawLine(QPointF(s * .5, s * .18), QPointF(s * .5, s * .82))
     elif name == "deep":                            # the deep read's diamond
         p.setBrush(QColor(col))
         p.drawPolygon([QPointF(s * 0.5, s * 0.16), QPointF(s * 0.84, s * 0.5), QPointF(s * 0.5, s * 0.84), QPointF(s * 0.16, s * 0.5)])

@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 import backup
+from deep_read import in_place
 from pages import replace_file
 from search import page_text
 
@@ -38,10 +39,24 @@ def detect(text):
     return best if counts[best] >= 4 and counts[best] >= 0.08 * len(words) and counts[best] > 1.2 * rest else ""
 
 
-def segments(lines):
+def shown_text(pg):
+    """The page's text as it is shown: with the deep read in place of what the fast reader made of the same lines."""
+    out = ""
+    for kind, idx in in_place(pg["ocr"], pg.get("deep")):
+        if kind != "under":
+            text = page_text([pg[kind]["lines"][i] for i in idx])[0]
+            out += (" " if out and out.rstrip()[-1:] not in tuple(".!?:;") else "\n" if out else "") + text          # a sentence can go on in the next part
+    return out
+
+
+def same_text(a, b):
+    return _key(a) == _key(b)
+
+
+def segments(pg):
     """The page's text as paragraphs of sentences: [[sentence, ...], ...]."""
     out = []
-    for para in page_text(lines)[0].split("\n"):
+    for para in shown_text(pg).split("\n"):
         # not after an abbreviation or a number ("Lt. Smith", "am 13. Dezember")
         parts = re.split(r"(?<=[^\W\d_]{3}[.!?])\s+(?=[A-ZÀ-Ž0-9])|(?<=[;])\s+", para.strip())
         parts = [p.strip() for p in parts if p.strip()]
@@ -131,7 +146,7 @@ def _file(cfg, prefix, pg):
 
 
 def _key(pg):
-    return hashlib.sha1("\n".join(l["text"] for l in pg["ocr"]["lines"]).encode("utf-8", "replace")).hexdigest()[:16]
+    return hashlib.sha1(shown_text(pg).encode("utf-8", "replace")).hexdigest()[:16]
 
 
 def saved(cfg, prefix, pg):
@@ -143,7 +158,7 @@ def saved(cfg, prefix, pg):
         if d["key"] == _key(pg):
             return {**d, "left": 0}
         known = {s: e for p in d["paragraphs"] for s, e in p if e}
-        paras = [[[s, known.get(s, "")] for s in p] for p in segments(pg["ocr"]["lines"])]
+        paras = [[[s, known.get(s, "")] for s in p] for p in segments(pg)]
         left = sum(not e for p in paras for _s, e in p)
         return {**d, "paragraphs": paras, "left": left} if any(e for p in paras for _s, e in p) else None
     except (OSError, ValueError, KeyError, TypeError):
@@ -170,4 +185,4 @@ def save(cfg, prefix, pg, by, language, paragraphs):
 
 def translate_page(pg, one):
     """[[[original, English], ...], ...] with one(sentence) -> English."""
-    return [[[s, one(s)] for s in para] for para in segments(pg["ocr"]["lines"])]
+    return [[[s, one(s)] for s in para] for para in segments(pg)]

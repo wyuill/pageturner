@@ -25,7 +25,7 @@ def _lines(*texts):
 
 
 def test_segments_do_not_split_after_abbreviations_or_day_numbers():
-    parts = [s for p in tr.segments(_lines("Am 13. Dezember kam Lt. Smith heute. Er blieb zwei Tage.")) for s in p]
+    parts = [s for p in tr.segments({"ocr": {"lines": _lines("Am 13. Dezember kam Lt. Smith heute. Er blieb zwei Tage.")}}) for s in p]
     assert parts == ["Am 13. Dezember kam Lt. Smith heute.", "Er blieb zwei Tage."]
 
 

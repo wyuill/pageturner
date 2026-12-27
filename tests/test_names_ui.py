@@ -8,7 +8,7 @@ def fill(ctl):
     for n, p in {1: page("Capt. J. Smith at 13 Corps 6 June 1944"), 2: page("Major J. Smith 20 June 1944", deep=["Capt. X. Invented"]),
                  3: page("XIII Corps 1 July 1944")}.items():
         ctl.hub.add("BOOK", n, ctl.pages[n]["path"], p["ocr"])
-        ctl.hub.pages[("BOOK", n)]["deep"] = {**p["deep"], "chunks": []}
+        ctl.hub.pages[("BOOK", n)]["deep"] = {"lines": [{**l, "chunk": 0} for l in p["deep"]["lines"]], "chunks": [{"band": [0, 0.97, 1, 1]}]}
     ctl.names.stop()                      # so that only the test runs it
     ctl.names.stopping, ctl.names.tools, ctl.names.gaz, ctl.names.finder = False, "test", None, None
     ctl.names.run_once()

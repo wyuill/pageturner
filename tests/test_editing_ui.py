@@ -28,13 +28,15 @@ def test_correct_save_undo(review):
     app, ctl, _win, r = review
     said = []
     ctl.toast.connect(lambda msg, undo: said.append((msg, undo)))
+    r.find.focus()
+    assert r.find.isVisible()
     r.text.edit_btn.click()
     editor = r.text.editor
     assert r.text.editing and not r.find.isVisible() and editor.edits["ocr"].toPlainText().split("\n") == TEXT
     editor.edits["ocr"].setPlainText("Headquarters\nCapt Smith to Bari")
     QTest.keyClick(editor.edits["ocr"], Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
     app.processEvents()
-    assert not r.text.editing and r.find.isVisible()
+    assert not r.text.editing and r.text.browser.isVisible()
     assert shown(ctl) == ["Headquarters", "Capt Smith to Bari"]
     assert [h["term"] for h in ctl.hub.get("BOOK", 1)["match"]["hits"]] == ["Smith"]           # matched again
     assert "Capt Smith to Bari" in " ".join(r.text.browser.toPlainText().split())
@@ -194,6 +196,8 @@ def test_where_the_keyboard_is(review):
 def test_nothing_is_cut_off_at_1366(review):
     app, ctl, win, r = review
     win.resize(1366, 768)
+    app.processEvents()
+    r.find.focus()
     app.processEvents()
     assert r.find.q.width() >= 200                                                            # room to see what you type
     ctl.cfg["split_spread"] = True

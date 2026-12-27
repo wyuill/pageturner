@@ -5,6 +5,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+import deep_read
 import file_list
 import results
 import search
@@ -180,7 +181,8 @@ class Words:
         """Hits for the search box: on page (prefix, n), or on the whole piece if n is None. Covers the fast
         reader's text, the deep read and your notes and tags. similar: also words spelled a little differently."""
         with self.hub.lock:
-            pages = {k: {"ocr": pg["ocr"]["lines"], "deep": (pg.get("deep") or {}).get("lines", [])}
+            pages = {k: {"ocr": pg["ocr"]["lines"], "deep": (pg.get("deep") or {}).get("lines", []),
+                         "parts": lambda pg=pg: deep_read.in_place(pg["ocr"], pg.get("deep"))}
                      for k, pg in self.hub.pages.items() if k[0] == prefix and n in (None, k[1])}
         for num, texts in self.note_texts(prefix).items():
             if n in (None, num):

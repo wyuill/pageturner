@@ -115,7 +115,7 @@ def test_work_signs_say_what_is_going_on(window):
     work = {w["key"]: w for w in ctl.work_list()}
     assert list(work) == ["crop", "read", "deep", "names", "translate"]
     assert work["read"]["off"] and work["deep"]["off"]           # both are off in this test
-    ctl.translating = (4, 3, 12)
+    ctl.translating = ("BOOK, page 4", 3, 12)
     ctl._second()
     assert win.work.work["translate"]["on"] and "page 4: 3 of 12" in win.work.status()
     win.work.grab()
@@ -204,7 +204,7 @@ def test_page_text_heading_and_copy(window):
     app, ctl, win = window
     ctl.hub.terms = [word_term("Nobody")]
     ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], text("Capt. J. Smith", "13 Corps"))
-    ctl.hub.pages[("BOOK", 1)]["deep"] = {"chunks": [[0, 0, 1, 1]], "lines": [{"text": "written note", "box": [0, 0, 1, 1], "chunk": 0, "conf": 1}]}
+    ctl.hub.pages[("BOOK", 1)]["deep"] = {"chunks": [{"band": [0, .98, 1, 1], "text": "written note"}], "lines": [{"text": "written note", "box": [0, 0, 1, 1], "chunk": 0, "conf": 1}]}
     panel = win.workspace("Capture").text
     ctl.select(1)
     panel.title_lbl.setFixedWidth(1200)
@@ -392,3 +392,34 @@ def test_help_can_be_searched(window):
     d.q.setText("zzzz")
     d.find()
     assert d.count.text() == "none"
+
+
+def test_arrows_to_the_next_possible_match(window):
+    app, ctl, win = window
+    ctl.hub.terms = [{**word_term(w), "strength": "MAYBE"} for w in ("Smith", "Jones")]
+    for n, words in ((1, "Smith Jones"), (2, "nobody"), (3, "Jones")):
+        if n in ctl.pages:
+            ctl.hub.add("BOOK", n, ctl.pages[n]["path"], text(words))
+    win.show_workspace(1)
+    review, last = win.workspace("Review"), max(ctl.pages)
+    bar = review.maybe
+    ctl.hub.add("BOOK", last, ctl.pages[last]["path"], text("Jones"))
+    ctl.select(1)
+    first = bar.term
+    assert not bar.back.isEnabled() and bar.next.isEnabled() and "found only" not in bar.lbl.text()
+    bar.next.click()
+    assert ctl.sel == 1 and bar.term != first and review.text.hits[review.text.focus]["term"] == bar.term        # and shown in the text and on the photo
+    bar.next.click()
+    assert ctl.sel == last and bar.term == "Jones" and not bar.next.isEnabled() and review.text.focus == 0
+    bar.back.click()
+    assert ctl.sel == 1 and bar.term != first
+
+
+def test_the_deep_read_sign_names_the_piece_and_the_page(window, monkeypatch):
+    app, ctl, win = window
+    monkeypatch.setattr(ctl.deep, "pending", lambda prefix=None: 3)
+    monkeypatch.setattr(ctl, "deep_state", lambda: "")
+    monkeypatch.setattr(ctl.deep, "current", ("BOOK", 2))
+    assert "Now on BOOK, page 2" in next(w for w in ctl.work_list() if w["key"] == "deep")["text"]
+    ctl.translating = ("BOOK, page 2", 1, 4)
+    assert "Translating BOOK, page 2: 1 of 4" in next(w for w in ctl.work_list() if w["key"] == "translate")["text"]

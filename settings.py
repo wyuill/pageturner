@@ -67,6 +67,7 @@ DEFAULTS = {
     "find_names": True,            # find people, places, organisations and dates in the background (see name_index.py)
     "names_place_level": "town",   # Network and Search: how near two places must be to count as one (see places.LEVELS)
     "names_date_size": "month",    # Network: how near two dates must be ("day", "week", "month", "quarter", "year")
+    "translate": "manual",         # French and German pages: "manual" (when you ask) or "auto" (by themselves, once they are read)
     "deepl_agreed": False,         # you have been told that DeepL is sent the text of the page
     "word_list": "",
     "file_list": "",

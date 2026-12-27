@@ -8,10 +8,12 @@ import adjust as adj
 from ui import icons, theme
 from ui.split_dialog import split as split_by_hand
 from ui.two_pages import shown_axis
-from ui.widgets.common import more_button
+from ui.widgets.common import more_button, small
 from ui.widgets.filmstrip import Filmstrip
 from ui.widgets.find_bar import FindBar
 from ui.widgets.notes_panel import NotesPanel, text_and_notes
+from ui.widgets.totals import Totals
+from ui.widgets.translate_bar import TranslationPanel
 from ui.widgets.maybe_bar import MaybeBar
 from ui.widgets.image_view import adjusted, load_image, upright_size
 from ui.widgets.photos import photos
@@ -27,11 +29,15 @@ class ReviewWorkspace(Workspace):
     def __init__(self, ctl, main):
         super().__init__(ctl, main)
         self.cropping, self._names_w = False, []
-        root = QHBoxLayout(self)
-        root.setContentsMargins(12, 10, 12, 10)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 8, 12, 10)
+        root.setSpacing(8)
+        self.totals = Totals(ctl)
+        self.totals.go_to.connect(self._go_to)
+        root.addWidget(self.totals)
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setHandleWidth(10)
-        root.addWidget(split)
+        root.addWidget(split, 1)
 
         # ---------------- viewer: the same photo panel as Capture, zoomable, with the % read in its checks
         self.page = PagePanel(ctl, main, "No page", aspect=False, interactive=True, text_checks=True,
@@ -48,9 +54,18 @@ class ReviewWorkspace(Workspace):
         self.next.setToolTip("Next page (\u2192)")
         self.next.clicked.connect(lambda: ctl.step_page(1))
         for b in (self.prev, self.next):
-            b.setStyleSheet("QPushButton { padding-left: 9px; padding-right: 9px; }")
+            small(b)
         head.insertWidget(0, self.prev)
         head.insertWidget(1, self.next)
+        self.page.title.hide()                   # which page it is, is on the photo
+        self._then = None                        # (piece, page) to show once the piece is open
+        self._others_t = QTimer(self, singleShot=True, interval=1500, timeout=self._count_others)
+        ctl.elsewhere.connect(self.totals.refresh)
+        ctl.book_changed.connect(self._opened)
+        for changed in (ctl.pages_changed, ctl.pages_reset, ctl.page_updated, ctl.page_removed):
+            changed.connect(lambda *_: self.totals.soon() if self.showing() else None)
+        ctl.pages_changed.connect(self._others_soon)
+        ctl.text_changed.connect(lambda prefix, _n: self._others_soon() if prefix != ctl.eng.prefix else self.totals.soon() if self.showing() else None)
         self.tools, self._tool_text = [], []
 
         def tool(ic, text, tip, cb):
@@ -58,7 +73,7 @@ class ReviewWorkspace(Workspace):
             b.setIcon(icons.icon(ic))
             b.setToolTip(tip)
             b.setAccessibleName(text)
-            b.setStyleSheet("QPushButton { padding-left: 9px; padding-right: 9px; }")       # room for the names
+            small(b, 9)
             b.clicked.connect(cb)
             head.addWidget(b)
             self.tools.append(b)
@@ -89,8 +104,6 @@ class ReviewWorkspace(Workspace):
             b = QPushButton(text)
             b.setToolTip(tip)
             b.setObjectName(name)
-            if name:
-                b.setMinimumHeight(40)
             b.clicked.connect(fn)
             cb.addWidget(b)
         self.crop_bar.hide()
@@ -150,7 +163,7 @@ class ReviewWorkspace(Workspace):
         self.grid = Filmstrip(ctl, main.thumbs, grid=True)
         self.grid.page_clicked.connect(ctl.select)
         self.fgroup.idClicked.connect(lambda i: self.grid.model_.set_filter(self.fgroup.button(i).property("key")))
-        self.grid.setMinimumHeight(158)        # always room for a whole row of pages
+        self.grid.setMinimumHeight(0)          # so that the text can have nearly all of the height
         gl.addWidget(self.grid)
         self.keep_sel.clicked.connect(self.grid.keep_selected)
         self.tag_sel.clicked.connect(self.grid.tag_selected)
@@ -172,9 +185,10 @@ class ReviewWorkspace(Workspace):
         self.text.set_title(t2)
         self.text.hit_focused.connect(self.page.set_focus)
         self.text.hit_focused.connect(self.maybe.focus_hit)
+        self.maybe.go_to.connect(self.text.show_term)
         self.text.line_shown.connect(self.page.set_line)
         self.page.join(self.text)
-        self.text.editing_changed.connect(lambda on: [w.setVisible(not on) for w in (gw, self.find)])       # room to type in
+        self.text.editing_changed.connect(lambda on: gw.setVisible(not on))       # room to type in
         # "this looks like a cover": only ever a suggestion
         self.cover_bar = QWidget()
         cv = QHBoxLayout(self.cover_bar)
@@ -211,17 +225,22 @@ class ReviewWorkspace(Workspace):
         tv.addLayout(tb)
         self.two_bar.hide()
         tl.addWidget(self.two_bar)
-        self.find = FindBar(ctl, lambda: (ctl.eng.prefix, ctl.sel))
+        self.find = FindBar(ctl, lambda: (ctl.eng.prefix, ctl.sel), closes=True)
         self.find.go_to.connect(ctl.select)
         self.find.changed.connect(self._found)
         self.page.find = self.find
-        tl.addWidget(self.find)
+        self.text.add_find(self.find)
         self.notes = NotesPanel(ctl, self.view)
         self.page.after_draw = self.notes._draw
-        tl.addWidget(text_and_notes(self.text, self.notes, (self.text.edit_button("Correct"), self.text.copy_button(), small_button(
+        self.tabs = text_and_notes(self.text, self.notes, (self.text.edit_button(), self.text.copy_button(), small_button(
             "cite", "", "Copy a citation for this page, or the pages selected above, ready to paste (Ctrl+Shift+C)",
-            main.copy_citation), small_button("findings", "Add to findings", "Write down what you found on this page, about a person, a place or anything else.<br>"
-                                              "Select words in the text first to quote them.", self._add_finding))), 1)
+            main.copy_citation), small_button("findings", "", "<b>Add to findings</b><br>Write down what you found on this page, about a person, a place or anything else.<br>"
+                                              "Select words in the text first to quote them.", self._add_finding)))
+        self.english = TranslationPanel(ctl)
+        self.tabs.addTab(self.english, "Translation")
+        self.english.on_have = lambda have: self.tabs.setTabText(2, "Translation \u25cf" if have else "Translation")
+        tl.addWidget(self.tabs, 1)
+        self.find.asked.connect(lambda: self.tabs.setCurrentIndex(0))
         right.addWidget(gw)
         right.addWidget(tw)
         right.setSizes([420, 300])
@@ -249,6 +268,31 @@ class ReviewWorkspace(Workspace):
         self._filters()
         self._show(self.ctl.sel)
         self._fit_tools()
+        self.totals.refresh()
+        self._others_soon()
+
+    # ------------------------------------------------------------ all pieces together
+    def _others_soon(self):
+        if not self._others_t.isActive():
+            self._others_t.start()
+
+    def _count_others(self):
+        if self.showing() and not self.ctl.count_elsewhere():
+            self._others_t.start()               # still loading, or counting already
+
+    def _go_to(self, piece, n):
+        if piece == self.ctl.eng.prefix:
+            self.ctl.select(n)
+        else:
+            self._then = piece, n                # shown once it is open
+            self.ctl.set_book(piece)
+
+    def _opened(self, prefix):
+        then, self._then = self._then, None
+        if then and then[0] == prefix and self.ctl.page(then[1]):
+            self.ctl.select(then[1])
+        self.totals.refresh()
+        self._others_soon()
 
     def _add_finding(self):
         if self.ctl.page(self.ctl.sel):
@@ -355,21 +399,23 @@ class ReviewWorkspace(Workspace):
         self.next.setEnabled(bool(p))
         self.maybe.show_page(n if p else 0)
         if not p:
-            self.page.title.setText("No page")
+            self.view.caption = ""
             self.page.show_page(0)
             self.text.show_page(0)
             self.notes.show_page(None, 0)
+            self.english.show_page(None)
             self._cover()
             return
         ns = sorted(self.ctl.pages)
         i = ns.index(n) + 1          # short, so it is not cut off: "Page 3 / 40", or "Page 7 (3/40)" after deletions
-        self.page.title.setText(f"Page {n} / {len(ns)}" if i == n else f"Page {n} ({i}/{len(ns)})")
+        self.view.caption = (f"Page {n} / {len(ns)}" if i == n else f"Page {n} ({i}/{len(ns)})")
         self.crop_btn.setEnabled(bool(p.get("original")))
         self.page.show_page(n, keep_focus=True)
         self.text.show_page(n)
         self.find.page_changed()
         self._found()
         self.notes.show_page(self.ctl.eng.prefix, n)
+        self.english.show_page((self.ctl.eng.prefix, n))
         self._cover()
         QTimer.singleShot(0, self._fit_tools)
         if self.adj_bar.isVisible():

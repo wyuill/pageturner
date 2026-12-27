@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
 
 import dates
 import entities
-from results import all_hits
+from deep_read import in_place
+from results import all_hits, only_fast
 from search import page_text, search_pages, sentence_context, span_box
 from ui import icons, theme
 from ui.widgets.filmstrip import ThumbCache
@@ -644,13 +645,16 @@ class FullTextTab(_Tab):
         return self.page_row(i, f"<a href='open:{i}' style='text-decoration:none'><b>Page {n}</b></a><br>{self._text(pg)}")
 
     def _text(self, pg):
-        lines = pg["ocr"]["lines"]
-        out = self._marked(lines, pg["match"]["hits"]) if lines else f"<span style='color:{theme.MUTED}'>No text found.</span>"
-        deep = pg.get("deep") or {}
-        if deep.get("lines"):
-            out += (f"<br><span style='color:{theme.MUTED}'>\u25c6 Deep read of the hard parts (check the photo):</span><br>"
-                    + self._marked(deep["lines"], (pg.get("deep_match") or {}).get("hits", [])))
-        return out
+        out, last = [], []
+        for kind, idx in in_place(pg["ocr"], pg.get("deep")):
+            last, idx = idx, only_fast(pg, last, idx) if kind == "under" else idx
+            if not idx:
+                continue
+            deep, at = kind == "deep", {i: k for k, i in enumerate(idx)}
+            hits = (pg.get("deep_match") or {}).get("hits", []) if deep else pg["match"]["hits"]
+            text = self._marked([pg["deep" if deep else "ocr"]["lines"][i] for i in idx], [{**h, "line": at[h["line"]]} for h in hits if h["line"] in at])
+            out.append(f"\u25c6 {text}" if deep else text if kind == "ocr" else f"<span style='color:{theme.MUTED}'>[{text}]</span>")
+        return "<br>".join(out) or f"<span style='color:{theme.MUTED}'>No text found.</span>"
 
     def _marked(self, lines, hits):
         text, starts = page_text(lines)
@@ -681,10 +685,7 @@ class FullTextTab(_Tab):
             return
         with open(p, "w", encoding="utf-8") as f:
             for n, pg in sorted(ctl.hub.for_prefix(ctl.eng.prefix).items()):
-                f.write(f"===== {ctl.eng.prefix} page {n} =====\n{page_text(pg['ocr']['lines'])[0]}\n\n")
-                if (pg.get("deep") or {}).get("lines"):
-                    f.write(f"--- deep read of the hard parts (check against the photo) ---\n"
-                            f"{page_text(pg['deep']['lines'])[0]}\n\n")
+                f.write(f"===== {ctl.eng.prefix} page {n} =====\n{plain_text(pg)}\n\n")
         self.main.toast.show_message(f"Saved {Path(p).name}")
 
 

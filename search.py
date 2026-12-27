@@ -96,18 +96,59 @@ def span_box(line, a, b):
     return [x0 + (x1 - x0) * fa, y0, x0 + (x1 - x0) * fb, y1]
 
 
+def in_order(parts):
+    """{(reader, line): how manieth it is on the page} (parts: see deep_read.in_place)"""
+    return {at: k for k, at in enumerate(("deep" if kind == "deep" else "ocr", i) for kind, idx in parts for i in idx)}
+
+
+def same_lines(fast, deep, parts):
+    """{place in fast: place in deep} of the lines that both readers read, known by their words (parts: see deep_read.in_place). The deep
+    read's own places are rough: its lines are spread evenly over the area they were read in."""
+    out = {}
+    for (kind, js), (after, under) in zip(parts, parts[1:]):
+        if (kind, after) != ("deep", "under"):
+            continue
+        js = [j for j in js if any(deep[j]["box"])]
+        for i in under:
+            words, spot = fast[i]["text"].lower(), sum(fast[i]["box"])
+            found = [(fuzz.partial_ratio(words, deep[j]["text"].lower(), score_cutoff=75), -abs(sum(deep[j]["box"]) - spot), j)
+                     for j in js if len(words) >= 4 and len(deep[j]["text"]) >= .6 * len(words)]
+            if found and max(found)[0]:
+                out[i] = max(found)[2]
+    return out
+
+
+def place_of(fast, deep, same, j):
+    """Where line j of the deep read is: where the fast reader saw its words (same: see same_lines), or else roughly."""
+    mine, box = [fast[i] for i, k in same.items() if k == j], deep[j]["box"]
+    if not mine:
+        return box
+    long = max(mine, key=lambda l: len(l["text"]))["box"]
+    up = 0 if long[3] - long[1] > 1.5 * (long[2] - long[0]) else 1             # sideways page: the lines are beside each other
+    row = [l for l in mine if long[up] <= (l["box"][up] + l["box"][up + 2]) / 2 <= long[up + 2]]
+    out = [f(l["box"][k] for l in row) for k, f in enumerate((min, min, max, max))]
+    if sum(len(l["text"]) for l in row) < .6 * len(deep[j]["text"]):          # it saw only part of the line
+        out[1 - up], out[3 - up] = min(out[1 - up], box[1 - up]), max(out[3 - up], box[3 - up])
+    return out
+
+
 def find_hits(query, pages, fuzzy=True):
     """Every place the query is found, in reading order, for "3 of 7" style stepping.
-    pages: iterable of (prefix, n, {"ocr": lines, "deep": lines, "notes": [text]}).
+    pages: iterable of (prefix, n, {"ocr": lines, "deep": lines, "notes": [text], "parts": the order they are in, see deep_read.in_place}).
     Returns [{"prefix", "n", "source": "ocr"/"deep"/"note", "line", "a", "b", "box" or None}]."""
     q, plain, out = Query(query, fuzzy), Query(query, False), []
     if not q.q:
         return out
     for prefix, n, parts in sorted(pages, key=lambda p: (p[0], p[1])):
+        here = []
         for source in ("ocr", "deep"):
             for i, line in enumerate(parts.get(source) or []):
-                out += [{"prefix": prefix, "n": n, "source": source, "line": i, "a": a, "b": b,
+                here += [{"prefix": prefix, "n": n, "source": source, "line": i, "a": a, "b": b,
                          "box": span_box(line, a, b)} for a, b in q.find(line["text"])[2]]
+        if here and parts.get("deep") and "parts" in parts:
+            order = in_order(parts["parts"]())
+            here.sort(key=lambda h: (order.get((h["source"], h["line"]), len(order)), h["a"]))
+        out += here
         for i, text in enumerate(parts.get("notes") or []):
             out += [{"prefix": prefix, "n": n, "source": "note", "line": i, "a": a, "b": b, "box": None}
                     for a, b in plain.find(text)[2]]

@@ -202,6 +202,37 @@ def covers(deep, box, rot):
     return any(c["band"][1] <= cy <= c["band"][3] for c in (deep or {}).get("chunks", []))
 
 
+def in_place(ocr, deep):
+    """The page in reading order, with the deep read in place of what the fast reader made of the same part:
+    [("ocr", [lines]), ("deep", [lines]), ("under", [lines])], lines as places in that reader's lines. "under": the fast reader's lines
+    that the deep read before it stands for."""
+    fast, rot, read = ocr.get("lines", []), ocr.get("rotation", "none"), {}
+    for j, l in enumerate((deep or {}).get("lines", [])):
+        if l["text"].strip():
+            read.setdefault(l["chunk"], []).append(j)
+    bands = {k: deep["chunks"][k]["band"] for k in read}
+    up = [to_upright(l["box"], rot) if any(l["box"]) else None for l in fast]
+    mid = [b and ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in up]
+    where = [next((k for k, b in bands.items() if m and b[0] <= m[0] <= b[2] and b[1] <= m[1] <= b[3]), None) for m in mid]
+    at = {}
+    for k, b in sorted(bands.items(), key=lambda t: t[1][1]):              # at its first line, or else before what is lower on the page
+        first = next((i for i, w in enumerate(where) if w == k), None)
+        if first is None:
+            first = next((i for i, m in enumerate(mid) if m and where[i] is None and m[1] > (b[1] + b[3]) / 2), len(fast))
+        at.setdefault(first, []).append(k)
+    out = []
+    for i in range(len(fast) + 1):
+        for k in at.get(i, ()):
+            out.append(("deep", read[k]))
+            if k in where:
+                out.append(("under", [j for j, w in enumerate(where) if w == k]))
+        if i < len(fast) and where[i] is None:
+            if not out or out[-1][0] != "ocr":
+                out.append(("ocr", []))
+            out[-1][1].append(i)
+    return out
+
+
 def chunk_image(img, rot, band, line_h=0):
     """The band cut from the (already adjusted) page photo, turned upright and scaled for the model. line_h: the height of a
     line of writing (of the page)."""

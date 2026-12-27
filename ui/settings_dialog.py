@@ -16,12 +16,14 @@ import deep_read
 import language_models
 import sheets
 import secret
+import translate as tr
 from phone import PhoneError
 from settings import PRIVATE_KEYS, SHARED_PATH, export_cfg, save_cfg
 from ui import theme
 
 LABEL_W = 230
 LISTS = "Word list and file list"
+TRANSLATE = (("manual", "When I ask"), ("auto", "By themselves"))
 TWO_PAGES = (("warn", "Warn me"), ("auto", "Split them for me"), ("off", "Do nothing"))
 
 
@@ -363,6 +365,13 @@ class SettingsDialog(QDialog):
         fn = check(s, "find_names", "Find people, places, organisations and dates in the background",
                    "For Analysis: Entities, Network and searching by meaning. Runs on this computer, when it has nothing else to read.")
         fn.setChecked(bool(c.get("find_names", True)))
+        when = Combo()
+        for key, label in TRANSLATE:
+            when.addItem(label, key)
+        when.setCurrentIndex(max(0, when.findData(c.get("translate", "manual"))))
+        add(s, "translate", "Translate French and German pages", when,
+            "Into English, on this computer (one download, about 225 MB). <b>When I ask</b>: with the button in Review, next to the page text, or in "
+            "Analysis. <b>By themselves</b>: in the background, once a page has been read and deep read, the open piece first.")
         self.deepl = QLineEdit()
         self.deepl.setEchoMode(QLineEdit.EchoMode.Password)
         self.had_key = bool(secret.load("deepl"))
@@ -544,8 +553,12 @@ class SettingsDialog(QDialog):
         c["serial"] = w["serial"].text().strip()
         if c["deep_read_graphics"] and not deep_read.graphics_server(c):
             self.ctl.install_graphics()
-        if c["crop_sheet"] and not sheets.installed(c):
-            self.ctl.install_models(["sheets"])
+        fetch = ["sheets"] if c["crop_sheet"] and not sheets.installed(c) else []
+        if c.get("translate", "manual") != w["translate"].currentData():
+            c["translate"] = w["translate"].currentData()
+            fetch += language_models.missing(c, tr.LOCAL) if c["translate"] == "auto" else []
+        if fetch:
+            self.ctl.install_models(fetch)
         if not save_cfg(c):
             QMessageBox.warning(self, "Settings", "The settings are used now, but could not be written to their file, so they may be gone next time. "
                                 "Is the PageTurner folder being synced or read-only?")

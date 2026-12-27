@@ -112,7 +112,7 @@ class ActionBar(QFrame):
         row.setSpacing(4)
         self.primary = QPushButton()
         self.primary.setObjectName("primary")
-        self.primary.setMinimumHeight(50)
+        self.primary.setProperty("big", True)     # the one to press next
         self.primary.setFixedWidth(240)         # fixed: a longer label must not push the other buttons along
         self.primary.setIconSize(QSize(24, 24))
         self.primary.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -139,7 +139,8 @@ class ActionBar(QFrame):
         self.more = QToolButton()
         self.more.setIcon(icons.icon("more", size=20))
         self.more.setIconSize(QSize(20, 20))
-        self.more.setMinimumSize(44, 42)
+        self.more.setMinimumWidth(44)
+        self.more.setFixedHeight(42)
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.setToolTip("<b>More</b><br>For the selected page: adjust the crop, find the edges again, split it, read it again. For the piece: add photos you already have.")

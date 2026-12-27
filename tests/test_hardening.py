@@ -321,7 +321,7 @@ def test_a_correction_only_asks_for_the_sentences_it_changed(cfg):
     page = lambda *t: {"file": "P_0001.jpg", "ocr": {"lines": [{"text": x, "box": [0.1, 0.1 + 0.2 * i, 0.9, 0.12 + 0.2 * i], "conf": 1} for i, x in enumerate(t)]}}
     a, b = "Le bataillon est parti.", "Il est arrivé à Bari."
     pg = page(a, b)
-    tr.save(cfg, "P", pg, "DeepL", "fr", [[[s, s.upper()] for s in p] for p in tr.segments(pg["ocr"]["lines"])])
+    tr.save(cfg, "P", pg, "DeepL", "fr", [[[s, s.upper()] for s in p] for p in tr.segments(pg)])
     assert tr.known(tr.saved(cfg, "P", pg), "DeepL") == {}                        # all there: asking again does it all again
     have = tr.saved(cfg, "P", page(a, "Il est arrivé à Barletta."))
     assert have["left"] == 1 and tr.known(have, "DeepL") == {a: a.upper()}

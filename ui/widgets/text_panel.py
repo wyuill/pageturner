@@ -12,11 +12,13 @@ from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QTextCursor, QTextDocument
 from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTextBrowser, QToolTip,
                                QVBoxLayout, QWidget)
+from rapidfuzz import fuzz
 
-from results import all_hits, as_read, corrected
-from search import page_text, span_box
+from deep_read import in_place
+from results import all_hits, as_read, corrected, only_fast
+from search import in_order, page_text, place_of, same_lines, span_box
 from ui import icons, theme
-from ui.widgets.common import badge, eta_text, more_button
+from ui.widgets.common import Corner, badge, eta_text, more_button
 from ui.widgets.flow import FlowLayout
 from ui.widgets.image_view import rot_box
 from ui.widgets.text_editor import TextEditor
@@ -45,10 +47,15 @@ def read_level(r, cfg):
 
 
 def plain_text(pg):
-    """All the text of a page, for the clipboard."""
-    text = page_text(pg["ocr"]["lines"])[0]
-    deep = (pg.get("deep") or {}).get("lines")
-    return text + (f"\n\nDeep read of the hard parts (check against the photo):\n{page_text(deep)[0]}" if deep else "")
+    """All the text of a page, as it is shown: for the clipboard and for saving."""
+    out, last = [], []
+    for kind, idx in in_place(pg["ocr"], pg.get("deep")):
+        last, idx = idx, only_fast(pg, last, idx) if kind == "under" else idx
+        if not idx:
+            continue
+        text = page_text([pg["deep" if kind == "deep" else "ocr"]["lines"][i] for i in idx])[0]
+        out.append({"ocr": text, "deep": f"\u25c6 {text}", "under": f"[{text}]"}[kind])
+    return "\n".join(out)
 
 
 def small_button(icon, text, tip, cb):
@@ -120,6 +127,8 @@ class TextPanel(QWidget):
         self.browser.customContextMenuRequested.connect(self._menu)
         self.browser.setStyleSheet(f"selection-background-color: {theme.PICK_C}; selection-color: white;")
         self.browser.selectionChanged.connect(self._picked)
+        self.browser.viewport().installEventFilter(self)
+        self._known = None                           # see _parts()
         self.pick, self._drawing = [], False         # what is selected, as in picks(); the text is being put in the box
         self.editor = TextEditor(ctl)
         self.editor.line_shown.connect(self.line_shown.emit)
@@ -141,6 +150,12 @@ class TextPanel(QWidget):
             if hasattr(ctl, name):
                 getattr(ctl, name).connect(self._words)
         ctl.text_changed.connect(self._changed)
+
+    def add_find(self, bar):
+        """Put a search bar above the text, brought up by a button in its corner."""
+        self.layout().insertWidget(self.layout().indexOf(self.stack), bar)
+        self.corner = Corner("search", "Find a word in the text (Ctrl+F)", bar, self.browser, opened=bar.focus)
+        self.editing_changed.connect(lambda on: bar.close_bar() if on else None)
 
     # ------------------------------------------------------------ correcting
     def edit_button(self, text=""):
@@ -213,6 +228,30 @@ class TextPanel(QWidget):
         pg = self.ctl.hub.get(*self.key) if self.key else None
         return ((pg or {}).get(reader) or {}).get("lines") or []
 
+    def _fast_tip(self, i):
+        """What the fast reader made of the part that line i of the deep read is in."""
+        parts = self._parts()[0]
+        for (kind, deep), (after, idx) in zip(parts, [*parts[1:], ("", [])]):
+            if kind == "deep" and i in deep:
+                lines = [html.escape(self._lines_of("ocr")[k]["text"]) for k in idx] if after == "under" else []
+                more = f"<br>\u2026 and {len(lines) - 25} more lines" if len(lines) > 25 else ""
+                return "<b>Fast read</b><br>" + ("<br>".join(lines[:25]) + more if lines else "Nothing could be read here.")
+        return ""
+
+    def _parts(self):
+        """(the page as deep_read.in_place has it, {line of the fast reader: the same line of the deep read})"""
+        pg = (self.ctl.hub.get(*self.key) if self.key else None) or {"ocr": {}}
+        ocr, deep = pg["ocr"], pg.get("deep")
+        if not self._known or self._known[0] is not ocr or self._known[1] is not deep:
+            parts = in_place(ocr, deep)
+            self._known = ocr, deep, parts, same_lines(self._lines_of("ocr"), self._lines_of("deep"), parts)
+        return self._known[2:]
+
+    def _placed(self, reader, i):
+        """A line, with where it is on the photo."""
+        l = self._lines_of(reader)[i]
+        return l if reader == "ocr" or not any(l["box"]) else {**l, "box": place_of(self._lines_of("ocr"), self._lines_of("deep"), self._parts()[1], i)}
+
     def picks(self):
         """What is selected: [(reader, line, from, to)], as characters of the line's text."""
         cur, out = self.browser.textCursor(), []
@@ -237,54 +276,69 @@ class TextPanel(QWidget):
         now = self.picks()
         if now != self.pick:
             self.pick = now
-            self.picked.emit([span_box(l, a, b) for reader, i, a, b in now if any((l := self._lines_of(reader)[i])["box"])])
+            self.picked.emit([span_box(l, a, b) for reader, i, a, b in now if any((l := self._placed(reader, i))["box"])])
 
     def select(self, first, last):
         """Select from one place to another, each (reader, line, character), and scroll there."""
-        ends, block = {}, self.browser.document().begin()
+        ends, block = {}, self.browser.document().begin()                 # end: where it begins (after a sign put before it), where it ends
         while block.isValid():
             at = self._line_of(block)
             for end in (first, last):
                 if at == end[:2] and at[1] < len(self._lines_of(at[0])):
                     to = places(block.text(), self._lines_of(at[0])[at[1]]["text"])
-                    ends[end] = block.position() + next((k for k, x in enumerate(to) if x >= end[2]), len(to) - 1)
+                    k = next((k for k, x in enumerate(to) if x >= end[2]), len(to) - 1)
+                    ends[end] = block.position() + k + to.count(to[k]) - 1, block.position() + k
             block = block.next()
         cur = self.browser.textCursor()
         cur.clearSelection()
         if first in ends and last in ends:
-            cur.setPosition(ends[first])
-            cur.setPosition(ends[last], QTextCursor.MoveMode.KeepAnchor)
+            forward = ends[first] <= ends[last]
+            cur.setPosition(ends[first][not forward])
+            cur.setPosition(ends[last][forward], QTextCursor.MoveMode.KeepAnchor)
         self.browser.setTextCursor(cur)
 
     def pick_at(self, start, end, rot):
-        """Select what is at a point of the photo (its line), or from there to another point (whole words). Beside the text: nothing."""
+        """Select what is at a point of the photo (its line), or from there to another point (whole words): in the deep read, where there is
+        one, and otherwise in the fast reader's text. Beside the text: nothing."""
         def near(at, box):
             x0, y0, x1, y1 = rot_box(box, rot)
             return max(x0 - at[0], 0, at[0] - x1) + 2 * max(y0 - at[1], 0, at[1] - y1)          # rather on the same line than above it
 
-        def line_at(at, readers):
-            found = [(near(at, l["box"]), reader != "ocr", reader, i) for reader in readers for i, l in enumerate(self._lines_of(reader)) if any(l["box"]) and l["text"]]
-            return min(found, default=None)
+        def line_at(at, reader):
+            found = [(near(at, l["box"]), i) for i, l in enumerate(self._lines_of(reader)) if any(l["box"]) and l["text"].strip()]
+            return min(found, default=(9, None))
 
-        def word_at(at, reader, i):
-            l = self._lines_of(reader)[i]
-            return min((near(at, span_box(l, *m.span())), *m.span()) for m in WORD.finditer(l["text"]))[1:]
+        def word_at(at, reader, i, like=""):
+            l = self._placed(reader, i)
+            return min((-fuzz.ratio(like, m[0].lower(), score_cutoff=70) if like else 0, near(at, span_box(l, *m.span())), *m.span())
+                       for m in WORD.finditer(l["text"]))[2:]
+
+        def find(at):
+            """(how far off, reader, line, from, to) of the word there"""
+            (far, i), (far2, j) = line_at(at, "ocr"), line_at(at, "deep")
+            if i is not None and far <= max(far2, .01) and i in same:         # its place in the deep read is known by its words
+                a, b = word_at(at, "ocr", i)
+                return far, "deep", same[i], *word_at(at, "deep", same[i], self._lines_of("ocr")[i]["text"][a:b].lower())
+            if j is not None and (far2 < far or i in under):
+                return far2, "deep", j, *word_at(at, "deep", j)
+            return (far, "ocr", i, *word_at(at, "ocr", i)) if i is not None else None
         if self.editing:
             return
-        one = line_at(start, ("ocr", "deep"))
+        parts, same = self._parts()
+        under, order = {i for kind, idx in parts if kind == "under" for i in idx}, in_order(parts)
+        one, other = find(start), find(end) if end else None
         if not one or end is None and one[0] > .01:
             self.select(("", 0, 0), ("", 0, 0))
             return
-        reader, i = one[2:]
+        _far, reader, i, a, b = one
         if end is None:
             self.select((reader, i, 0), (reader, i, len(self._lines_of(reader)[i]["text"])))
             return
-        j = line_at(end, (reader,))[3]
-        (a, b), (c, d) = word_at(start, reader, i), word_at(end, reader, j)
-        if (j, c) >= (i, a):
-            self.select((reader, i, a), (reader, j, d))
+        _far, reader2, j, c, d = other
+        if (order[(reader2, j)], c) >= (order[(reader, i)], a):
+            self.select((reader, i, a), (reader2, j, d))
         else:
-            self.select((reader, i, b), (reader, j, c))
+            self.select((reader, i, b), (reader2, j, c))
 
     def _put(self, text):
         """Put the page in the text box. What was selected stays so, if it is still there."""
@@ -342,7 +396,7 @@ class TextPanel(QWidget):
             self.browser.scrollToAnchor("find")
 
     def selected_word(self):
-        return " ".join(self.browser.textCursor().selectedText().split())
+        return " ".join(self.browser.textCursor().selectedText().replace("\u25c6", " ").split())
 
     def _menu(self, pos):
         menu, at = self.browser.createStandardContextMenu(), self._line_at(pos)
@@ -414,6 +468,13 @@ class TextPanel(QWidget):
         return f"\u25c6 Deep read waiting \u00b7 {eta_text(d['eta'])}"
 
     def eventFilter(self, obj, e):
+        if obj is self.browser.viewport():
+            if e.type() != QEvent.Type.ToolTip:
+                return False
+            at = self._line_at(e.pos())
+            tip = self._fast_tip(at[1]) if at and at[0] == "deep" else ""
+            QToolTip.showText(e.globalPos(), tip, self.browser.viewport()) if tip else QToolTip.hideText()
+            return True
         if e.type() == QEvent.Type.Resize:
             self._update_title()
         return False
@@ -460,6 +521,7 @@ class TextPanel(QWidget):
         self.key = (prefix, n)
         if not same:
             self.cursor, self.focus = {}, -1
+            self.browser.verticalScrollBar().setValue(0)
             if self.pick:
                 self.pick = []
                 self.picked.emit([])
@@ -495,14 +557,20 @@ class TextPanel(QWidget):
             return
         m, o = pg["match"], pg["ocr"]
         self.hits = all_hits(pg)                 # the fast reader's matches, then the deep read's
-        groups = {}
-        for i, h in enumerate(self.hits):
+        groups, order = {}, in_order(self._parts()[0])
+        at = lambda i: (order.get(("deep" if self.hits[i].get("deep") else "ocr", self.hits[i]["line"]), 0), self.hits[i]["a"])
+        twice = set()                                             # the same match in what the deep read stands for
+        for (_k, deep), (kind, idx) in zip(self._parts()[0], self._parts()[0][1:]):
+            twice |= set(idx) - set(only_fast(pg, deep, idx)) if kind == "under" else set()
+        for i, h in sorted(enumerate(self.hits), key=lambda t: at(t[0])):          # as they are shown
+            if not h.get("deep") and h["line"] in twice:
+                continue
             g = groups.setdefault(h["term"], {"term": h["term"], "level": "MAYBE", "idx": [], "deep": 0})
             g["idx"].append(i)
             g["deep"] += bool(h.get("deep"))
             if h["strength"] == "HIT":
                 g["level"] = "HIT"
-        self.groups = sorted(groups.values(), key=lambda g: (g["level"] != "HIT", g["idx"][0]))
+        self.groups = sorted(groups.values(), key=lambda g: (g["level"] != "HIT", at(g["idx"][0])))
         self._pills()
         self._stats(m, o)
         self._update_title()
@@ -577,6 +645,13 @@ class TextPanel(QWidget):
         self.cursor[g["term"]] = cur
         self.focus_hit(g["idx"][cur])
 
+    def show_term(self, term):
+        """Go to the first place this term was found on the page."""
+        g = next((g for g in self.groups if g["term"] == term), None)
+        if g:
+            self.cursor[term] = 0
+            self.focus_hit(g["idx"][0])
+
     def focus_hit(self, i):
         self.focus = i if 0 <= i < len(self.hits) else -1
         for k, g in enumerate(self.groups):
@@ -616,10 +691,22 @@ class TextPanel(QWidget):
         pg = self.ctl.hub.get(*self.key)
         if not pg:
             return
-        lines = pg["ocr"]["lines"]
-        out = self._lines_html(lines, [(i, h) for i, h in enumerate(self.hits) if not h.get("deep")],
-                               {li: self.search[("ocr", li)] for li in range(len(lines)) if ("ocr", li) in self.search}, "ocr")
-        if not lines:
+        rows = {}
+        for reader in ("ocr", "deep"):
+            hits = [(i, h) for i, h in enumerate(self.hits) if bool(h.get("deep")) == (reader == "deep")]
+            rows[reader] = lambda idx, reader=reader, hits=hits, **k: self._lines_html(
+                self._lines_of(reader), hits, {li: s for (r, li), s in self.search.items() if r == reader}, reader, idx, **k)
+        out, last = [], []
+        for kind, idx in self._parts()[0]:
+            if kind == "under":                                   # seen by hovering over the deep read; here only what is looked for
+                wanted = {li for r, li in self.search if r == "ocr"} | set(only_fast(pg, last, idx))
+                if 0 <= self.focus < len(self.hits) and not self.hits[self.focus].get("deep"):
+                    wanted.add(self.hits[self.focus]["line"])
+                idx = [li for li in idx if li in wanted]
+            last = idx
+            out += rows["ocr"](idx) if kind == "ocr" else rows["deep"](idx, before="\u25c6 ", style=f"background:{theme.BTN}") if kind == "deep" else \
+                rows["ocr"](idx, before="[", after="]", style=f"color:{theme.MUTED}; font-size:10pt")
+        if not out:
             out.append(f"<p style='color:{theme.MUTED}'>No text was found on this page.</p>")
         out += self._deep_html(pg) + self._left_out_html(pg) + self._lost_html(pg)
         self._put("".join(out))
@@ -646,16 +733,16 @@ class TextPanel(QWidget):
         return [f"<hr><p><b>{len(lost)} of your corrections no longer fit{'s' if len(lost) == 1 else ''}</b>, as this page has been read again and "
                 f"came out differently. Make them again if they are still needed, then <a href='lost:drop'>clear this list</a>.</p>{rows}"]
 
-    def _lines_html(self, lines, hits, found=None, reader="ocr", numbers=None):
+    def _lines_html(self, lines, hits, found=None, reader="ocr", only=(), before="", after="", style=""):
         """Lines as HTML with the given (index, hit) pairs highlighted as clickable links, and the search box's
-        hits (found: {line: [(a, b, current)]}) on top of them. numbers: the lines' places in the reader's text, if not in order."""
+        hits (found: {line: [(a, b, current)]}) on top of them. only: the lines wanted. before, after: signs before the first of them and after the last."""
         by_line = {}
         for i, h in hits:
             by_line.setdefault(h["line"], []).append((i, h))
         fbg, ffg = focus_colours()
         out = []
-        for li, l in enumerate(lines):
-            t = l["text"]
+        for li in only:
+            l, t = lines[li], lines[li]["text"]
             marks = (found or {}).get(li, [])
             spans = [(a, b, None, cur) for a, b, cur in marks]
             spans += [(h["a"], h["b"], (i, h), False) for i, h in by_line.get(li, [])
@@ -680,40 +767,23 @@ class TextPanel(QWidget):
                 pos = b
             parts.append(html.escape(t[pos:]))
             mine = f" <span style='color:{theme.MUTED}'>\u270e</span>" if l.get("edited") else ""
-            out.append(f"<div><a name='line:{reader}:{numbers[li] if numbers else li}'></a>" + "".join(parts) + mine + "</div>")
+            sign, end = before if li == only[0] else "", after if li == only[-1] else ""
+            out.append(f"<div style='{style}'><a name='line:{reader}:{li}'></a>{sign}" + "".join(parts) + mine + f"{end}</div>")
         return out
 
     def _deep_html(self, pg):
-        """The deep read's text of the hard parts, chunk by chunk, after the fast reader's text."""
-        prefix, n = self.key
-        muted = theme.MUTED
-        head = (f"<hr><p style='margin-bottom:2px'><b>\u25c6 Deep read</b> <span style='color:{muted}'>"
-                "of the hard-to-read parts, by a slower reader that is better at handwriting. It can guess wrongly, "
-                "so check it against the photo.</span></p>")
-        if "deep" not in pg:
+        """What to know about the deep read of the page, after its text."""
+        (prefix, n), deep = self.key, pg.get("deep")
+        head = "<hr><p style='color:%s'><b>\u25c6 Deep read</b>%%s</p>" % theme.MUTED
+        if not deep:
             waiting = self.ctl.deep.waiting(prefix, n)
-            if waiting and self.ctl.deep.asked(prefix, n):
-                return [head, f"<p style='color:{muted}'>The area you chose is read next.</p>"]
-            if waiting:
-                return [head, f"<p style='color:{muted}'>{waiting} area(s) waiting; they are read in the background "
-                        "while the fast reader is idle.</p>"]
-            return []
-        deep = pg["deep"]
-        if not deep["chunks"]:
-            return []
-        out = [head]
-        hits = [(i, h) for i, h in enumerate(self.hits) if h.get("deep")]
-        for k, c in enumerate(deep["chunks"]):
-            idx = [li for li, l in enumerate(deep["lines"]) if l["chunk"] == k]
-            if not idx:
-                was = [li for li, l in enumerate(as_read(pg, "deep")["lines"]) if l["chunk"] == k]
-                why = "nothing read" if not was else "left out, see below" if set(was) & set(pg.get("left_out", ())) else "taken out"
-                out.append(f"<p style='color:{muted}'>Area {k + 1}: {why}.</p>")
-                continue
-            sub_lines = [deep["lines"][li] for li in idx]
-            remap = {li: j for j, li in enumerate(idx)}
-            sub_hits = [(i, {**h, "line": remap[h["line"]]}) for i, h in hits if h["line"] in remap]
-            out.append(f"<div style='margin-top:6px; color:{muted}; font-size:9.5pt'>Area {k + 1}</div>")
-            out += self._lines_html(sub_lines, sub_hits, {j: self.search[("deep", li)] for li, j in remap.items()
-                                                          if ("deep", li) in self.search}, "deep", idx)
+            if not waiting:
+                return []
+            return [head % (": the area you chose is read next." if self.ctl.deep.asked(prefix, n) else
+                            f": {waiting} area(s) waiting; they are read in the background while the fast reader is idle.")]
+        out = [head % " of the hard-to-read parts, by a slower reader that is better at handwriting. It can guess wrongly, so check it against the photo. "
+               "Hover over it to see what the fast reader made of the same part."] if deep["lines"] else []
+        none = [k for k, c in enumerate(deep["chunks"]) if c.get("asked") and not any(l["chunk"] == k for l in as_read(pg, "deep")["lines"])]
+        if none:
+            out.append(head % (": nothing could be read in " + ("the area you chose." if len(none) == 1 else f"{len(none)} of the areas you chose.")))
         return out

@@ -42,6 +42,8 @@ def test_search_choices_are_in_a_menu_on_the_same_row(window):
     win.show_workspace(1)
     ctl.select(1)
     find = win.workspace("Review").find
+    find.focus()
+    _app.processEvents()
     assert find.q.placeholderText() == "Find in this piece\u2026" and find.height() < 60
     find.similar.setChecked(True)
     find.q.setText("Smith")
@@ -232,3 +234,45 @@ def test_a_swipe_in_the_activity_list_opens_no_page(finger):
     assert bar.value() > was + 20 and not opened
     at(win, [vp.mapTo(win, QPoint(90, 20))])
     assert len(opened) == 1
+
+
+def test_the_search_bar_comes_and_goes(window):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    app, ctl, win = window
+    ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], text("Sergeant Smith"))
+    win.show_workspace(1)
+    ctl.select(1)
+    r = win.workspace("Review")
+    app.processEvents()
+    button = r.text.corner.buttons[r.text.browser]
+    assert not r.find.isVisible() and button.isVisible()
+    button.click()
+    app.processEvents()
+    assert r.find.isVisible() and not button.isVisible()
+    r.find.q.setText("Smith")
+    r.find.search()
+    assert r.text.search
+    QTest.keyClick(r.find.q, Qt.Key.Key_Escape)
+    app.processEvents()
+    assert not r.find.isVisible() and button.isVisible() and not r.text.search        # what was found goes with it
+    r.tabs.setCurrentIndex(1)
+    win._find()                                                           # Ctrl+F
+    assert r.tabs.currentIndex() == 0 and r.find.isVisible()
+    note = r.notes.note_box
+    r.tabs.setCurrentIndex(1)
+    app.processEvents()
+    assert not any(b.isVisible() for b in note.corner.bar.findChildren(type(button)))
+    note.corner.buttons[note.edit].click()
+    app.processEvents()
+    assert note.corner.bar.isVisible() and not note.corner.buttons[note.edit].isVisible()
+
+
+def test_the_text_in_review_can_have_nearly_all_of_the_height(window):
+    app, ctl, win = window
+    win.show_workspace(1)
+    app.processEvents()
+    parts = win.workspace("Review").grid.parentWidget().parentWidget()
+    parts.setSizes([1, 2000])
+    app.processEvents()
+    assert parts.sizes()[1] > 3 * parts.sizes()[0]
