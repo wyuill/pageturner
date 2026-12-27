@@ -1,0 +1,99 @@
+"""The controller's part for fetching what is not there from the start: language models, the deep reader and the graphics chip's files."""
+import threading
+
+import deep_install
+import language_models
+import sheets
+from settings import save_cfg
+
+
+class Downloads:
+    """Mixed into Controller."""
+
+    def install_models(self, parts):
+        """Download language models in the background."""
+        if self.installing:
+            return
+        self.installing = True
+
+        def go():
+            error = ""
+            try:
+                language_models.install(self.cfg, parts, lambda text, done, total: self.ev.put(
+                    {"type": "busy", "text": text, "done": done, "total": total}))
+            except Exception as e:
+                error = str(e)
+
+            def finished():
+                self.installing = False
+                self.busy.emit("", 0, 0)
+                if "sheets" in parts:
+                    self.cfg["crop_sheet"] = sheets.installed(self.cfg)
+                    save_cfg(self.cfg)
+                    done = "New pages will be cropped to the one sheet with the writing on it."
+                else:
+                    done = "Language models installed."
+                self._log(f"The download did not finish: {error}" if error else done, "check" if error else "ok")
+                self.names.reload_tools()
+                self.models_changed.emit(error)
+            self.ev.put({"type": "call", "fn": finished})
+        threading.Thread(target=go, daemon=True).start()
+
+    def install_deep(self):
+        """Download the deep reader in the background. If it is cut short, it carries on from there the next time."""
+        if self.installing:
+            self._log("Another download is still going on. Try again when it has finished.", "check")
+            return
+        self.installing = True
+        self._log(f"Downloading the deep reader ({deep_install.SIZE_MB / 1000:.1f} GB). You can go on working. If you close PageTurner, start it again from "
+                  "Settings: it carries on where it stopped.")
+
+        def go():
+            error = ""
+            try:
+                deep_install.install(self.cfg, lambda text, done, total: self._stop_download() or self.ev.put(
+                    {"type": "busy", "text": text, "done": done, "total": total}))
+            except Exception as e:
+                error = str(e) or type(e).__name__
+
+            def finished():
+                self.installing, self._deep_found_at, self._deep_there = False, 0.0, False
+                self.busy.emit("", 0, 0)
+                self._log(f"The deep reader is not installed yet: {error}" if error else "The deep reader is installed. Pages are deep read from now on, when "
+                          "the fast reader has nothing to do.", "check" if error else "ok")
+                self.models_changed.emit(error)
+                if not error:
+                    self.deep_backlog()
+            self.ev.put({"type": "call", "fn": finished})
+        threading.Thread(target=go, daemon=True).start()
+
+    def _stop_download(self):
+        if self._stopping:
+            raise OSError("PageTurner was closed")
+
+    def install_graphics(self):
+        """Download what the deep read needs to use the graphics chip, in the background; the option goes off again if it cannot."""
+        if self.installing:
+            self._log("Another download is still going on. Turn the graphics chip on again when it has finished.", "check")
+            self.cfg["deep_read_graphics"] = False
+            return
+        self.installing = True
+
+        def go():
+            error = ""
+            try:
+                language_models.install_graphics(self.cfg, lambda text, done, total: self.ev.put(
+                    {"type": "busy", "text": text, "done": done, "total": total}))
+            except Exception as e:
+                error = str(e) or type(e).__name__
+
+            def finished():
+                self.installing = False
+                self.busy.emit("", 0, 0)
+                if error:
+                    self.cfg["deep_read_graphics"] = False
+                    save_cfg(self.cfg)
+                self._log(f"The deep read cannot use the graphics chip: {error}. It goes on using the processor." if error else
+                          "The deep read will use the graphics chip from the next page.", "check" if error else "ok")
+            self.ev.put({"type": "call", "fn": finished})
+        threading.Thread(target=go, daemon=True).start()

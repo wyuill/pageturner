@@ -396,6 +396,8 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 | `export_pdf.py` | PDF export |
 | `settings.py` | default settings and the app version |
 | `ui/` | the Qt (PySide6) interface |
+| `ui/controller.py`, `ui/control/` | joins the engine and the window. The controller is one object in parts: pages, reading, deep read, capturing, changing, notes, words, downloads |
+| `ui/guide.py` | the two illustrated guides, also used for this page |
 | `tools/` | deep-reader and language-model installers, page-detection scoring and corner marking, and the pictures of the app guide (`draw_guide.py`) |
 | `tests/` | pytest tests |
 
