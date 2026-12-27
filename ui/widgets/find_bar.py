@@ -11,7 +11,7 @@ NARROW = 520                    # pixels
 
 class FindBar(QWidget):
     changed = Signal()              # the hits or the current hit changed: redraw
-    go_to = Signal(int)             # the current hit is on another page: show it
+    go_to = Signal(object)          # the current hit is on another page: show it
 
     def __init__(self, ctl, current, scope="piece", parent=None):
         """current() -> (prefix, n) of the page being shown. scope: "piece" or "page", what is searched to begin with."""

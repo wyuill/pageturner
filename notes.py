@@ -9,7 +9,7 @@ import copy, csv, json, os, shutil, threading, time, uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from pages import load_meta, read_meta, replace_file, update_meta
+from pages import load_meta, page_no, read_meta, replace_file, update_meta
 
 STARTER_TAGS = ("cover", "war diary", "nominal roll", "follow up")
 CSV_COLS = ["piece", "number", "kind", "text", "tags", "item"]
@@ -97,6 +97,8 @@ class NotesStore:
                 return _blank()
             _blocked.discard(p)
             d = {**_blank(), **d}
+            for e in d["pages"].values():
+                e["n"] = page_no(e.get("n")) or 0
             _cache[p] = (stamp, d)
             return d
 
@@ -236,6 +238,44 @@ class NotesStore:
                 for item in d["items"]:
                     if item["id"] in stash.get("moved", []):
                         item["start_uid"] = uid
+
+    # ------------------------------------------------------------ pages split and put together
+    def rename(self, prefix, old, new):
+        """A page has another number. Notes go by the page's id; its number is kept with them for lists."""
+        with self.edit(prefix) as d:
+            for e in d["pages"].values():
+                if e.get("n") == old:
+                    e["n"] = new
+
+    def move_pins(self, prefix, uid, other, n, other_n, belongs):
+        """Give the pins for which belongs(pin) is true to another page."""
+        pins = self.entry(prefix, uid)["pins"]
+        gone = [p for p in pins if belongs(p)]
+        if gone and other:
+            self.update(prefix, uid, n, pins=[p for p in pins if p not in gone])
+            self.update(prefix, other, other_n, pins=self.entry(prefix, other)["pins"] + gone)
+
+    def join(self, prefix, uid, into, n):
+        """Page uid has become part of page `into` (number n): so has everything you added to it."""
+        a, b = self.entry(prefix, into), self.entry(prefix, uid)
+        self.update(prefix, into, n, note="\n\n".join(t for t in (a["note"].strip(), b["note"].strip()) if t), tags=a["tags"] + b["tags"],
+                    pins=a["pins"] + b["pins"], needs_review=a["needs_review"] or b["needs_review"])
+        items = {i["start_uid"]: i["title"] for i in self.items(prefix)}
+        if uid in items and into in items:               # two items cannot start on one page: keep the title of the second
+            self.update(prefix, into, n, note="\n\n".join(t for t in (self.entry(prefix, into)["note"], f"Item: {items[uid]}") if t))
+        with self.edit(prefix) as d:
+            d["pages"].pop(uid, None)
+            text = d["text"].pop(uid, None) or {}
+            if text:
+                mine = d["text"].setdefault(into, {})
+                for reader, fixes in text.items():
+                    mine[reader] = mine.get(reader, []) + fixes
+            taken = any(i["start_uid"] == into for i in d["items"])
+            for item in [i for i in d["items"] if i["start_uid"] == uid]:
+                if taken:
+                    d["items"].remove(item)
+                else:
+                    item["start_uid"] = into
 
     # ------------------------------------------------------------ items within a piece
     def items(self, prefix):

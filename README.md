@@ -15,6 +15,11 @@ pages mention the names, numbers or units you are looking for.
 - **Checks each page.** It finds the page edges, flattens and crops the page, and warns you when a photo is blurry,
   cut off, too dark, has glare, or repeats the last page. A red or amber banner tells you what to fix, with a one-key
   retake.
+- **Crops to one sheet (optional) and levels the lines.** In an open file it can leave out the papers turned over above the page, and
+  the bigger sheet a small one lies on. If another sheet may matter too, the whole file is kept. Slanting lines are levelled.
+- **Splits two pages in one photo.** As it is taken, if you say that every photo shows two; or later, in Review. When a photo taken as one
+  page looks like two, it warns you, or splits it by itself if you choose that in Settings. Page 3 becomes `3_1` and `3_2`, and no other page
+  changes its number.
 - **Reads the text.** A fast reader (RapidOCR) reads each page within seconds of saving it and checks it against your
   **word list** of surnames, army numbers, units and so on. Matches are highlighted on the photo and in the text.
 - **Deep read (optional).** A slower, more accurate reader (Qwen3-VL 2B, run locally by llama.cpp) re-reads the parts
@@ -38,6 +43,8 @@ pages mention the names, numbers or units you are looking for.
   suggestion. Items can be filtered and become PDF bookmarks.
 - **Awkward documents.** A per-piece "loose sheets" mode, per-piece crop setting and warnings to ignore, and
   "Re-detect all pages" with a before-and-after look and undo.
+- **Bring pages up to date.** After an update of PageTurner or its models, crop, read or deep read the pages made by an older version again,
+  in one piece or in all of them (settings menu).
 - **Before you leave.** One check (settings menu) that the backup of every piece is complete and identical, and that
   nothing in the open piece is still to retake, skipped, missing or unread.
 - **Date index.** Analysis → Dates lists every dated entry in date order, e.g. to find a day in a war diary. Show one year,
@@ -50,12 +57,23 @@ pages mention the names, numbers or units you are looking for.
 - **Search by meaning.** *Apulia* also finds Bari, *March 1945* also finds 12.3.45 and *XIII Corps* also finds 13 Corps.
 - **Translation.** French and German into English on your own computer; other languages through DeepL, with your own key.
 - **Cite** (a button beside the page text, or Ctrl+Shift+C). A reference for the page or selected pages, ready to paste into your notes.
-- **What is going on.** Four signs at the top right show reading, the deep read, finding names and translating; hover over
-  them for how much is left and roughly how long.
+- **What is going on.** Five signs at the top right show cropping again, reading, the deep read, finding names and
+  translating; hover over them for how much is left and roughly how long. Click them to stop cropping again.
 - **Export.** It makes a PDF of the piece, plus CSV files of the text and matches that open in Excel.
 
 Everything runs on your own computer, and no page images or text are sent anywhere, with one exception that is off until
 you set it up: if you add a DeepL key and press **Send to DeepL**, the text of that page is sent to DeepL.
+
+## Taking better photos
+
+Ask the reading room staff first what is allowed. These steps cost a little time and save crops to mend and pages to photograph again:
+
+- **Cover the table** with plain paper of a different colour, in strong contrast to your pages. Page edges are found by colour.
+- **Hide the other pages.** Slide a clean blank sheet (A3, say) under the page you are photographing, and lay one over pages turned over
+  beside or above it. Writing on them can show through or be read as part of your page. This takes the most time, so keep it for thin
+  paper and files of loose sheets. Never force a page that is bound or fastened.
+- **Photograph the right way up.** Turned pages are put right by themselves, but that is slower and now and then goes wrong.
+- **Even light**, without shadows or a lamp reflected in the page.
 
 ## What to be careful about
 
@@ -69,6 +87,8 @@ there.** Check the photo before you quote, cite or rule anything out.
 - **Matches and search** look in the text that was read, so a misread name can be missed.
 - **Photo checks and cropping.** Page edges, blur, glare, hands and unturned pages are judged by rules of thumb. A green
   page can still have a fault, and a crop can be wrong. The whole photo is always kept.
+- **Two pages in one photo** are only noticed when there is print on both. In a trial 15 of 20 were, with no false alarms on 78 others.
+- **Splitting a page you have cited:** image 3 is then `3_1` and `3_2`, so say which of the two you meant. All other numbers stay right.
 - **Entities.** Some names are missed, some are wrong, and two people with the same name are put together. Unusual spellings
   stay apart until you combine them.
 - **Places.** Only towns and villages of about 500 people or more are known, not farms, hills, rivers or map references.
@@ -80,6 +100,22 @@ there.** Check the photo before you quote, cite or rule anything out.
   words are translated as they stand.
 - **Citations** use PageTurner's image numbers, not the archive's folio numbers.
 - **Times left** are estimates, learnt from the pages read on your computer.
+
+## Better models
+
+PageTurner is made to run on an ordinary laptop, without the internet and without sending your photos anywhere. So its models are light ones:
+RapidOCR for reading, Qwen3-VL 2B for the deep read, small ones for names, outlines and translation. **There are models that read much better**,
+above all handwriting: larger ones for a computer with a strong graphics card, and online services. It may be possible to connect one. There is
+no setting for it (other than DeepL for translation), so it takes some programming:
+
+- **The deep read** is the easiest to change. `deep_read.py` talks to llama.cpp over the common "chat completions" interface. A larger model
+  in llama.cpp's format needs its two files named in `FILES`; another program or service with that interface needs its address in `Server.read`,
+  and usually a key. Raise `VERSION` afterwards, so that pages read earlier are offered again. What is left out as made up goes by how sure the
+  model was of each word, which not every service tells, and was tuned on the present model: test it on pages you know.
+- **The fast reader** is `ocr.py`. Another one must give each line's text, its place on the page and how sure it was.
+
+An online service gets a copy of your pages, may keep it, and usually costs money for each page. Check first that the archive's rules,
+copyright and data protection allow it. A better model still makes mistakes, so go on checking against the photo.
 
 ## What you need
 
@@ -164,6 +200,21 @@ everything beyond that edge. Thin tracing paper on a wooden desk can still be fo
 always kept. "Cut off" (red) needs the page to actually touch the photo's edge along a good part of a side, and "hand over
 the page" needs skin colour reaching in from the frame. A page merely near the edge or with a ragged outline is amber.
 
+Once a page has been read, `sheets.py` can crop it down to one sheet. SlimSAM, a small outlining model (40 MB, turned on in
+Settings), outlines every sheet in the photo; the page is the smallest one with real paper edges that holds at least 90% of the letters
+read. The whole file is kept if no sheet does, or if there is another sheet below it or one with strong writing of its own. This runs in the
+text reader's low-priority process. `page_detect.slope` then works out how much the lines slope, from where the reader found them, and the
+page is flattened so that they are level. The page is read again afterwards.
+
+`page_detect.two_pages` tells whether a photo of one page holds two: there must be a clear edge along nearly the whole length about the
+middle, and print on both sides of it. `find_fold` finds that edge, and is also where photos of two pages are cut (or, if there is none, at
+the shadow in the fold). The halves of page 3 are
+called `3_1` and `3_2` (`pages.Half`), so that no other page changes its number. `rename_page.py` renames all of a page's files or none, and
+finishes at the next start if it was cut short.
+
+When pages come out differently, raise `VERSION` in `page_detect.py`; for the deep read, the one in `deep_read.py`. The fast reader goes by the
+version of the `rapidocr` package. **Bring pages up to date** then offers the older pages.
+
 To judge a change to the detector, mark a folder of photos once, then compare scores:
 
 ```bat
@@ -207,8 +258,9 @@ Photos go to the save folder (default
 | | |
 | --- | --- |
 | `PIECE_0001.jpg` | the flattened, cropped page |
+| `PIECE_0003_1.jpg`, `PIECE_0003_2.jpg` | the two pages of a photo that was split after it was taken |
 | `_originals\` | the photos as taken, so a crop can always be redone |
-| `_replaced\` | photos replaced by a retake |
+| `_replaced\`, `_redetect_undo\` | pages as they were before a retake or before they were cropped again |
 | `_export\` | the PDF and its summary |
 | `_notes\`, `notes.csv` | notes, tags, pins, items and corrections to the text (in the save folder, not the piece's folder) |
 | `_ocr\`, `ocr_pages.csv`, `matches.csv` | the text read from each page, and every word-list match (`_ocr\_matches.json` only makes starting faster and can be deleted) |
@@ -248,7 +300,9 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 | `dates.py` | finding dates on pages for the date index |
 | `ner.py`, `places.py`, `entities.py`, `name_index.py` | finding names, where places are, putting spellings together and the network, and doing it in the background |
 | `translate.py`, `secret.py` | translation on this computer or by DeepL, and keeping the DeepL key encrypted |
-| `language_models.py` | what the name finder and translation need, and downloading it |
+| `sheets.py` | which one sheet of an open file is the page |
+| `rename_page.py` | giving a page another number: 3 becomes 3_1 when its photo is split |
+| `language_models.py` | what the name finder, translation and `sheets.py` need, and downloading it |
 | `citation.py` | the reference copied for the pages you are looking at |
 | `export_pdf.py` | PDF export |
 | `settings.py` | default settings and the app version |
@@ -261,5 +315,6 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 - Name finder: [bert-base-NER](https://huggingface.co/dslim/bert-base-NER) by David S. Lim, as converted by Xenova.
 - French and German to English: [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) by the University of Helsinki, as
   converted by Xenova.
+- Sheet finder: [SlimSAM](https://github.com/czg1225/SlimSAM) (Apache 2.0) by Zigeng Chen and others, as converted by Xenova.
 - List of places: [GeoNames](https://www.geonames.org/), licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

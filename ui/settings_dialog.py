@@ -12,12 +12,14 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 
 import deep_read
 import language_models
+import sheets
 import secret
 from phone import PhoneError
 from settings import PRIVATE_KEYS, SHARED_PATH, export_cfg, save_cfg
 from ui import theme
 
 LABEL_W = 230
+TWO_PAGES = (("warn", "Warn me"), ("auto", "Split them for me"), ("off", "Do nothing"))
 
 
 def _path_row(edit, title, folder=True, filt=""):
@@ -180,6 +182,21 @@ class SettingsDialog(QDialog):
               "Optional: a second copy of every page, e.g. on a USB drive. Leave empty for none.")
         check(s, "auto_crop", "Flatten and crop each photo to the page edges",
               "Straightens tilted pages and trims away the desk. The photo as taken is always kept in the _originals folder.")
+        check(s, "crop_sheet", "In an open file, crop to the one sheet with the writing on it",
+              "Leaves out the papers turned over above it, and the bigger sheet that a small one lies on. Done in the background once the page "
+              "has been read. If another sheet may matter too, the whole file is kept." + ("" if sheets.installed(c) else
+              f" The first time, {language_models.size_text(['sheets'])} is downloaded from Hugging Face; it then runs on this computer, and "
+              "nothing about you or your pages is sent."))
+        two = Combo()
+        for key, label in TWO_PAGES:
+            two.addItem(label, key)
+        two.setCurrentIndex(max(0, two.findData(c.get("two_pages", "warn"))))
+        add(s, "two_pages", "Two pages in one photo", two,
+            "For photos taken with 1 page chosen that turn out to show two, side by side or one above the other. <b>Warn me</b>: an amber warning, and in "
+            "Review a button to split it. <b>Split them for me</b>: a 1 or 2 button joins the page buttons on the Capture screen; pressing one of the "
+            "others says it yourself. PageTurner sees it once the page has been read, and only if there is print on both pages, so it misses some.")
+        check(s, "straighten", "Level the lines of writing",
+              "Writing is often not square to its paper. Once the page has been read it is turned so that the lines are level.")
         add(s, "crop_margin", "Border kept round the page", num("crop_margin", 0, 0.1, 0.005, 3),
             "A little extra around the page edge so nothing is trimmed off (0.015 = 1.5%).")
 
@@ -438,7 +455,7 @@ class SettingsDialog(QDialog):
             return
         old_base, old_dir, old_out = c.get("base_dir"), c.get("camera_dir"), bool(c.get("deep_leave_out", True))
         c["base_dir"], c["backup_dir"] = base, self.backup.text().strip()
-        for k in ("auto_crop", "audio_cues", "check_framing", "check_obstruction", "check_blur", "check_duplicate",
+        for k in ("auto_crop", "crop_sheet", "straighten", "audio_cues", "check_framing", "check_obstruction", "check_blur", "check_duplicate",
                   "pause_on_problem", "pause_on_warning", "wait_for_whole_page", "wait_for_turn", "phone_banner", "deep_read", "deep_read_other",
                   "deep_read_graphics", "deep_leave_out", "suggest_items", "pdf_notes", "find_names"):
             c[k] = w[k].isChecked()
@@ -463,10 +480,15 @@ class SettingsDialog(QDialog):
         c["motion_crop_" + ("pixel" if c["camera_app"] == "pixel" else "opencamera")] = list(crop)
         c["viewfinder_rect"] = self.vf_value
         c["ocr_engine"] = w["ocr_engine"].currentText()
+        if c.get("two_pages") != w["two_pages"].currentData():
+            c["two_pages"], c["layout_auto"] = w["two_pages"].currentData(), True
+            self.ctl.two_pages_changed()
         c["adb_path"] = w["adb_path"].text().strip() or "adb"
         c["serial"] = w["serial"].text().strip()
         if c["deep_read_graphics"] and not deep_read.graphics_server(c):
             self.ctl.install_graphics()
+        if c["crop_sheet"] and not sheets.installed(c):
+            self.ctl.install_models(["sheets"])
         save_cfg(c)
         if c["deep_leave_out"] != old_out:
             self.ctl.leave_out_again()

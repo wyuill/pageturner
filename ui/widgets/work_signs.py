@@ -1,20 +1,45 @@
-"""The signs at the top right for what is going on in the background: reading, the deep read, finding names, translating.
-A sign is white, with a dot under it, while its work is going on. Hover (or tap) for how much is left of each."""
+"""The signs at the top right for what is going on in the background: cropping again, reading, the deep read, finding names,
+translating. A sign is white, with a dot under it, while its work is going on. Hover for how much is left of each; click (or tap)
+for the same in a pop-up, with a Stop button while pages are being cropped again."""
 import html
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QToolTip, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QToolTip, QVBoxLayout, QWidget
 
 from ui import icons, theme
 
-SIGNS = {"read": "text", "deep": "deep", "names": "people", "translate": "translate"}
+SIGNS = {"crop": "crop", "read": "text", "deep": "deep", "names": "people", "translate": "translate"}
 CELL = 30
+
+
+class WorkPopup(QFrame):
+    """What each sign says. Clicking anywhere else closes it."""
+
+    def __init__(self, ctl, parent):
+        super().__init__(parent, Qt.WindowType.Popup)
+        self.setObjectName("workPopup")
+        self.setStyleSheet(f"QFrame#workPopup {{ background: #ffffff; border: 2px solid {theme.TEXT}; }}"
+                           f"QFrame#workPopup QLabel {{ color: {theme.TEXT}; background: transparent; }}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 10, 14, 12)
+        self.text = QLabel()
+        self.stop = QPushButton("Stop cropping again")
+        self.stop.setToolTip("Stop after the photo it is on. Those not done yet stay as they are, and can be done another time.")
+        self.stop.clicked.connect(ctl.stop_redoing)
+        lay.addWidget(self.text)
+        lay.addWidget(self.stop, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def show_work(self, text, can_stop):
+        self.text.setText(text)
+        self.stop.setVisible(can_stop)
+        self.adjustSize()
 
 
 class WorkSigns(QWidget):
     def __init__(self, ctl, parent=None):
         super().__init__(parent)
+        self.popup = WorkPopup(ctl, self)
         self.work = {}
         self.bright = True                       # the dots blink slowly
         self.setFixedSize(CELL * len(SIGNS), 38)
@@ -33,7 +58,9 @@ class WorkSigns(QWidget):
         if work != self.work:
             self.work = work
             self.setAccessibleDescription(". ".join(w["text"] for w in work.values()))
-            if QToolTip.isVisible() and self.underMouse():
+            if self.popup.isVisible():
+                self.popup.show_work(self.status(), self.can_stop())
+            elif QToolTip.isVisible() and self.underMouse():
                 self._tip()
             self.update()
         busy = any(w["on"] for w in work.values())
@@ -50,8 +77,12 @@ class WorkSigns(QWidget):
         rows = "".join(f"<tr><td>{'<b>' if w['on'] else ''}{html.escape(w['text'])}{'</b>' if w['on'] else ''}</td></tr>" for w in self.work.values())
         return f"<b>In the background</b><table cellpadding=3 width=380>{rows}</table>The times are rough."
 
+    def can_stop(self):
+        return any(w.get("stop") for w in self.work.values())
+
     def _tip(self):
-        QToolTip.showText(self.mapToGlobal(QPoint(0, self.height())), self.status(), self, self.rect(), 20000)
+        text = self.status() + (" <b>Click to stop cropping again.</b>" if self.can_stop() else "")
+        QToolTip.showText(self.mapToGlobal(QPoint(0, self.height())), text, self, self.rect(), 20000)
 
     def event(self, e):
         if e.type() == QEvent.Type.ToolTip:
@@ -60,7 +91,10 @@ class WorkSigns(QWidget):
         return super().event(e)
 
     def mousePressEvent(self, e):
-        self._tip()
+        QToolTip.hideText()
+        self.popup.show_work(self.status(), self.can_stop())
+        self.popup.move(self.mapToGlobal(QPoint(self.width() - self.popup.width(), self.height())))
+        self.popup.show()
         e.accept()
 
     def paintEvent(self, _e):

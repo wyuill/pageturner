@@ -47,7 +47,7 @@ def test_undoing_a_redetect_leaves_later_changes_alone(cfg, tmp_path, change):
     else:
         update_meta(cfg["base_dir"], "BOOK", 1, rotation="cw")
     now = image(e, 1), load_meta(cfg["base_dir"], "BOOK", 1)
-    assert e.undo_redetect() == 0
+    assert e.undo_redetect() == []
     assert (image(e, 1), load_meta(cfg["base_dir"], "BOOK", 1)) == now
 
 

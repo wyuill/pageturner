@@ -4,10 +4,11 @@
 while the other finds something missing."""
 import hashlib
 import os
-import re
 import shutil
 from datetime import datetime
 from pathlib import Path
+
+from pages import file_no
 
 SUBFOLDERS = ("_spreads", "_originals", "_meta")
 SMALL = 1 << 18                 # files up to this size are always compared byte by byte: a changed record can keep its size
@@ -30,8 +31,7 @@ def all_pieces(base):
 def piece_files(base, prefix):
     """[(file, subfolder within the backup)] of a piece: its pages, the photos as taken and the pages' records."""
     folder = Path(base) / prefix
-    pattern = re.compile(rf"^{re.escape(prefix)}_\d+\.jpe?g$", re.I)
-    out = [(f, "") for f in folder.glob("*.jpg") if pattern.match(f.name)]
+    out = [(f, "") for f in folder.glob("*.jpg") if file_no(prefix, f.name)]
     for sub in SUBFOLDERS:
         out += [(f, sub) for f in (folder / sub).glob("*.*") if f.suffix.lower() in (".jpg", ".json")]
     return sorted(out)

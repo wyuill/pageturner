@@ -162,7 +162,7 @@ def test_notes_stay_with_the_page_through_retake_discard_and_redetect(cfg, tmp_p
     assert e.redetect_candidates([1]) == [1]
     assert e.redetect([1]) == [1]
     assert load_meta(cfg["base_dir"], "BOOK", 1)["uid"] == uid
-    assert e.undo_redetect() == 1
+    assert e.undo_redetect() == [("BOOK", 1)]
     assert e.notes.entry("BOOK", uid)["note"] == "mine"
 
     moved = e.discard_page(1)

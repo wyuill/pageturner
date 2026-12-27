@@ -8,7 +8,7 @@ from pathlib import Path
 
 import deep_read
 import textfix
-from pages import load_meta, replace_file
+from pages import load_meta, page_no, replace_file
 from wordlist import RANK, match_page, word_term
 
 
@@ -133,7 +133,7 @@ class Results:
         if not self._known_new:
             return
         self._known_new = False
-        self._known = {k: v for k, v in self._known.copy().items() if (k.rpartition("/")[0], int(k.rpartition("/")[2])) in self.pages}
+        self._known = {k: v for k, v in self._known.copy().items() if (k.rpartition("/")[0], page_no(k.rpartition("/")[2])) in self.pages}
         try:
             path = self._known_path()
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -258,6 +258,26 @@ class Results:
             if had:
                 self.write_soon()
 
+    def rename(self, prefix, old, new):
+        """A page has another number, and so have its files (see rename_page.py)."""
+        with self.lock:
+            for d in (self.pages, self.uids, self.verdicts):
+                d.pop((prefix, new), None)
+                if (prefix, old) in d:
+                    d[(prefix, new)] = d.pop((prefix, old))
+            page = self.pages.get((prefix, new))
+            if page:
+                self.pages[(prefix, new)] = {**page, "n": new, "file": f"{prefix}_{new:04d}{Path(page['file']).suffix}"}
+            self.write_soon()
+
+    def set_two(self, prefix, n, two):
+        """Whether a page read earlier looks like two pages (see page_detect.two_pages)."""
+        with self.lock:
+            page = self.pages[(prefix, n)]
+            read = as_read(page)
+            read["two"] = page["ocr"]["two"] = two
+            _save(self._dir(prefix) / f"{Path(page['file']).stem}.json", {"prefix": prefix, "n": n, "file": page["file"], "ocr": read})
+
     def is_loaded(self, prefix):
         """Whether the saved text of a piece ("" = of all of them) has been read from disk."""
         return not self.loading or prefix in self.loaded
@@ -300,7 +320,10 @@ class Results:
         for i, f in enumerate(sorted(folder.glob("*.json"))):
             try:
                 j = json.loads(f.read_text(encoding="utf-8"))
-                prefix, n = j["prefix"], j["n"]
+                prefix, n = j["prefix"], page_no(f.stem[len(folder.name) + 1:])      # the file's name counts: a page split later has another number
+                if n is None:
+                    continue
+                j.update(n=n, file=f.stem + Path(j["file"]).suffix)
                 if photos is not None and j["file"] not in photos:
                     continue                                     # its photo was discarded
                 deep_file = self._deep_dir(prefix) / f.name

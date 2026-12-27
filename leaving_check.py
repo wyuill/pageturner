@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from backup import copy, same, wanted, wanted_all
+from pages import ranges
 
 
 def unsaved_backups(base, backup, prefix):
@@ -50,19 +51,8 @@ def lost_files(base, prefix):
 
 def missing_numbers(numbers):
     """Gaps in the page numbers, counting from 1, e.g. [2, 5] -> [1, 3, 4]."""
-    have = set(numbers)
+    have = {int(n) for n in numbers}
     return sorted(set(range(1, max(have) + 1)) - have) if have else []
-
-
-def ranges(numbers):
-    """[1, 2, 3, 7] -> "1-3, 7"."""
-    out = []
-    for n in sorted(set(numbers)):
-        if out and n == out[-1][1] + 1:
-            out[-1][1] = n
-        else:
-            out.append([n, n])
-    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
 
 
 def _inside(backup, base):

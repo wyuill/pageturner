@@ -217,3 +217,30 @@ def test_nothing_is_cut_off_at_1366(review):
     app.processEvents()
     ov = bar.ov
     assert ov.lineEdit().width() >= ov.fontMetrics().horizontalAdvance(ov.text())
+
+
+def test_a_page_that_can_be_cropped_better_is_read_again_first(review, monkeypatch):
+    from pages import load_meta, update_meta
+    _app, ctl, _win, _r = review
+    path, sent = ctl.pages[2]["path"], []
+    update_meta(ctl.cfg["base_dir"], "BOOK", 2, tidy="wait")
+    monkeypatch.setattr(ctl.svc, "submit", lambda *a, **k: sent.append(k))
+    monkeypatch.setattr(ctl.eng, "to_tidy", lambda prefix, n: {"original": "x"})
+    ctl.submit_ocr("BOOK", 2, path, force=True)
+    assert sent[0]["tidy"] == {"original": "x"}                       # the reader is asked to look at the crop
+    ctl.hub.discard("BOOK", 2)
+    read = {"lines": lines(TEXT), "readable": 1, "rotation": "none"}
+    ctl._on_ocr(("BOOK", 2, path), {**read, "slopes": [[.2, y, .8, y + .05] for y in (.3, .5, .7)]}, None)
+    assert ctl.hub.get("BOOK", 2) is None and ctl.eng.jobs.get_nowait()[0] == "__tidy__"
+    ctl._on_ocr(("BOOK", 2, path), {**read, "tidy": {"sheet": None}}, None)       # nothing to gain: the text is used
+    pg = ctl.hub.get("BOOK", 2)
+    assert "tidy" not in pg["ocr"] and load_meta(ctl.cfg["base_dir"], "BOOK", 2)["tidy"] is None
+
+
+def test_a_better_crop_does_not_pull_you_to_that_page(review):
+    _app, ctl, _win, _r = review
+    ctl.select(1)
+    ctl.follow_latest = True
+    ctl._on_page({"prefix": "BOOK", "n": 2, "level": "ok", "codes": [], "raw_codes": [], "advice": "", "notes": "",
+                  "path": ctl.pages[2]["path"], "original": None, "tidied": True})
+    assert ctl.sel == 1

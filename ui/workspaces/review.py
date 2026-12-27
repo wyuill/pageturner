@@ -6,6 +6,8 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBox
 
 import adjust as adj
 from ui import icons, theme
+from ui.split_dialog import split as split_by_hand
+from ui.two_pages import shown_axis
 from ui.widgets.filmstrip import Filmstrip
 from ui.widgets.find_bar import FindBar
 from ui.widgets.notes_panel import NotesPanel, text_and_notes
@@ -172,6 +174,27 @@ class ReviewWorkspace(Workspace):
             cv.addWidget(b)
         self.cover_bar.hide()
         tl.addWidget(self.cover_bar)
+        # "this looks like two pages": split it as it was found, set the line by hand, or say that it is one page
+        self.two_bar = QWidget()
+        tv = QVBoxLayout(self.two_bar)
+        tv.setContentsMargins(0, 0, 0, 0)
+        tv.setSpacing(4)
+        self.two_lbl = QLabel()
+        self.two_lbl.setWordWrap(True)
+        tv.addWidget(self.two_lbl)
+        tb = QHBoxLayout()
+        for text, fn, name, tip in (("Split it", lambda: ctl.split_page(ctl.sel), "primary", "Make two pages of it, cut where they meet. You can undo it."),
+                                    ("Choose where\u2026", lambda: split_by_hand(ctl, ctl.sel, self), "", "Look at the photo and set the line yourself"),
+                                    ("It is one page", lambda: ctl.one_page(ctl.sel), "", "Leave it as it is and don't ask again")):
+            b = QPushButton(text)
+            b.setObjectName(name)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _c=False, fn=fn: fn())
+            tb.addWidget(b)
+        tb.addStretch()
+        tv.addLayout(tb)
+        self.two_bar.hide()
+        tl.addWidget(self.two_bar)
         self.find = FindBar(ctl, lambda: (ctl.eng.prefix, ctl.sel))
         self.find.go_to.connect(ctl.select)
         self.find.changed.connect(self._found)
@@ -190,6 +213,7 @@ class ReviewWorkspace(Workspace):
         split.setStretchFactor(0, 1)
 
         ctl.selected.connect(self._show)
+        ctl.numbers_changing.connect(self._save_typed)
         ctl.notes_changed.connect(lambda _n: (self._filters(), self._cover()) if self.showing() else None)
         ctl.pages_reset.connect(lambda: self._filters() if self.showing() else self._no_filters())
         ctl.pages_changed.connect(lambda: self._show(ctl.sel) if not self.cropping else None)
@@ -208,6 +232,15 @@ class ReviewWorkspace(Workspace):
         self._filters()
         self._show(self.ctl.sel)
         self._fit_tools()
+
+    def _save_typed(self):
+        """A page is about to get another number."""
+        if self.cropping:
+            self.cancel_crop()
+        self.text.flush()
+        self.notes.flush()
+        self._adj_commit()
+        self._adj_n, self._adj_base = 0, None
 
     def deactivated(self):
         self.text.flush()
@@ -247,7 +280,11 @@ class ReviewWorkspace(Workspace):
     def _cover(self):
         p = self.ctl.page(self.ctl.sel)
         s = p.get("suggest") if p else None
-        self.cover_bar.setVisible(bool(s))
+        two = p.get("two") if p and not p["approved"] else None
+        self.two_bar.setVisible(bool(two))
+        if two:
+            self.two_lbl.setText("Looks like two pages, " + ("side by side" if shown_axis(two["axis"], p["rotation"]) == "lr" else "one above the other") + ".")
+        self.cover_bar.setVisible(bool(s) and not two)
         self.cover_lbl.setToolTip(s["why"] if s and isinstance(s["why"], str) else ", ".join(s["why"]) if s else "")
 
     def _found(self):

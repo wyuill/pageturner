@@ -9,8 +9,9 @@ from image_checks import imread
 
 IGNORABLE = (("cut", "Page cut off"), ("edge", "Page reaches the edge of the photo"), ("covered", "Hand over the page"),
              ("uneven", "Ragged outline"), ("blurry", "Blurry"), ("duplicate", "Same as the page before"),
-             ("not_found", "Edges not found"))
-CROPS = (("auto", "Flatten to the page edges (loosely if unsure)"), ("rotate", "Straighten only (no perspective change)"),
+             ("not_found", "Edges not found"), ("two_pages", "Looks like two pages in one photo"))
+CROPS = (("auto", "Flatten to the page edges (loosely if unsure)"), ("file", "The same, but never down to one sheet of the file"),
+         ("rotate", "Straighten only (no perspective change)"),
          ("box", "Loose upright crop only"), ("off", "Keep the whole photo"))
 
 
@@ -74,7 +75,11 @@ class RedetectDialog(QDialog):
         self.i = self.pages.index(ctl.sel) if ctl.sel in self.pages else 0
         lay = QVBoxLayout(self)
         intro = QLabel("Find the page edges again on every photo in this piece. Notes, tags, pins, rotation, picture "
-                       "settings, match decisions and hand-set crops are kept. You can undo it afterwards.")
+                       "settings, match decisions and hand-set crops are kept. You can undo it afterwards. To do every piece at once, use Bring pages "
+                       "up to date, in the same menu."
+                       + (" Looking for the one sheet with the writing on it takes several seconds a photo."
+                          if ctl.cfg.get("crop_sheet") else " To crop an open file to the one sheet with the writing on it, turn that on "
+                          "in Settings first."))
         intro.setWordWrap(True)
         lay.addWidget(intro)
         row = QHBoxLayout()

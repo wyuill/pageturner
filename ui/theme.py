@@ -163,7 +163,7 @@ QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-position: botto
 QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{ background: {BTN_HI}; }}
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url({chevron_up}); width: 11px; height: 11px; }}
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url({chevron}); width: 11px; height: 11px; }}
-QComboBox#book {{ font-size: 13pt; font-weight: 700; min-width: 300px; }}
+QComboBox#book {{ font-size: 13pt; font-weight: 700; min-width: 130px; }}
 QLabel#bookLabel {{ font-size: 13pt; font-weight: 700; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {{ border: 3px solid #ffdd00; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {DISABLED}; background: {PANEL}; border: 1px dashed {DISABLED}; }}

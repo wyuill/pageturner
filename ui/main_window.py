@@ -2,9 +2,10 @@
 from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout,
-                               QLabel, QMainWindow, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
+                               QLabel, QMainWindow, QMessageBox, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
+from pages import half
 from settings import VERSION, save_cfg
 from ui import icons, theme
 from ui.help_dialog import HelpDialog
@@ -70,7 +71,7 @@ class MainWindow(QMainWindow):
         self.book.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.book.setMaximumWidth(620)
         bl.setBuddy(self.book)
-        hl.addWidget(self.book, 100)                # takes the space there is, and the tabs move along
+        hl.addWidget(self.book, 100)                # takes the space there is (less when a progress bar is shown), and the tabs move along
         hl.addSpacing(18)
         self.tabs = QButtonGroup(self)
         self.workspaces = []
@@ -88,12 +89,12 @@ class MainWindow(QMainWindow):
         self.busy_lbl = QLabel()
         self.busy_lbl.setObjectName("muted")
         self.busy_bar = QProgressBar()
-        self.busy_bar.setFixedWidth(120)
+        self.busy_bar.setFixedWidth(100)
         self.busy_bar.setTextVisible(False)
         self.busy_bar.hide()
         hl.addWidget(self.busy_lbl)
         hl.addWidget(self.busy_bar)
-        self.work = WorkSigns(ctl)                 # reading, deep read, names, translating: always the same width
+        self.work = WorkSigns(ctl)                 # cropping again, reading, deep read, names, translating: always the same width
         hl.addWidget(self.work)
         menu_btn = QToolButton()
         menu_btn.setIcon(icons.icon("settings", theme.HEADER_TEXT, 22))
@@ -107,8 +108,11 @@ class MainWindow(QMainWindow):
         self.piece_action = m.addAction("This piece\u2026", self._piece_settings)
         self.redetect_action = m.addAction("Re-detect all pages\u2026", self._redetect)
         self.undo_redetect_action = m.addAction("Undo re-detect", ctl.undo_redetect)
+        self.split_action = m.addAction("Split pages that look like two\u2026", self._split_suggested)
+        self.update_action = m.addAction("Bring pages up to date\u2026", self._up_to_date)
         m.aboutToShow.connect(lambda: [a.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting) for a in
-                                       (self.piece_action, self.redetect_action, self.undo_redetect_action)])
+                                       (self.piece_action, self.redetect_action, self.undo_redetect_action, self.update_action)])
+        m.aboutToShow.connect(lambda: self.split_action.setEnabled(bool(ctl.suggested()) and not ctl.redetecting))
         m.addSeparator()
         m.addAction("Load word list (CSV)\u2026", self._load_words)
         m.addAction("Load file list (Excel)\u2026", self._load_files)
@@ -154,7 +158,7 @@ class MainWindow(QMainWindow):
         self.deep_finds = None
         ctl.deep_found.connect(self._deep_found)
         ctl.busy.connect(self._busy)
-        ctl.toast.connect(lambda msg, cb: self.toast.show_message(msg, cb, "Undo" if "discarded" in msg or "corrected" in msg else "Open folder"))
+        ctl.toast.connect(lambda msg, cb: self.toast.show_message(msg, cb, "Undo" if any(w in msg for w in ("discarded", "corrected", "split into")) else "Open folder"))
         self._shortcuts()
         g = ctl.cfg.get("window_geometry")
         if g:
@@ -334,6 +338,17 @@ class MainWindow(QMainWindow):
     def _redetect(self):
         from ui.piece_dialog import RedetectDialog
         RedetectDialog(self.ctl, self).exec()
+
+    def _split_suggested(self):
+        ns = self.ctl.suggested()
+        if ns and QMessageBox.question(
+                self, "Split pages that look like two", f"Split {'this page' if len(ns) == 1 else f'these {len(ns)} pages'} into two: "
+                f"{', '.join(map(str, ns))}?\n\nPage {ns[0]}, for example, becomes {half(ns[0], 1)} and {half(ns[0], 2)}. No other page changes its number.") == QMessageBox.StandardButton.Yes:
+            self.ctl.split_suggested()
+
+    def _up_to_date(self):
+        from ui.up_to_date import UpToDateDialog
+        UpToDateDialog(self.ctl, self).exec()
 
     def _leaving_check(self):
         from ui.leaving_dialog import LeavingDialog

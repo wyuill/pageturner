@@ -3,19 +3,10 @@
 The numbers are PageTurner's image numbers, not folio numbers written on the documents, so they are called "image".
 """
 
+from pages import ranges
+
 DEFAULT_FORMAT = "{archive}, {reference}, {item}, {images}"
 FIELDS = ("archive", "reference", "title", "item", "images")
-
-
-def ranges(numbers):
-    """[3, 4, 5, 9] -> "3\u20135, 9"."""
-    out = []
-    for n in sorted(set(numbers)):
-        if out and n == out[-1][1] + 1:
-            out[-1][1] = n
-        else:
-            out.append([n, n])
-    return ", ".join(str(a) if a == b else f"{a}\u2013{b}" for a, b in out)
 
 
 def cite(numbers, reference, fmt=DEFAULT_FORMAT, archive="", title="", items=()):
@@ -26,7 +17,7 @@ def cite(numbers, reference, fmt=DEFAULT_FORMAT, archive="", title="", items=())
         return ""
     values = {"archive": archive.strip(), "reference": reference.strip(), "title": title.strip(),
               "item": "; ".join(dict.fromkeys(t for t in items if t)),
-              "images": f"image{'s' if len(numbers) > 1 else ''} {ranges(numbers)}"}
+              "images": f"image{'s' if len(numbers) > 1 else ''} {ranges(numbers, chr(0x2013))}"}
     parts = []
     for part in fmt.split(","):
         used = [f for f in FIELDS if "{" + f + "}" in part]

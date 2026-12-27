@@ -25,10 +25,11 @@ h2 {{ margin-top: 18px; }} h3 {{ margin-top: 12px; }} td {{ padding: 3px 6px; ve
 p, li {{ font-size: 11.5pt; line-height: 140%; }}
 </style>
 <h1>PageTurner help <span style="font-size:small; font-weight:normal">version {VERSION}</span></h1>
-<p><a href='#start'>Getting started</a> &middot; <a href='#capture'>The Capture screen</a> &middot;
+<p><a href='#start'>Getting started</a> &middot; <a href='#photos'>Taking better photos</a> &middot; <a href='#capture'>The Capture screen</a> &middot;
 <a href='#bar'>The buttons under the pictures</a> &middot; <a href='#colours'>Colours and warnings</a> &middot;
 <a href='#text'>Reading the text</a> &middot; <a href='#correct'>Correcting the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
-<a href='#find'>Find and highlight</a> &middot; <a href='#items'>Items and covers</a> &middot; <a href='#loose'>Loose sheets and cropping</a> &middot; <a href='#analysis'>Analysis</a> &middot;
+<a href='#find'>Find and highlight</a> &middot; <a href='#items'>Items and covers</a> &middot; <a href='#loose'>Loose sheets and cropping</a> &middot; <a href='#two'>Two pages in one photo</a> &middot;
+<a href='#update'>Bringing pages up to date</a> &middot; <a href='#analysis'>Analysis</a> &middot;
 <a href='#lists'>Word list and file list</a> &middot; <a href='#phonebanner'>Phone banner</a> &middot; <a href='#keys'>Keys</a> &middot; <a href='#touch'>Tablets and touch screens</a> &middot;
 <a href='#files'>Where things are saved</a> &middot; <a href='#limits'>What to be careful about</a> &middot; <a href='#leaving'>Before you leave</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
 
@@ -48,6 +49,22 @@ p, li {{ font-size: 11.5pt; line-height: 140%; }}
 <li>If the banner turns {red}, do what it says, then press <b>Retake</b> &mdash; or <b>Keep anyway</b> if the page is fine.</li>
 <li>When the piece is done, press <b>Export PDF</b>.</li>
 </ol>
+
+<a name='photos'></a><h2>Taking better photos</h2>
+<p>A few minutes setting up saves crops to mend and pages to photograph again. Ask the reading room staff first: some have their own rules on what may
+lie on the table or touch the documents.</p>
+<table>
+<tr><td><b>Cover the table</b></td><td>Lay plain paper of a <b>different colour</b> under everything, in strong contrast to your pages: dark for white paper,
+light for brown or blue. The edges of the page are found by colour, so this helps most of all. Avoid wood grain, patterns and shiny surfaces.</td></tr>
+<tr><td><b>Hide the other pages</b></td><td>Slide a clean <b>blank sheet</b>, bigger than the page (A3, say), under the page you are photographing. It covers the
+pages below, whose writing can show through thin paper, and any edges that stick out. Lay another over pages that are turned over beside or above it, or
+their writing is read as part of your page. (Writing on the back of the page itself can still show.) Never force a page that is bound or fastened.</td></tr>
+<tr><td><b>Right way up</b></td><td>Turn the document or the phone so that the writing is the right way up in the picture. Sideways and upside-down pages are turned by
+themselves, but reading them takes longer and now and then goes wrong, above all when two pages lie different ways up.</td></tr>
+<tr><td><b>Light</b></td><td>Even light from the side, no shadow of the phone or your hands, no lamp reflected in the page.</td></tr>
+</table>
+<p>The cost is time: moving a blank sheet for every page slows you down. It is worth it for thin paper, files with many loose sheets and pages that matter most;
+for a clean, bound volume, contrasting paper on the table is usually enough.</p>
 
 <a name='capture'></a><h2>The Capture screen</h2>
 <table>
@@ -78,10 +95,10 @@ the next page that needs you.</td></tr>
 <tr><td><b>Keep</b></td><td>The warning on the selected page is wrong or doesn't matter: clear it (K).</td></tr>
 <tr><td><b>Crop</b></td><td>Blue when the selected page is cropped. If the crop cut something off, press it to use the whole photo; press it again to crop.
 Corners you set by hand (More, Adjust crop) come back too.</td></tr>
-<tr><td><b>&middot;&middot;&middot; More</b></td><td>Rotate, adjust the crop, find the edges again, read the text again, discard the page.</td></tr>
+<tr><td><b>&middot;&middot;&middot; More</b></td><td>Rotate, adjust the crop, find the edges again, split into two pages or make one page of them again, read the text again, discard the page.</td></tr>
 <tr><td><b>Auto / Space</b></td><td>Take photos by themselves when the page is still, or only when you press Space.</td></tr>
 <tr><td><b>1 page, 2 L/R, 2 T/B</b></td><td>One page per photo, two pages side by side (an open book, split into left and right), or two
-pages stacked (split into top and bottom).</td></tr>
+pages stacked (split into top and bottom). If you chose <b>Split them for me</b> in Settings there is also <b>1 or 2</b>: see <a href='#two'>Two pages in one photo</a>.</td></tr>
 <tr><td><b>% overlap</b></td><td>For two pages per photo: how much of the middle goes on both pages, so text near the fold isn't lost.
 Press &minus; and + to change it, or type a number.</td></tr>
 <tr><td><b>On / Off switches</b><br>(bottom right)</td><td>Beside the two progress bars. <b>Text read</b>: the fast reader reads each page as it is saved and checks it against the word list. <b>Deep read</b>: then a slower read of the hard parts (handwriting) in the background. A bar with a yellow edge is switched off.</td></tr>
@@ -99,7 +116,9 @@ Colour is always shown with a sign and a word.</p>
 <tr><td>{_tag('problem', 'Copy failed')}</td><td>The photo couldn't be copied from the phone. Check the cable and retake.</td></tr>
 <tr><td>{_tag('check', 'Blurry')}</td><td>The text looks soft. Hold still (or check the focus) and retake &mdash; or keep it if it reads fine.</td></tr>
 <tr><td>{_tag('check', 'Same as the page before?')}</td><td>Did the page turn? Retake, or keep it if it really is a new page.</td></tr>
-<tr><td>{_tag('check', 'Edges not found')}</td><td>The whole photo was kept. Use <b>Crop</b> in Review to set the corners.</td></tr>
+<tr><td>{_tag('check', 'Edges not found')}</td><td>The whole photo was kept. Use <b>Crop</b> in Review to set the corners. If it happens often,
+put <a href='#photos'>paper of another colour</a> under the page.</td></tr>
+<tr><td>{_tag('check', 'Two pages?')}</td><td>One page was expected, but the photo looks like two. <a href='#two'>Split it</a>, or keep it.</td></tr>
 <tr><td>{_tag('check', '30% text read')}</td><td>Most of the writing couldn't be read. Look at the red outlines on the photo; retake if
 it's blurry or in shadow. Old handwriting often reads poorly however good the photo.</td></tr>
 <tr><td>{_tag('maybe', 'Maybe: ...')}</td><td>A weaker or uncertain word-list match. Have a look at the page.</td></tr>
@@ -137,9 +156,9 @@ how many pages each reader has finished and roughly how long is left, e.g. <i>De
 queue. A page already being read pauses after the area it is on and carries on afterwards. The times are estimates. They
 are learnt from the pages read on this computer, for each processor setting, and remembered, so they improve as you go. They can still be
 well out for a page unlike the last few, or when the computer is busy or hot.</p>
-<p><b>The four signs at the top right</b> show what is going on in the background on every screen: reading, the deep read, finding
+<p><b>The five signs at the top right</b> show what is going on in the background on every screen: cropping again, reading, the deep read, finding
 names, and translating. A sign with a dot is working; a dim one has nothing to do or is switched off. Hover over them for how
-much is left and roughly how long. Saving has no sign, as it is done in a moment.</p>
+much is left and roughly how long, or click them for the same in a window that stays. Saving has no sign, as it is done in a moment.</p>
 <p><b>When PageTurner starts</b>, the piece you have open is loaded first, then the others. Until a photo or a page's text is ready,
 a loading bar shows in its place. You can carry on working meanwhile.</p>
 <p>The deep read's text appears under the page text, marked &#9670; Deep read, area by area. Matches it finds are in the pills (&#9670; =
@@ -153,6 +172,11 @@ that looks right. PageTurner keeps how sure it was of each word, and <b>leaves o
 You can turn leaving out off in Settings, Reading the text.</p>
 <p>Pages deep read by an older version of PageTurner, which sent the writing in too small, are deep read again by themselves when there is nothing else
 to read. Until then their old text stays, with the plainly impossible lines left out.</p>
+
+<p><a name='models'></a><b>Better models.</b> PageTurner is made to run on an ordinary laptop, without the internet and without sending your photos anywhere, so the models
+it reads with are light ones. Others read much better, above all handwriting: larger ones for a computer with a strong graphics card, and online services. It may be
+possible to connect one. There is no setting for that, so it takes some programming; the README file that comes with PageTurner says where to start. An online service gets
+a copy of your pages, so check first that the archive's rules allow it.</p>
 
 <a name='correct'></a><h2>Correcting the text</h2>
 <p>Press <b>Correct</b> (the pencil) above the page text. Each line in the box is a line on the page, and the one you are on is outlined on the photo.</p>
@@ -207,9 +231,44 @@ It is only a guess: answer <b>Yes</b> or <b>Not a cover</b>.</p>
 whole. Where one side of the outline looks like a fold rather than the paper's edge, everything beyond it is kept.
 Thin or see-through paper can still be cropped wrongly: the photo is kept, so use <b>Crop</b> in Review. From the &#9881; menu, <b>This piece&hellip;</b> sets, for the current piece only: <b>Loose
 sheets</b> (no cut-off, edge or ragged warnings; real problems still pause), how to crop, and warnings that are fine for the whole piece.</p>
+<p><b>One sheet of an open file.</b> Turn on <b>In an open file, crop to the one sheet with the writing on it</b> in Settings (a
+40 MB download the first time; it runs on this computer). Once a page has been read, the papers turned over above it are left out, and
+so is the bigger sheet that a small one lies on. It takes some seconds in the background, and the page is then read again. When another
+sheet may matter too, the whole file is kept: that is quite often, for example with writing on both sheets, or a page of handwriting that the
+fast reader cannot read. If it leaves out something you need, use More, <b>Crop to the whole open file</b>, or set it for the whole piece
+in <b>This piece&hellip;</b>.</p>
+<p><b>Level lines.</b> Writing is often not square to its paper. Once a page has been read it is turned so that the lines are level (if
+they all slope the same way). This can be turned off in Settings. Corners you set by hand are left exactly as you set them.</p>
 <p><b>Re-detect all pages&hellip;</b> (&#9881; menu) finds the edges again from the original photos, showing before and after
 first. Notes, tags, pins, rotation, picture settings, match decisions and hand-set crops are kept, and <b>Undo re-detect</b>
 puts the pages back (until PageTurner is closed; pages you have changed since are left as they are).</p>
+
+<a name='two'></a><h2>Two pages in one photo</h2>
+<p>When every photo shows two pages, choose <b>2 L/R</b> or <b>2 T/B</b> on the Capture screen and each is split as it is taken. If you forget, or only some do:</p>
+<ul>
+<li><b>PageTurner tells you.</b> When a photo taken as one page turns out to hold two, it gets an amber warning, and Review asks. <b>Split it</b> cuts it where
+the pages meet; <b>Choose where&hellip;</b> lets you drag the line; <b>It is one page</b> stops it asking. To do all of them at once: &#9881; menu, <b>Split pages that look
+like two&hellip;</b> Pages from before this was added are looked at when you open the piece.</li>
+<li><b>Or it splits them itself.</b> Choose <b>Split them for me</b> in Settings (Two pages in one photo). The page buttons then start with <b>1 or 2</b>: PageTurner
+tells. Pressing <b>1 page</b>, <b>2 L/R</b> or <b>2 T/B</b> overrules it for the photos that follow. A photo is split
+soon after it has been read, while you carry on.</li>
+<li><b>Any page, by hand:</b> More (or right-click a page), <b>Split into two pages&hellip;</b> <b>Make it one page again</b> undoes it, now or later, and puts the notes and
+tags of both on the one page.</li>
+</ul>
+<p>It can only tell once the page has been read, and needs a clear fold and print it can read on both sides. So it misses pages of handwriting, and pages that lie
+different ways up. In a trial on 98 photos it noticed 15 of the 20 that had writing on two pages, and was never wrong about the others.</p>
+<p><b>Page numbers:</b> page 3 becomes <b>3_1</b> and <b>3_2</b>, also in the names of the files. No other page changes its number, so what you have cited or
+written down stays right. If you cited page 3 itself, say which half you meant. (With <b>2 L/R</b> or <b>2 T/B</b> pressed the two pages simply get the next two numbers.)</p>
+
+<a name='update'></a><h2>Bringing pages up to date</h2>
+<p>When a new version crops better, or reads with newer models, the pages you saved before stay as they were. The activity list says so when you open such a
+piece. &#9881; menu, <b>Bring pages up to date&hellip;</b> shows how many pages were cropped, read or deep read by an older version, and does the ones you tick again in
+the background, for this piece or for every piece. <b>Every page</b> does them all again, whatever made them. Your notes, tags, corrections, match
+decisions and hand-set corners are kept; the old text stays until the new is there. Cropping again can be undone with <b>Undo re-detect</b> until you close PageTurner, reading again cannot.</p>
+<p><b>Cropping every piece again</b> can take hours if you have many pages, and the pages as they were are kept, which takes room: the window says how much. You cannot
+take photos or open another piece meanwhile. To stop it, click the signs at the top right and press
+<b>Stop cropping again</b>; the pages not done yet stay as they are, and the
+same window offers them again another time.</p>
 
 <a name='analysis'></a><h2>Analysis</h2>
 <table>
@@ -357,8 +416,9 @@ archive name and layout in Settings.</td></tr>
 <p>In the save folder (set in Settings, Saving), one folder per piece:</p>
 <table>
 <tr><td><b>PIECE_0001.jpg</b></td><td>the flattened, cropped page</td></tr>
+<tr><td><b>PIECE_0003_1.jpg</b>, <b>PIECE_0003_2.jpg</b></td><td>the two pages of a photo that was <a href='#two'>split</a> after it was taken</td></tr>
 <tr><td><b>_originals</b></td><td>the photos as taken, so a crop can always be redone</td></tr>
-<tr><td><b>_replaced</b></td><td>photos replaced by a retake</td></tr>
+<tr><td><b>_replaced</b>, <b>_redetect_undo</b></td><td>pages as they were before a retake or before they were cropped again</td></tr>
 <tr><td><b>_export</b></td><td>the PDF and its summary</td></tr>
 <tr><td><b>_ocr</b>, <b>ocr_pages.csv</b>, <b>matches.csv</b></td><td>the text read from each page, and every word-list match (open in Excel)</td></tr>
 <tr><td><b>_deep</b></td><td>the deep read of each page's hard parts (matches.csv marks its finds "deep read")</td></tr>
@@ -374,7 +434,7 @@ archive name and layout in Settings.</td></tr>
 Check the photo before you quote, cite or rule anything out.</p>
 <table>
 <tr><td><b>Reading the text</b></td><td>The fast reader is good with clear print and typing, and poor with handwriting, faint carbon copies, stains and
-tables. <i>% read</i> says how sure the reader was, not how much is right: it can be sure and wrong, above all with numbers and names.</td></tr>
+tables. <a href='#models'>Better models</a> exist. <i>% read</i> says how sure the reader was, not how much is right: it can be sure and wrong, above all with numbers and names.</td></tr>
 <tr><td><b>Deep read</b></td><td>Better with handwriting, but it guesses. It can write fluent words, names and dates that are not on the page. Most of that is
 noticed and left out, not all of it; and now and then a line that was right is left out too. It is stopped
 when it starts repeating itself, so its text of a hard area can end early.</td></tr>
@@ -383,6 +443,7 @@ more, with more false finds.</td></tr>
 <tr><td><b>Photo checks and cropping</b></td><td>Page edges, blur, glare, hands and pages not turned are judged by rules of thumb. Paper much like
 the desk, thin or torn paper, folds and dark margins can be cropped wrongly. Forms that look alike can be taken for the same page.
 A green page can still have a fault. The whole photo is always kept.</td></tr>
+<tr><td><b>Two pages in one photo</b></td><td>Only noticed when there is print on both pages, so some are missed.</td></tr>
 <tr><td><b>Entities</b></td><td>Some names are missed, some are wrong, and two people with the same name are put together. Unusual spellings may stay apart until you
 combine them.</td></tr>
 <tr><td><b>Places</b></td><td>Only towns and villages of about 500 people or more are known, not farms, hills, rivers or map references. Where several

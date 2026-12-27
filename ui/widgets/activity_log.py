@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
+from pages import page_no
 from ui import icons, theme
 
 LEVEL_ROLE = Qt.ItemDataRole.UserRole
@@ -17,7 +18,7 @@ TIME_ROLE = Qt.ItemDataRole.UserRole + 1
 PAGE_ROLE = Qt.ItemDataRole.UserRole + 2
 OPEN_ROLE = Qt.ItemDataRole.UserRole + 3
 PIECE_ROLE = Qt.ItemDataRole.UserRole + 4      # the piece an entry is about, if it is not the open one
-OTHER_PIECE = re.compile(r"^In (\S+), page (\d+)\b")
+OTHER_PIECE = re.compile(r"^In (\S+), page (\d+(?:_[12])?)\b")
 LINES = 2                     # lines of text shown before an entry is clicked open
 GLYPH = {"problem": "error", "check": "warn", "maybe": "", "ok": "done", "hit": "star", "info": "info"}
 FALLBACK = {"problem": "\u00d7", "check": "!", "maybe": "?", "ok": "\u2713", "hit": "\u2605", "info": "i"}
@@ -132,8 +133,8 @@ class RowDelegate(QStyledItemDelegate):
 
 class ActivityLog(QWidget):
     FILTERS = (("All", None), ("Needs check", ("problem", "check")), ("Text", ("hit", "maybe")))
-    page_clicked = Signal(int)
-    other_page_clicked = Signal(str, int)      # a page of a piece that is not open
+    page_clicked = Signal(object)
+    other_page_clicked = Signal(str, object)      # a page of a piece that is not open
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -182,8 +183,8 @@ class ActivityLog(QWidget):
         it.setData(TIME_ROLE, stamp.group(1) if stamp else time.strftime("%H:%M"))
         other = OTHER_PIECE.match(text)
         it.setData(PIECE_ROLE, other.group(1) if other else "")
-        m = re.search(r"\b[Pp]ages? (\d+)", text)
-        it.setData(PAGE_ROLE, int(m.group(1)) if m else 0)
+        m = re.search(r"\b[Pp]ages? (\d+(?:_[12])?)\b", text)
+        it.setData(PAGE_ROLE, page_no(m.group(1)) if m else 0)
         word = theme.LEVELS.get(level, ("", "", "", ""))[3]
         it.setToolTip(f"<b>{word}</b><br>{html.escape(text)}" if word else html.escape(text))
         self.list.addItem(it)

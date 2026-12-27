@@ -1,4 +1,4 @@
-"""The optional files behind Entities, Network and Translation: what they are, whether they are here, and fetching them.
+"""The optional files behind Entities, Network, Translation and cropping to one sheet: what they are, whether they are here, and fetching them.
 
 They live beside the deep reader's files (%LOCALAPPDATA%/PageTurner/engines/language), outside the app folder. Every
 download is a plain file: a fixed version from Hugging Face, checked against its published fingerprint, or the current list of places from
@@ -24,9 +24,11 @@ MODELS = {
               ("config.json", "tokenizer.json", "onnx/model_quantized.onnx")),
     "fr": ("opus-mt-fr-en", "6b166a182780e118c997879d0ad5be4b53671644", _MT),
     "de": ("opus-mt-de-en", "399dfd68706739fffd503f876093e455ae268a06", _MT),
+    "sheets": ("slimsam-77-uniform", "5850ab45f587c112167512ffef949107115e26a0",
+               ("onnx/vision_encoder.onnx", "onnx/prompt_encoder_mask_decoder.onnx")),
 }
 PARTS = {"names": ("Name finder", 110), "places": ("List of places", 17), "fr": ("French to English", 113),
-         "de": ("German to English", 112)}               # name, download size in MB
+         "de": ("German to English", 112), "sheets": ("Sheet finder", 40)}               # name, download size in MB
 SHA = {                                                   # SHA-256 of each file of those versions, as published
     "names/config.json": "a73a2eccc921bbdea95a94b49a157d3694b5c2abbae7a6f3000e14404a9c31a8",
     "names/tokenizer.json": "343989712a36cd8b253efeaf8baf6a08b9d2583f78e395e83832e8ee9f8d8ee1",
@@ -38,7 +40,9 @@ SHA = {                                                   # SHA-256 of each file
     "de/config.json": "6754743ec4754957d8552dad869d1314f3af6626b67446ec4cebe5e2fbaa0fc4",
     "de/tokenizer.json": "8e0fcf45621ea87fa680c7f9969c37a7f819c1f4c7658a2e6e0879b866a14b17",
     "de/encoder_model_quantized.onnx": "4cedda8f8c89b72a42b3c6cd1e7a27f2de24457093e3bf80cb3e46829641fcd8",
-    "de/decoder_model_merged_quantized.onnx": "4712800584b2d77c2f9e620bf29523e2b20b62f65ade5011ee01780e2b0ea5d3"}
+    "de/decoder_model_merged_quantized.onnx": "4712800584b2d77c2f9e620bf29523e2b20b62f65ade5011ee01780e2b0ea5d3",
+    "sheets/vision_encoder.onnx": "9f8433273a6750b587779baa0cf5508111001bf7e7acfcf585d370139fd366d0",
+    "sheets/prompt_encoder_mask_decoder.onnx": "f4514391764fbd56e08e119060d874ecd7d52994bfb1968af159e12d4943b5bb"}
 UA = {"User-Agent": "PageTurner-setup"}
 
 

@@ -21,31 +21,36 @@ import language_models
 import name_index
 import ocr
 import phone_banner
+import rename_page
 import results
 import search
+import sheets
 import textfix
 import wordlist
 from engine import FAILED_CODES, keeps_whole, Engine, advice_for, page_level, piece_rules
 from notes import page_uid
-from pages import load_meta, next_rotation, page_path, update_meta
+from pages import file_no, half, load_meta, next_rotation, page_no, page_path, update_meta
 from phone import PhoneError
 from settings import safe_prefix, save_cfg
+from ui.two_pages import WARNING, TwoPages
+from ui.up_to_date import UpToDate
 
 
 SETTLE = 20          # seconds after starting before the slow background work begins: the deep read's model takes 2 GB to load
 
 
-class Controller(QObject):
+class Controller(TwoPages, UpToDate, QObject):
     live = Signal(QImage, dict)          # picture + overlay info (quad, cut, covered, confident)
     motion = Signal(float)
     bar = Signal(str, str)               # engine state key, text
     step = Signal(dict)                  # next step: key, level, banner, primary label, page
     pages_reset = Signal()               # piece changed / pages reloaded
-    page_updated = Signal(int)           # one page added or changed
-    page_removed = Signal(int)
+    # (page numbers are sent as objects: whole numbers, or halves such as 3_1, see pages.Half)
+    page_updated = Signal(object)        # one page added or changed
+    page_removed = Signal(object)
     pages_changed = Signal()             # many pages changed at once (their saved text was loaded, or matched again)
-    text_changed = Signal(str, int)      # the text of a page of any piece was read or read again (prefix, page)
-    selected = Signal(int)               # page shown in the "last page" / review viewer (0 = none)
+    text_changed = Signal(str, object)   # the text of a page of any piece was read or read again (prefix, page)
+    selected = Signal(object)            # page shown in the "last page" / review viewer (0 = none)
     log = Signal(str, str)               # text, level
     phone = Signal(dict)                 # connected, camera, battery, temp, free_gb
     book_changed = Signal(str)
@@ -55,10 +60,11 @@ class Controller(QObject):
     files_loaded = Signal(list)          # file-list entries
     live_text = Signal(dict)             # text test on the live picture: lines, readable, unread, match (or error)
     deep_queue = Signal(int, str)        # deep read: areas waiting, state ("" = fine, else why it is not running)
-    deep_found = Signal(str, int, list)  # prefix, page, word-list terms the deep read found that the fast reader missed
-    notes_changed = Signal(int)          # a page's notes, tags or pins, or the items (0 = several pages)
+    deep_found = Signal(str, object, list)  # prefix, page, word-list terms the deep read found that the fast reader missed
+    notes_changed = Signal(object)       # a page's notes, tags or pins, or the items (0 = several pages)
     highlight_changed = Signal(str)      # "all" / "matches" / "none"
     words_changed = Signal()             # the piece's own highlighted words
+    numbers_changing = Signal()          # a page is about to get another number: save what has been typed for a page
     redetect_done = Signal(int)          # pages redone by "re-detect all"
     names_changed = Signal()             # the people, places, organisations and dates found, or how far finding them has got
     models_changed = Signal(str)         # language models were installed ("" = fine, else what went wrong)
@@ -85,6 +91,8 @@ class Controller(QObject):
         self.installing = False
         self.queued, self.seen_errors = set(), set()
         self.photo_read = {}             # (prefix, n) -> when the photo sent to the reader was taken
+        self.said_outdated = set()       # pieces for which "done by an older version" has been said
+        self.to_split = set()            # pages to split as soon as no photo is being worked on (see two_pages.py)
         self.crop_wanted = {}            # n -> True / False: pages whose crop is being turned on or off
         try:                             # seconds per page for the fast reader, learnt as it goes and kept (time estimates)
             self.ocr_avg = min(120.0, max(0.5, float(cfg.get("ocr_seconds") or 5.0)))
@@ -115,6 +123,10 @@ class Controller(QObject):
         self._tick.timeout.connect(self._second)
         self._last_step = None
         self.redetecting = False
+        self.stop_redetect = False       # leave the rest of the pages as they are
+        self._redetect_thread = None
+        self.redoing = None              # while it runs: {"text", "done", "total", "since", "can_stop"} for the sign at the top
+        self.numbers_lock = threading.RLock()     # held while a page's number must not change
         self.deep_tried = set()           # other pieces' pages already handed to the deep read
         self._deep_found_at, self._deep_there = 0.0, False      # whether the deep reader is installed, looked up now and then
         self._backlog_wanted = False      # look for unread pages once the saved text has been loaded
@@ -132,6 +144,8 @@ class Controller(QObject):
     def start(self):
         """In the order things are wanted: the open piece's pages, its text, the file list, the other pieces' text, and only
         then the background work (reading, names, the deep read). Nothing slow is done here: the window is waiting."""
+        for piece in rename_page.finish(self.cfg["base_dir"]):
+            self._log(f"{piece}: a page has been given its new number, which was cut short last time.", "ok")
         self.eng.start()
         if self.phone_banner and self.phone_banner.enabled():
             self.phone_banner.hide()             # clear one left over from last time, until the camera picture is found
@@ -189,8 +203,15 @@ class Controller(QObject):
             for n in self.pages:
                 self._suggest_cover(n)
             self.deep_backlog()
+            self._piece_ready()
             self.pages_changed.emit()
         self.work.emit(self.work_list())
+
+    def _piece_ready(self):
+        """The open piece's pages and their text are both there."""
+        self.to_split = {n for n in self.suggested() if self.pages[n]["auto_split"]} if self.cfg.get("two_pages") == "auto" else set()
+        self.look_for_two()
+        self.say_if_outdated()
 
     def _all_loaded(self):
         if self._stopping:
@@ -203,6 +224,8 @@ class Controller(QObject):
 
     def shutdown(self):
         self._stopping = True
+        if self._redetect_thread:                    # let it finish the page it is on
+            self._redetect_thread.join(10)
         if self.phone_banner:
             self.phone_banner.stop()
         self.eng.stop = True
@@ -265,7 +288,13 @@ class Controller(QObject):
             def finished():
                 self.installing = False
                 self.busy.emit("", 0, 0)
-                self._log(f"The download did not finish: {error}" if error else "Language models installed.", "check" if error else "ok")
+                if "sheets" in parts:
+                    self.cfg["crop_sheet"] = sheets.installed(self.cfg)
+                    save_cfg(self.cfg)
+                    done = "New pages will be cropped to the one sheet with the writing on it."
+                else:
+                    done = "Language models installed."
+                self._log(f"The download did not finish: {error}" if error else done, "check" if error else "ok")
                 self.names.reload_tools()
                 self.models_changed.emit(error)
             self.ev.put({"type": "call", "fn": finished})
@@ -338,7 +367,12 @@ class Controller(QObject):
                 "level": "ok", "codes": [], "advice": "", "notes": "", "approved": False, "rotation": "none",
                 "rotation_set": False, "adjust": None, "ocr_status": None, "summary": "", "readable": None, "cropped": False,
                 "quad": None, "how": None, "mtime": 0, "sharpness": None, "raw_codes": [], "uid": None, "colour": None,
-                "suggest": None}
+                "suggest": None, "two": None, "one_page": False, "auto_split": False, "halves": False, "old_crop": False}
+
+    def _from_record(self, p, m):
+        """What a page's record says about two pages in one photo, and whether its crop was made by an older version."""
+        p["one_page"], p["auto_split"], p["halves"] = bool(m.get("one_page")), bool(m.get("auto_split")), bool(m.get("pages"))
+        p["old_crop"] = self.crop_outdated(m)
 
     def _load_pages(self):
         """Build page states from the files on disk, their sidecars and (for older pages) the capture log."""
@@ -354,17 +388,15 @@ class Controller(QObject):
             try:
                 with open(log_csv, encoding="utf-8") as f:
                     for row in csv.DictReader(f):
-                        if row.get("prefix") == prefix and row.get("number", "").isdigit():
-                            logged[int(row["number"])] = (row.get("verdict", "OK"), row.get("notes", ""))
+                        if row.get("prefix") == prefix and (n := page_no(row.get("number"))) is not None:
+                            logged[n] = (row.get("verdict", "OK"), row.get("notes", ""))
             except Exception:
                 pass
-        pat = re.compile(rf"^{re.escape(prefix)}_(\d+)\.jpe?g$", re.I)
         flags = {}
         for f in folder.iterdir():
-            mm = pat.match(f.name)
-            if not mm:
+            n = file_no(prefix, f.name)
+            if n is None:
                 continue
-            n = int(mm.group(1))
             p = self._blank(n)
             p["path"], p["mtime"] = str(f), f.stat().st_mtime
             m = load_meta(self.cfg["base_dir"], prefix, n)
@@ -376,6 +408,7 @@ class Controller(QObject):
                 p["rotation_set"] = bool(m.get("rotation_set"))
                 p["adjust"] = m.get("adjust")
                 p["cropped"], p["quad"], p["how"] = bool(m.get("cropped")), m.get("quad"), m.get("how")
+                self._from_record(p, m)
                 if "covered" in p["raw_codes"] and not m.get("geom"):   # 0.1 used this for any odd outline
                     p["raw_codes"] = ["uneven" if c == "covered" else c for c in p["raw_codes"]]
                 p["sharpness"] = m.get("sharpness")
@@ -404,7 +437,7 @@ class Controller(QObject):
     def _derive(self, p):
         """Level + advice from codes (approved pages are always 'ok'). The piece's settings decide which of the
         page's warnings count."""
-        p["codes"] = piece_rules(p["raw_codes"], self.eng.settings())
+        p["codes"] = piece_rules(p["raw_codes"] + ([WARNING] if p.get("two") else []), self.eng.settings())
         if p["approved"]:
             p["level"], p["advice"] = "ok", ""
             return
@@ -428,6 +461,7 @@ class Controller(QObject):
             p["summary"] = ", ".join(dict.fromkeys([t for t in (m["summary"] + ", " + dm["summary"]).split(", ") if t]))
         if not p["rotation_set"]:
             p["rotation"] = o.get("rotation", "none")
+        self._note_two(p, pg)
 
     # ------------------------------------------------------------------ derived views
     def issues(self):
@@ -458,7 +492,7 @@ class Controller(QObject):
         if lv == "problem":
             return "Cut off" if any(x.startswith("cut_") for x in c) else "Covered" if "covered" in c else "Retake"
         if lv == "check":
-            return "Blurry" if "blurry" in c else "Duplicate?" if "duplicate" in c else \
+            return "Two pages?" if WARNING in c else "Blurry" if "blurry" in c else "Duplicate?" if "duplicate" in c else \
                    "No edges" if "not_found" in c else "At edge" if any(x.startswith("edge_") for x in c) else \
                    "Ragged" if "uneven" in c else "Hard to read"
         if lv == "maybe":
@@ -615,6 +649,9 @@ class Controller(QObject):
                     not self.hub.get(self.eng.prefix, n)["ocr"].get("rv") for n in self.pages if self.hub.get(self.eng.prefix, n)):
                 threading.Thread(target=self.ocr_backlog, kwargs={"quiet": True}, daemon=True).start()
             self.deep_backlog()
+            self.to_split = set()
+            if self.hub.is_loaded(self.eng.prefix):
+                self._piece_ready()
             self.pages_reset.emit()
             self.book_changed.emit(e["prefix"])
             self.selected.emit(self.sel)
@@ -662,6 +699,8 @@ class Controller(QObject):
         self.deep_queue.emit(self.deep.pending(), self.deep_state())
         self.work.emit(self.work_list())
         self._maybe_live_ocr()
+        if self.to_split:
+            self._split_waiting()
         # every few minutes when the reader is idle, look for saved pages that were never read
         if time.time() - self._last_catchup > 300 and not self.svc.pending and self.cfg.get("auto_ocr", True) \
            and not self.svc.broken:
@@ -671,6 +710,10 @@ class Controller(QObject):
 
     def _on_page(self, e):
         if e["prefix"] != self.eng.prefix:
+            if e["path"]:                             # its picture is new: its text is read again
+                self.hub.discard(e["prefix"], e["n"])
+                self.deep.cancel(e["prefix"], e["n"])
+                self.deep_tried.discard((e["prefix"], e["n"]))
             return
         n = e["n"]
         p = self.pages.get(n) or self._blank(n)
@@ -683,19 +726,30 @@ class Controller(QObject):
         if e.get("original"):
             p["original"] = e["original"]
         p.update(raw_codes=list(e.get("raw_codes", e["codes"])), notes=e["notes"], ocr_status=None, summary="",
-                 readable=None, suggest=None)
+                 readable=None, suggest=None, two=None)
         m = load_meta(self.cfg["base_dir"], self.eng.prefix, n)
         p["rotation"], p["rotation_set"] = m.get("rotation", "none"), bool(m.get("rotation_set"))
         p["adjust"] = m.get("adjust")
         self.crop_wanted.pop(n, None)
         p["cropped"], p["quad"], p["sharpness"] = bool(m.get("cropped")), m.get("quad"), m.get("sharpness")
         p["how"] = m.get("how")
+        self._from_record(p, m)
+        self.to_split.discard(n)
         p["uid"], p["colour"] = m.get("uid"), m.get("colour")
         p["approved"] = bool(m.get("approved")) and not set(p["raw_codes"]) & set(FAILED_CODES)
         self._derive(p)
         self.pages[n] = p
         self.hub.discard(self.eng.prefix, n)
         self.deep.cancel(self.eng.prefix, n)
+        if e.get("tidied"):                          # the page was there already: only its crop is better now
+            if self.problem == n and p["level"] != "problem":
+                self.problem = 0
+            if self.recent_check == n and p["level"] == "ok":
+                self.recent_check = 0
+            self.page_updated.emit(n)
+            if self.sel == n:
+                self.selected.emit(n)
+            return
         if p["level"] == "problem":
             self.problem = n
             self._log(f"Page {n}: {p['advice']}", "problem")
@@ -733,7 +787,8 @@ class Controller(QObject):
             self.photo_read[(prefix, n)] = self._taken(path)
             # the page's own brightness / contrast settings (from Review) are used for reading too
             adjust = load_meta(self.cfg["base_dir"], prefix, n).get("adjust") if prefix != "__live__" else None
-            self.svc.submit(prefix, n, path, force_rot=force_rot, adjust=adjust)
+            tidy = self.eng.to_tidy(prefix, n) if prefix != "__live__" else None
+            self.svc.submit(prefix, n, path, force_rot=force_rot, adjust=adjust, **({"tidy": tidy} if tidy else {}))
 
     @staticmethod
     def _taken(path):
@@ -780,9 +835,14 @@ class Controller(QObject):
             self.ev.put({"type": "live_ocr", "res": res, "match": m, "err": err})
             return
         self.queued.discard((prefix, n))
-        taken, now = self.photo_read.pop((prefix, n), None), self._taken(path)
+        taken = self.photo_read.pop((prefix, n), None)
+        with self.numbers_lock:
+            self._store_ocr(prefix, n, path, taken, res, err)
+
+    def _store_ocr(self, prefix, n, path, taken, res, err):
+        now = self._taken(path)
         if now is None or taken not in (None, now):
-            return                                       # discarded or taken again while it was being read
+            return                                       # discarded, taken again or split while it was being read
         if err:
             if err == ocr.GAVE_UP:
                 self.ocr_failed.add((prefix, n))
@@ -793,7 +853,13 @@ class Controller(QObject):
             return
         self.ocr_avg = 0.7 * self.ocr_avg + 0.3 * float(res.get("seconds") or self.ocr_avg)
         self.cfg["ocr_seconds"] = round(self.ocr_avg, 1)             # saved with the other settings
+        better = res.pop("tidy", None)
         try:
+            if better and better.get("error") and better["error"] not in self.seen_errors:
+                self.seen_errors.add(better["error"])
+                self.ev.put({"type": "info", "text": f"Page {n} could not be looked at for a better crop: {better['error']}", "level": "check"})
+            if self.eng.tidy(prefix, n, res, better and better["sheet"]):
+                return                                   # it is being cropped better, and read again after that
             self.hub.add(prefix, n, path, res)
             self.ev.put({"type": "match", "prefix": prefix, "n": n, "fresh": True})
         except Exception as ex:
@@ -818,6 +884,9 @@ class Controller(QObject):
         self._suggest_cover(n)
         if e.get("fresh") and pg:
             self.deep_submit(n, pg)
+            self._two_noticed(n)
+            if n not in self.pages or self.hub.get(e["prefix"], n) is not pg:      # split straight away
+                return
             st = pg["match"]["status"]
             if st in ("HIT", "MAYBE"):
                 self._log(f"Page {n} {'found' if st == 'HIT' else 'maybe'}: {pg['match']['summary']}", "hit" if st == "HIT" else "maybe")
@@ -905,12 +974,20 @@ class Controller(QObject):
 
     def work_list(self):
         """What is going on in the background, for the signs at the top of the window: [{"key", "on" (at work now),
-        "off" (turned off, or not working), "text"}]. The times are rough."""
+        "off" (turned off, or not working), "text", "stop" (it can be stopped)}]. The times are rough."""
         from ui.widgets.common import eta_text
         out = []
 
-        def add(key, on, text, off=False):
-            out.append({"key": key, "on": bool(on), "off": off, "text": text})
+        def add(key, on, text, off=False, stop=False):
+            out.append({"key": key, "on": bool(on), "off": off, "text": text, "stop": stop})
+        r = self.redoing
+        if r:
+            left = "" if not r["done"] else ", " + eta_text((r["total"] - r["done"]) * (time.time() - r["since"]) / r["done"])
+            stopping = r["can_stop"] and self.stop_redetect
+            add("crop", True, f"{r['text']}: {r['done']} of {r['total']} done" + (". Stopping after this one" if stopping else left),
+                stop=r["can_stop"] and not stopping)
+        else:
+            add("crop", False, "Cropping again: nothing waiting")
         wait = self.ocr_waiting
         if self.hub.loading:
             add("read", True, f"Reading text: loading the text saved earlier ({len(self.hub.loaded)} of {self.hub.pieces} pieces)")
@@ -1018,8 +1095,9 @@ class Controller(QObject):
 
     def _on_deep(self, prefix, n, res):                         # deep-read thread
         try:
-            if self.hub.add_deep(prefix, n, res):
-                self.ev.put({"type": "deep", "prefix": prefix, "n": n})
+            with self.numbers_lock:
+                if self.hub.add_deep(prefix, n, res):
+                    self.ev.put({"type": "deep", "prefix": prefix, "n": n})
         except Exception as ex:
             self.ev.put({"type": "info", "text": f"Deep read of page {n} could not be stored: {ex}", "level": "check"})
 
@@ -1064,10 +1142,9 @@ class Controller(QObject):
                 count += 1
         for d in sorted(p for p in base.iterdir() if p.is_dir() and not p.name.startswith("_")) if base.exists() else []:
             for f in sorted(d.glob("*.jpg")):
-                mm = re.match(rf"^{re.escape(d.name)}_(\d+)\.jpe?g$", f.name, re.I)
-                key = (d.name, int(mm.group(1))) if mm else None
-                if mm and self.hub.get(*key) is None and key not in self.queued and key not in self.ocr_failed:
-                    self.submit_ocr(d.name, int(mm.group(1)), f)
+                key = (d.name, file_no(d.name, f.name))
+                if key[1] is not None and self.hub.get(*key) is None and key not in self.queued and key not in self.ocr_failed:
+                    self.submit_ocr(*key, f)
                     count += 1
         if count or not quiet:
             self.ev.put({"type": "info", "text": f"Reading text on {count} page(s)." if count else "All pages have been read.", "level": "info"})
@@ -1306,6 +1383,9 @@ class Controller(QObject):
             if self.eng.prefix != prefix:
                 self._log(f"Open piece {prefix} to bring back page {n}; it is in its _discarded folder.", "check")
                 return
+            if self.eng.in_use(n):
+                self._log(f"Another page has number {n} by now, so the discarded one stays in the _discarded folder of the piece.", "check")
+                return
             if self.eng.undo_discard(n, moved):
                 old["uid"] = load_meta(self.cfg["base_dir"], self.eng.prefix, n).get("uid") or old["uid"]
                 self.pages[n] = old
@@ -1357,26 +1437,31 @@ class Controller(QObject):
         if reread:
             self.reread(n)
 
-    def recrop(self, n, quad=None, crop=True):
-        """quad: corner points in original-photo pixels (None = detect again). crop=False: use the whole photo."""
-        if not self._wait_for_redetect() and self.eng.recrop(n, quad=quad, crop=crop):
-            self._log(f"Page {n}: " + ("using your outline" if quad is not None else "using the whole photo" if not crop else "finding the edges again") + "...")
+    def recrop(self, n, quad=None, crop=True, whole_file=False):
+        """quad: corner points in original-photo pixels (None = detect again). crop=False: use the whole photo.
+        whole_file: find the edges, but don't crop down to one sheet."""
+        if not self._wait_for_redetect() and self.eng.recrop(n, quad=quad, crop=crop, whole_file=whole_file):
+            self._log(f"Page {n}: " + ("using your outline" if quad is not None else "using the whole photo" if not crop else
+                                       "cropping to the whole file" if whole_file else "finding the edges again") + "...")
 
     def toggle_crop(self, n):
         """The whole photo if the page is cropped, and back again: to the corners set by hand if there were any."""
         p = self.pages.get(n)
         if not p or n in self.crop_wanted:
             return
+        m = load_meta(self.cfg["base_dir"], self.eng.prefix, n)
         if p["cropped"]:
             quad, crop = None, False
         else:
-            quad, crop = load_meta(self.cfg["base_dir"], self.eng.prefix, n).get("hand_quad"), True
-        if self._wait_for_redetect() or not self.eng.recrop(n, quad=quad, crop=crop):
+            quad, crop = m.get("hand_quad"), True
+        if self._wait_for_redetect() or not self.eng.recrop(n, quad=quad, crop=crop, whole_file=bool(m.get("whole_file"))):
             return
         self.crop_wanted[n] = crop
         self._log(f"Page {n}: " + ("using the whole photo" if not crop else "using your outline" if quad else "finding the edges again") + "...")
 
     def select(self, n):
+        """Show page n. (A page noted down as 3 may be 3_1 by now, and the other way round.)"""
+        n = next((k for k in (n, half(n, 1), half(n, 2), int(n)) if k in self.pages), n)
         if n in self.pages:
             self.sel = n
             self.selected.emit(n)
@@ -1387,6 +1472,12 @@ class Controller(QObject):
         ns = sorted(self.pages)
         i = ns.index(self.sel) if self.sel in ns else len(ns) - 1
         self.select(ns[max(0, min(len(ns) - 1, i + delta))])
+
+    def beside(self, n):
+        """The pages just after and before page n."""
+        ns = sorted(self.pages)
+        i = ns.index(n) if n in self.pages else len(ns)
+        return [*ns[i + 1:i + 2], *ns[max(0, i - 1):i]]
 
     def next_issue(self, kind=None):
         red, amber = self.issues()
@@ -1530,11 +1621,11 @@ class Controller(QObject):
         base = self.cfg["base_dir"]
         found = {}
         for f in (Path(base) / prefix / "_meta").glob(f"{prefix}_*.json"):
-            n = f.stem.rpartition("_")[2]
-            if n.isdigit() and page_path(base, prefix, int(n)).exists():
-                uid = load_meta(base, prefix, int(n)).get("uid")
+            n = page_no(f.stem[len(prefix) + 1:])
+            if n is not None and page_path(base, prefix, n).exists():
+                uid = load_meta(base, prefix, n).get("uid")
                 if uid:
-                    found[int(n)] = uid
+                    found[n] = uid
         return found
 
     def update_notes(self, n, uid=None, **changes):
@@ -1827,7 +1918,7 @@ class Controller(QObject):
             return
         if p.get("uid") and p["uid"] in self.notes.doc(self.eng.prefix)["rejected_covers"]:
             return
-        near = [self.pages[k]["colour"] for k in range(n - 3, n + 4) if k != n and k in self.pages]
+        near = [self.pages[k]["colour"] for i in range(int(n) - 3, int(n) + 4) for k in (i, half(i, 1), half(i, 2)) if k != n and k in self.pages]
         p["suggest"] = covers.suggest(pg["ocr"]["lines"], p.get("colour"), near)
 
     # ------------------------------------------------------------------ whole-piece actions
@@ -1880,58 +1971,102 @@ class Controller(QObject):
         img = load_upright(orig) if orig else None
         if img is None:
             return None
-        found = self.eng.analyse(self.eng.prefix, img, crop=False if keeps_whole(meta) else None)
+        read = self.eng.read_says(n, meta, img, self._as_read(self.eng.prefix, n)) or {}
+        read.pop("again", None)
+        found = self.eng.analyse(self.eng.prefix, img, crop=False if keeps_whole(meta) else None, **read)
         rules = self.eng.settings()
         return (str(page_path(self.cfg["base_dir"], self.eng.prefix, n)), found["flat"],
                 piece_rules(meta.get("codes") or [], rules), piece_rules(found["codes"], rules))
 
-    def redetect_all(self):
-        """Find the edges again on every page of the piece, in the background."""
-        pages = self.eng.redetect_candidates(self.pages)
-        if not pages or self.redetecting:
+    def _as_read(self, prefix, n):
+        pg = self.hub.get(prefix, n)
+        return results.as_read(pg) if pg else None
+
+    def redetect_all(self, only=None):
+        """Find the edges again on every page of the piece, or on only = {piece: pages}, in the background."""
+        todo = {k: ns for k, ns in ({self.eng.prefix: self.eng.redetect_candidates(self.pages)} if only is None else only).items() if ns}
+        total = sum(map(len, todo.values()))
+        if not total or self.redetecting:
             return
         if self.eng.working or not self.eng.jobs.empty():
             self._log("A photo is still being processed. Try re-detecting again in a moment.", "check")
             return
         if self.eng.running:
             self.stop_capture()
-        self.redetecting = True
-        self.busy.emit("Re-detecting", 0, len(pages))
+        self.eng.redetect_undo = {}
 
         def go():
-            done = []
+            done = 0
             try:
-                done = self.eng.redetect(pages, progress=lambda d, t: self.ev.put(
-                    {"type": "busy", "text": "Re-detecting", "done": d, "total": t}))
+                for prefix in sorted(todo, key=lambda k: (k != self.eng.prefix, k)):              # the open piece first
+                    ns, before = todo[prefix], sum(len(todo[k]) for k in self.eng.redetect_undo)
+                    done += len(self.eng.redetect(ns, prefix=prefix, stop=lambda: self.stop_redetect or self._stopping,
+                                                  text_of=lambda n, prefix=prefix: self._as_read(prefix, n),
+                                                  progress=lambda d, _t, before=before: self.redoing.update(done=before + d)))
+                    if self.stop_redetect or self._stopping:
+                        break
             finally:
-                self.ev.put({"type": "call", "fn": lambda: self._redetected(len(done))})
-        threading.Thread(target=go, daemon=True).start()
+                self.ev.put({"type": "call", "fn": lambda: self._redetected(done, total)})
+        self._redetect_on("Cropping again", total, go, can_stop=True)
+        self._log(f"Cropping {total} photo(s) again. To see how far it is, or stop it, click the signs at the top right.")
 
-    def _redetected(self, count):
-        self.redetecting = False
-        self.busy.emit("", 0, 0)
-        self._log(f"Edges found again on {count} photo(s). Undo is in the settings menu.", "ok")
+    def _redetect_on(self, text, total, go, can_stop=False):
+        """Do something to many pages on another thread. Nothing else changes them meanwhile (see _wait_for_redetect)."""
+        self.redetecting, self.stop_redetect = True, False
+        self.redoing = {"text": text, "done": 0, "total": total, "since": time.time(), "can_stop": can_stop}
+        self.work.emit(self.work_list())
+        self._redetect_thread = threading.Thread(target=go, daemon=True, name="redetect")
+        self._redetect_thread.start()
+
+    def stop_redoing(self):
+        """Stop cropping again after the photo it is on. The others stay as they are."""
+        self.stop_redetect = True
+        self.work.emit(self.work_list())
+
+    def _redone(self):
+        self.redetecting, self.redoing = False, None
+        self.work.emit(self.work_list())
+
+    def _redetected(self, count, total):
+        self._redone()
+        self._log(f"Edges found again on {count} photo(s)" + (f" of {total}. You stopped it: the others are as they were" if self.stop_redetect else "")
+                  + ". Undo is in the settings menu.", "ok")
         self.redetect_done.emit(count)
 
     def undo_redetect(self):
         if self.redetecting:
             return
-        if self.eng.redetect_undo and self.eng.redetect_undo[0] != self.eng.prefix:
-            self._log(f"Open piece {self.eng.redetect_undo[0]} to undo its re-detect.", "check")
-            return
-        count = self.eng.undo_redetect()
-        if not count:
+        total = sum(len(after) for _keep, after in self.eng.redetect_undo.values())
+        if not total:
             self._log("Nothing to undo.", "info")
             return
-        prefix = self.eng.prefix
-        for n in list(self.pages):
+
+        def go():
+            back = []
+            try:
+                back = self.eng.undo_redetect(progress=lambda d, _t: self.redoing.update(done=d))
+            except Exception as e:
+                self.ev.put({"type": "info", "text": f"Not all pages could be put back: {e}", "level": "problem"})
+            finally:
+                self.ev.put({"type": "call", "fn": lambda: self._put_back(back)})
+        self._redetect_on("Putting pages back", total, go)
+
+    def _put_back(self, back):
+        self._redone()
+        base = self.cfg["base_dir"]
+        for prefix, n in back:
             self.hub.discard(prefix, n)
+            self.deep.cancel(prefix, n)
+            self.deep_tried.discard((prefix, n))
+        sel = self.sel
         self._load_pages()
-        for n, p in self.pages.items():
-            self.submit_ocr(prefix, n, p["path"], force_rot=p["rotation"] if p["rotation_set"] else None, force=True)
+        self.sel = sel if sel in self.pages else self.sel
+        for prefix, n in back:
+            m = load_meta(base, prefix, n)
+            self.submit_ocr(prefix, n, str(page_path(base, prefix, n)), force_rot=m.get("rotation") if m.get("rotation_set") else None, force=True)
         self.pages_reset.emit()
         self.selected.emit(self.sel)
-        self._log(f"Put back {count} page(s) as they were before re-detecting.", "ok")
+        self._log(f"Put back {len(back)} page(s) as they were before re-detecting.", "ok")
 
     # ------------------------------------------------------------------ misc
     def _log(self, text, level="info"):

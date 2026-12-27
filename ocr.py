@@ -3,6 +3,7 @@
  - OcrService   submit pages, results come back through a callback (on a background thread)
  - run_ocr      reads one image, tries other orientations when the text looks upside down or sideways
 """
+import functools, importlib.metadata
 import multiprocessing as mp
 import os, queue, threading, time
 
@@ -10,6 +11,8 @@ import cv2
 import numpy as np
 
 import adjust as adj
+import geometry
+import page_detect
 from image_checks import imread
 
 # ---------------------------------------------------------------- OCR engines (run inside the OCR process)
@@ -22,6 +25,16 @@ def _lower_priority():
             os.nice(5)
     except Exception:
         pass
+
+
+@functools.lru_cache
+def reader_name(engine):
+    """The reader and its version, kept with every page read, as another version brings other models."""
+    package = {"windows": "winocr"}.get(engine, "rapidocr")
+    try:
+        return f"{package} {importlib.metadata.version(package)}"
+    except importlib.metadata.PackageNotFoundError:
+        return package
 
 
 def _load_rapid():
@@ -215,7 +228,7 @@ def run_ocr(path, run, opts, rated=True):
     else:
         readable, unread = text_coverage(areas)
     return {"w": W0, "h": H0, "rotation": rot, "rated": rated, "lines": lines, "readable": readable,
-            "unread": unread, "rv": 2}
+            "unread": unread, "slopes": _slopes(raw, rw, rh, rot), "two": page_detect.two_pages(img, lines), "rv": 2}
 
 
 def text_coverage(areas):
@@ -258,6 +271,27 @@ def _legibility(gray, lines):
     return round(int(np.count_nonzero(ink & mask)) / total, 3)
 
 
+def _tidy(res, original, geom, cfg):
+    """A better crop for a page just read: {"sheet": the corners of the one sheet with the writing on it, or None}. Done here
+    because this process has low priority and does one thing at a time."""
+    try:
+        import sheets                                # here: it uses parts of the app that use this module
+        q = sheets.look(cfg, original, geom, res["lines"])
+        return {"sheet": None if q is None else [[float(x), float(y)] for x, y in q]}
+    except Exception as e:                           # the page has been read all the same; only the crop stays as it was
+        return {"sheet": None, "error": f"{type(e).__name__}: {e}"}
+
+
+def _slopes(raw, rw, rh, rot):
+    """Both ends of the longer lines that were read surely (fractions of the unturned page), to see how much they slope."""
+    out = []
+    for pts, text, conf in raw:
+        p = np.asarray(pts, float).reshape(-1, 2)
+        if len(p) == 4 and conf >= .7 and len(text) >= 8 and np.hypot(*(p[1] - p[0])) > 4 * np.hypot(*(p[3] - p[0])):
+            out.append([round(float(v), 4) for x, y in p[:2] for v in geometry.unturn(x / rw, y / rh, rot)])
+    return out[:200]
+
+
 def ocr_process_main(in_q, out_q):
     _lower_priority()
     engines, likely = {}, None              # likely: which way up the last page was
@@ -282,7 +316,10 @@ def ocr_process_main(in_q, out_q):
             res = run_ocr(path, engines[name], {**opts, "likely": None if live else likely}, rated=(name != "windows" or engines[name] is engines.get("rapidocr")))
             if not live:
                 likely = res["rotation"]
+                if opts.get("tidy"):
+                    res["tidy"] = _tidy(res, **opts["tidy"])
             res["seconds"] = round(time.time() - t0, 1)
+            res["reader"] = reader_name(name)
             res["engine"] = name if engines[name] is not engines.get("rapidocr") or name == "rapidocr" else "rapidocr"
             out_q.put((token, res, None))
         except Exception as e:
@@ -341,6 +378,12 @@ class OcrService:
                     ahead += 1
         return None
 
+    def drop(self, prefix, n):
+        """Forget a page waiting to be read: it has another number now. What still comes back for it is ignored."""
+        with self._lock:
+            for jid in [j for j, (token, *_rest) in self._jobs.items() if token[:2] == (prefix, n)]:
+                del self._jobs[jid]
+
     def _spawn(self):
         self.in_q, self.out_q = self._ctx.Queue(), self._ctx.Queue()
         self.proc = self._ctx.Process(target=self.target, args=(self.in_q, self.out_q), daemon=True)
@@ -354,12 +397,13 @@ class OcrService:
                 self._send(jid)
         threading.Thread(target=self._read, daemon=True).start()
 
-    def submit(self, prefix, n, path, force_rot=None, token=None, adjust=None):
-        """token: what comes back to on_result (default (prefix, n, path)), e.g. ("__live__", 0, path)."""
+    def submit(self, prefix, n, path, force_rot=None, token=None, adjust=None, tidy=None):
+        """token: what comes back to on_result (default (prefix, n, path)), e.g. ("__live__", 0, path).
+        tidy: also see how the page could be cropped better (see _tidy)."""
         opts = {"max_side": self.cfg.get("ocr_max_side", 1800),
                 "windows_lang": self.cfg.get("windows_ocr_lang", "en-GB"),
                 "rot_180_conf": self.cfg.get("ocr_rot180_conf", 0.78),
-                "force_rot": force_rot, "adjust": adjust}
+                "force_rot": force_rot, "adjust": adjust, "tidy": tidy}
         with self._lock:
             jid = self._next_id
             self._next_id += 1

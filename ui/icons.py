@@ -16,7 +16,7 @@ GLYPH = {
     "brightness": 0xE706, "calendar": 0xE787, "highlight": 0xE7E6, "copy": 0xE8C8, "cite": 0xE9B2, "tag": 0xE8EC,
     "people": 0xE716, "translate": 0xE8C1, "minus": 0xE738, "plus": 0xE710, "up": 0xE70E, "down": 0xE70D, "edit": 0xE70F,
 }
-DRAWN = ("page1", "page_lr", "page_tb", "network", "deep")
+DRAWN = ("page_auto", "page1", "page_lr", "page_tb", "network", "deep")
 _font = None
 
 
@@ -44,6 +44,11 @@ def _draw(p, name, col, s):
         for i in range(3):
             y = r.top() + r.height() * (0.28 + 0.2 * i)
             p.drawLine(r.left() + r.width() * 0.22, y, r.right() - r.width() * 0.22, y)
+    elif name == "page_auto":                        # one page that may be two
+        r = QRectF(s * 0.24, m, s * 0.52, s - 2 * m)
+        p.drawRect(r)
+        for x in (0.32, 0.46, 0.60):
+            p.drawLine(QPointF(s * x, s * 0.5), QPointF(s * (x + 0.08), s * 0.5))
     elif name == "page_lr":
         for x in (s * 0.08, s * 0.52):
             r = QRectF(x, s * 0.2, s * 0.4, s * 0.6)

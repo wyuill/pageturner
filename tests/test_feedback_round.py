@@ -103,7 +103,8 @@ def test_the_window_starts_at_once_and_fills_in(window):      # noqa: F811
     assert "loading" in cap.text.browser.toPlainText()
     cap._bars()
     assert "loading" in cap.fast_bar.format() or ctl.text_level() == "off"
-    assert ctl.work_list()[0]["on"] and "loading" in ctl.work_list()[0]["text"]
+    reading = next(w for w in ctl.work_list() if w["key"] == "read")
+    assert reading["on"] and "loading" in reading["text"]
     ctl._load_saved()
     ctl._pump()
     assert "Capt. Smith" in cap.text.browser.toPlainText() and not ctl.hub.loading
@@ -113,7 +114,7 @@ def test_the_window_starts_at_once_and_fills_in(window):      # noqa: F811
 def test_work_signs_say_what_is_going_on(window):      # noqa: F811
     app, ctl, win = window
     work = {w["key"]: w for w in ctl.work_list()}
-    assert list(work) == ["read", "deep", "names", "translate"]
+    assert list(work) == ["crop", "read", "deep", "names", "translate"]
     assert work["read"]["off"] and work["deep"]["off"]           # both are off in this test
     ctl.translating = (4, 3, 12)
     ctl._second()
@@ -158,7 +159,7 @@ def test_overlap_buttons_and_page_choices(window):      # noqa: F811
     app, ctl, win = window
     bar = win.workspace("Capture").actions
     assert not bar.stepper.isEnabled()
-    bar.lay_b[1][0].click()
+    next(b for b, v in bar.lay_b if v == "lr").click()
     assert ctl.cfg["split_spread"] and ctl.cfg["spread_axis"] == "lr" and bar.stepper.isEnabled()
     before = bar.ov.value()
     from PySide6.QtWidgets import QPushButton

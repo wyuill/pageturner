@@ -1,10 +1,66 @@
-"""Where a page's files live, and its small JSON sidecar (crop outline, original photo, rotation)."""
-import json, os, time
+"""Page numbers, where a page's files live, and its small JSON sidecar (crop outline, original photo, rotation)."""
+import json, os, re, time
 from pathlib import Path
 
 ROTATIONS = ("none", "cw", "180", "ccw")          # clockwise order, used by "Rotate 90°"
 
 
+# ---------------------------------------------------------------- page numbers
+class Half(float):
+    """The number of a page whose photo was split into two after it had been numbered: 3_1 or 3_2. No other page changes its number
+    for it. It is kept as 3.1 or 3.2, so that it sorts between 3 and 4, and is written "3_1" everywhere, also in file names."""
+
+    def __str__(self):
+        return f"{int(self)}_{round(self * 10) % 10}"
+
+    __repr__ = __str__
+
+    def __format__(self, spec):
+        return f"{int(self):{spec}}_{round(self * 10) % 10}" if spec else str(self)
+
+
+def half(n, i):
+    """The number of the first (i=1) or second (i=2) page in the photo of page n."""
+    return Half(f"{int(n)}.{i}")
+
+
+def page_no(value):
+    """A page number as it was saved or shown (3, "3", "0003", 3.1, "3_1"), or None if it is not one."""
+    m = re.fullmatch(r"(\d+)(?:[_.]([12]))?", str(value))
+    return None if not m else half(m[1], m[2]) if m[2] else int(m[1])
+
+
+def file_no(prefix, name):
+    """The number of the page whose picture this file is, or None."""
+    m = re.fullmatch(rf"{re.escape(prefix)}_(\d+(?:_[12])?)\.jpe?g", name, re.I)
+    return page_no(m[1]) if m else None
+
+
+def numbers(base, prefix):
+    """The page numbers in use."""
+    folder = Path(base) / prefix
+    return {n for f in (os.listdir(folder) if folder.exists() else []) if (n := file_no(prefix, f)) is not None}
+
+
+def _follows(a, b):
+    """Whether page b comes straight after page a."""
+    if int(a) == int(b):
+        return a == half(a, 1) and b == half(b, 2)
+    return int(b) == int(a) + 1 and a != half(a, 1) and b != half(b, 2)
+
+
+def ranges(ns, dash="-"):
+    """[1, 2, 3_1, 3_2, 7] -> "1-3_2, 7"."""
+    out = []
+    for n in sorted(set(ns)):
+        if out and _follows(out[-1][1], n):
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a}{dash}{b}" for a, b in out)
+
+
+# ---------------------------------------------------------------- files and records
 def page_path(base, prefix, n):
     return Path(base) / prefix / f"{prefix}_{n:04d}.jpg"
 
@@ -21,6 +77,8 @@ def read_meta(base, prefix, n):
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(d, dict):
+                if d.get("pages"):
+                    d["pages"] = [page_no(k) for k in d["pages"]]
                 return d
             raise ValueError("not a page record")
         except FileNotFoundError:

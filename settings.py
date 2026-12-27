@@ -2,6 +2,8 @@
 import json, os, re, threading
 from pathlib import Path
 
+from pages import numbers
+
 VERSION = "0.2"
 APP_DIR = Path(__file__).resolve().parent
 CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as you change them (not shared)
@@ -47,6 +49,8 @@ DEFAULTS = {
     "citation_format": "{archive}, {reference}, {item}, {images}",
     "split_spread": False,         # split each shot into Left (n) and Right (n+1) pages
     "spread_axis": "lr",           # "lr" = Left/Right split, "tb" = Top/Bottom split
+    "two_pages": "warn",           # a photo of one page that looks like two: "warn", "auto" (split it) or "off"
+    "layout_auto": True,           # with "auto": the Auto button is pressed, not "1 page"
     "spread_overlap": 0.03,        # 3% center gutter overlap so inner margin text isn't clipped
     "photo_timeout": 18,
     "ocr_engine": "rapidocr",      # "rapidocr" (tested) or "windows" (needs: pip install winocr)
@@ -71,6 +75,8 @@ DEFAULTS = {
     "pause_on_warning": False,     # also pause on amber "check" warnings (red problems use pause_on_problem)
     "pause_on_problem": True,      # stop auto-capture until a red problem is retaken or kept
     "auto_crop": True,             # flatten and crop each photo to the page edges (raw photo kept in _originals)
+    "crop_sheet": False,           # crop to the one sheet with the writing on it (needs a download, see sheets.py)
+    "straighten": True,            # level the lines of writing once a page has been read
     "crop_margin": 0.015,          # extra border kept around the detected page edge (fraction of page size)
     "check_obstruction": True,     # warn when something (a hand?) covers part of the page
     "wait_for_whole_page": True,   # auto mode: hold the shutter while the live view shows the page cut off
@@ -165,6 +171,4 @@ def safe_prefix(text):
 
 
 def next_number(folder, prefix):
-    pat = re.compile(rf"^{re.escape(prefix)}_(\d+)\.jpe?g$", re.I)
-    nums = [int(m.group(1)) for f in (folder.iterdir() if folder.exists() else []) if (m := pat.match(f.name))]
-    return max(nums, default=0) + 1
+    return int(max(numbers(Path(folder).parent, prefix), default=0)) + 1

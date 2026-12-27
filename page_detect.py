@@ -17,6 +17,8 @@ MOVE = {"left": "right", "right": "left", "top": "down", "bottom": "up"}   # pag
 
 SEGMENT_SIDE, SEGMENT_ITERS = 320, 4                  # photos
 LIVE_SIDE, LIVE_ITERS = 240, 2                        # the live picture: must stay responsive
+VERSION = 2                 # raise it when pages come out cropped, levelled or split differently (see Bring pages up to date)
+MAX_SLOPE = 20                                        # degrees: writing that slopes more is meant to
 DARK_V = 90                                           # darker than this (0-255) is never paper: foam rests, shadows
 CUT_SHARE = 0.32      # the page runs along this much of a frame side (of its own length there) = really cut off
 EDGE_SHARE = 0.15     # ... and this much = it only reaches the edge (a loose sheet, tag or string): amber
@@ -312,6 +314,33 @@ def warp(img, quad):
     return cv2.warpPerspective(img, M, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
 
 
+def slope(lines, src):
+    """How many degrees the lines of writing will slope (clockwise) when these four photo points are flattened, or 0 if that is
+    little (under half a degree) or the lines don't agree, as when two sheets lie at different angles.
+    lines: (x0, y0, x1, y1) of the lines read, on the photo; it does not matter which way up the writing is."""
+    if len(lines) < 3:
+        return 0.0
+    m = cv2.getPerspectiveTransform(order_quad(src), box_quad(0, 0, *warp_size(src)))
+    ends = cv2.perspectiveTransform(np.float32(lines).reshape(1, -1, 2), m)[0].reshape(-1, 2, 2)
+    dx, dy = (ends[:, 1] - ends[:, 0]).T
+    angles = (np.degrees(np.arctan2(dy, dx)) + 45) % 90 - 45
+    low, a, high = np.percentile(angles, (25, 50, 75))
+    return round(float(a), 1) if .5 <= abs(a) <= MAX_SLOPE and high - low <= 3 else 0.0
+
+
+def straighten(src, angle):
+    """The four photo points to flatten instead of src, so that lines that slope by this angle come out level. Nothing is
+    cut off: a little of what lies round the page comes into the corners."""
+    w, h = warp_size(src)
+    a = np.radians(angle)
+    along, down = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)])
+    page = box_quad(0, 0, w, h)
+    x, y = page @ along, page @ down
+    turned = [u * along + v * down for u, v in ((x.min(), y.min()), (x.max(), y.min()), (x.max(), y.max()), (x.min(), y.max()))]
+    back = cv2.getPerspectiveTransform(page, order_quad(src))
+    return cv2.perspectiveTransform(np.float32(turned)[None], back)[0]
+
+
 def clip_quad(quad, size):
     q = np.array(quad, np.float32)
     q[:, 0] = np.clip(q[:, 0], 0, size[0] - 1)
@@ -370,6 +399,50 @@ def find_gutter(img, axis="lr", band=0.10):
     return 0.5
 
 
+FOLD_CLEAR, FOLD_BAND = 5.0, (.35, .65)   # a change of colour this many times the usual one, about the middle, is a fold
+EACH_SIDE = 150                           # letters surely read on each side of it for there to be two pages
+
+
+def find_fold(img, axis="lr"):
+    """The fold or edge between two pages that lie open: (position 0-1, how clear it is). It is where the colour changes at the same
+    height along nearly the whole length, sloping a little perhaps. Found by its edge, so it need not be a shadow (see find_gutter)."""
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+    if axis != "tb":
+        lab = lab.transpose(1, 0, 2)
+    lab = cv2.resize(lab, (300, 600), interpolation=cv2.INTER_AREA).astype(np.float32)
+    change = np.abs(lab[4:] - lab[:-4]).sum(2)
+    clear, at = 0.0, 0.5
+    for tilt in np.linspace(-30, 30, 13):
+        level = cv2.warpAffine(change, np.float32([[1, 0, 0], [-tilt / 300, 1, tilt / 2]]), (300, len(change)))
+        row = np.sort(level.reshape(-1, 10, 30).mean(2), 1)[:, 2]         # the third weakest tenth: writing does not go all the way
+        i = 170 + int(row[170:430].argmax())
+        clear, at = max((clear, at), (float(row[i] / max(np.median(row[120:480]), .5)), (i + 2) / 600))
+    return at, clear
+
+
+def two_pages(img, lines):
+    """Whether a page just read is really two pages in one photo: {"axis": "tb" (one above the other) or "lr", "at": where the fold
+    is}, or None. lines: as read (see ocr.py). There must be a clear fold about the middle and writing on both sides of it.
+
+    Set on 98 photos of 11 pieces (and tried on no others): it found 15 of the 20 that had writing on both pages (the others are mostly
+    handwriting, which the fast reader cannot read) and gave no false alarm on the 78 others."""
+    axis = "tb" if img.shape[0] > img.shape[1] else "lr"
+    low, high = (1, 3) if axis == "tb" else (0, 2)
+    words = [(l["box"][low], l["box"][high], n * l["conf"]) for l in lines
+             if l["conf"] >= .75 and (n := sum(c.isalpha() for c in l["text"])) >= 3]
+    if sum(w[2] for w in words) < 2 * EACH_SIDE:
+        return None
+    at, clear = find_fold(img, axis)
+    if clear < FOLD_CLEAR or not FOLD_BAND[0] <= at <= FOLD_BAND[1]:
+        return None
+    before = sum(n for a, b, n in words if (a + b) / 2 < at)
+    after = sum(n for a, b, n in words if (a + b) / 2 >= at)
+    across = sum(n for a, b, n in words if a < at - .06 and b > at + .06)      # writing that goes on over it: a page that was folded
+    if min(before, after) < EACH_SIDE or across > .1 * (before + after):
+        return None
+    return {"axis": axis, "at": round(at, 3)}
+
+
 def split_boxes(size, axis="lr", overlap=0.03, at=0.5):
     """The (x0, y0, x1, y1) pixel boxes of the first and second page of a spread of `size` (w, h)."""
     w, h = size
@@ -383,7 +456,10 @@ def split_boxes(size, axis="lr", overlap=0.03, at=0.5):
 
 def split_spread(img, axis="lr", overlap=0.03, at=None):
     """Split an open book into (first, second) page images with a little overlap at the fold."""
-    at = find_gutter(img, axis) if at is None else at
+    if at is None:
+        at, clear = find_fold(img, axis)
+        if clear < FOLD_CLEAR or not FOLD_BAND[0] <= at <= FOLD_BAND[1]:       # no sharp edge: look for the shadow in the fold
+            at = find_gutter(img, axis)
     a, b = split_boxes((img.shape[1], img.shape[0]), axis, overlap, at)
     return img[a[1]:a[3], a[0]:a[2]], img[b[1]:b[3], b[0]:b[2]], at
 
