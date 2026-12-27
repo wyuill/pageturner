@@ -52,9 +52,6 @@ def main():
     from PySide6.QtWidgets import QApplication
 
     from ui import theme
-    from phone import FakePhone, Phone
-    from ui.controller import Controller
-    from ui.main_window import MainWindow
 
     app = QApplication(sys.argv)
     app.setApplicationName("PageTurner")
@@ -71,13 +68,17 @@ def main():
             app.setWindowIcon(QIcon(str(f)))
             break
     theme.apply_palette(app)
-    app.setStyleSheet(theme.QSS)
-    from ui.touch_help import TouchTips
-    app._touch_tips = TouchTips(app)          # press and hold for help on touch screens (no hover there)
-    from ui.touch_scroll import TouchScroll
-    app._touch_scroll = TouchScroll(app)      # and swipe to scroll
+    from ui.splash import Splash
+    splash = Splash()                         # before the slow imports: the window takes a second or two
+    splash.show()
+    app.processEvents()
+
+    from phone import FakePhone, Phone
+    from ui.controller import Controller
     from ui.key_focus import KeyFocus
-    app._key_focus = KeyFocus(app, lambda: app._touch_tips.by_key)        # show where the keyboard is
+    from ui.main_window import MainWindow
+    from ui.touch_help import TouchTips
+    from ui.touch_scroll import TouchScroll
     if a.demo:
         imgs = sorted(Path(a.demo_images).glob("*.jpg"))
         phone = FakePhone(cfg, imgs)
@@ -86,6 +87,11 @@ def main():
     sys.setswitchinterval(0.001)              # the window gets its turn sooner while text is matched in the background
     ctl = Controller(cfg, phone, demo=a.demo)
     win = MainWindow(ctl)
+    # only now: with these in place first, building the window takes twice as long
+    app.setStyleSheet(theme.QSS)
+    app._touch_tips = TouchTips(app)          # press and hold for help on touch screens (no hover there)
+    app._touch_scroll = TouchScroll(app)      # and swipe to scroll
+    app._key_focus = KeyFocus(app, lambda: app._touch_tips.by_key)        # show where the keyboard is
     if a.size:
         w, h = (int(v) for v in a.size.lower().split("x"))
         win.resize(w, h)
@@ -94,6 +100,8 @@ def main():
         win.show()
     else:
         win.showMaximized()
+    app.processEvents()                       # the window is there before the logo goes
+    splash.close()
     ctl.start()
     if a.screenshot:
         def snap():

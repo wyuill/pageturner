@@ -47,7 +47,7 @@ PHOTOS = (
 # The numbers are those on the picture, in the same order
 APP = (
     ("Capture", "app-1-start.png", "Choose a piece, then start",
-     ("<b>Piece</b>: type the reference, e.g. ABC 12/345, and press Enter. Each piece has its own folder.",
+     ("<b>Piece</b>: type the reference, e.g. ABC 12/345, and press Enter, or pick it from your file list. Each piece has its own folder.",
       "<b>Auto</b> takes a photo when a new page is still. With <b>Space</b> you take each one yourself.",
       "<b>1 page</b> in each photo, or two that are split: side by side (L/R) or one above the other (T/B).",
       "<b>Start capturing</b>. This big button always shows the next thing to do.")),
@@ -88,7 +88,7 @@ APP = (
      ("Not sure where a setting is? Type a word here.",
       "<b>Backup copy in</b>: a second copy of every page, for example on a USB stick.",
       "<b>Reading the text</b>: turn on the deep read, which is slower but better at handwriting.",
-      "<b>Word list and file list</b>: the names, numbers and units to look out for.")),
+      "<b>Word list and file list</b>: the names, numbers and units to look out for, and the pieces to pick from in the Piece box.")),
 )
 GUIDES = {"photos": ("How to take good photos", PHOTOS), "app": ("How to use PageTurner", APP)}
 

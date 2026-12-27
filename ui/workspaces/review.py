@@ -69,6 +69,8 @@ class ReviewWorkspace(Workspace):
                             "file itself is not changed, so you can always put it back.", self.toggle_adjust)
         self.adj_btn.setCheckable(True)
         self.crop_btn = tool("crop", "Crop", "Drag the four corners onto the page's corners, then press Apply", self.start_crop)
+        self.area_btn = tool("area", "Read area", PagePanel.AREA_TIP, lambda on: self.page.start_area(on))
+        self.area_btn.setCheckable(True)
         tool("retake", "Retake", "Take this page again (R)", lambda: (ctl.retake(ctl.sel), main.show_workspace(0)))
         tool("keep", "Keep", "Clear this page's warning (K)", lambda: ctl.keep(ctl.sel))
         # crop editing bar
@@ -76,9 +78,10 @@ class ReviewWorkspace(Workspace):
         cb = QHBoxLayout(self.crop_bar)
         cb.setContentsMargins(0, 0, 0, 0)
         hint = QLabel("Drag the four round handles onto the corners of the page.")
+        hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {theme.GOLD_HI}; font-weight: 600;")
-        cb.addWidget(hint)
-        cb.addStretch()
+        self.crop_says = hint
+        cb.addWidget(hint, 1)
         for text, tip, fn, name in (("Find edges again", "Let the app find the page edges again", self._crop_redetect, ""),
                                     ("Whole photo", "Use the whole photo without cropping", self._crop_whole, ""),
                                     ("Cancel", "", self.cancel_crop, ""),
@@ -93,9 +96,11 @@ class ReviewWorkspace(Workspace):
         self.crop_bar.hide()
         self.page.layout().insertWidget(1, self.crop_bar)
         self._build_adjust_bar()
-        hint2 = QLabel("Scroll or double-click to zoom \u00b7 drag to move \u00b7 hover over a tag for more \u00b7 right-click to discard")
+        hint2 = QLabel("Click a line to find it in the text \u00b7 scroll or double-click to zoom \u00b7 drag to move \u00b7 right-click to discard")
         hint2.setObjectName("info")
         self.page.layout().addWidget(hint2)
+        self.hint, self._usual_hint = hint2, hint2.text()
+        self.view.area_mode.connect(lambda on: (self.area_btn.setChecked(on), self._say_hint()))
         split.addWidget(self.page)
 
         # ---------------- pages + text
@@ -109,11 +114,8 @@ class ReviewWorkspace(Workspace):
         t = QLabel("Pages")
         t.setObjectName("panelTitle")
         fl.addWidget(t)
-        self.all_more, m = more_button("All pages of this piece: find the edges again, split, bring up to date, read")
-        self.redetect = m.addAction("Re-detect all pages\u2026", main._redetect)
-        self.undo_redetect = m.addAction("Undo re-detect", ctl.undo_redetect)
+        self.all_more, m = more_button("All pages of this piece: split those that look like two, read those not read yet")
         self.split_all = m.addAction("Split pages that look like two\u2026", main._split_suggested)
-        self.update_all = m.addAction("Bring pages up to date\u2026", main._up_to_date)
         self.read_all = m.addAction("Read text on unread pages", lambda: ctl.ocr_backlog())
         m.aboutToShow.connect(self._all_menu)
         fl.addWidget(self.all_more)
@@ -171,6 +173,7 @@ class ReviewWorkspace(Workspace):
         self.text.hit_focused.connect(self.page.set_focus)
         self.text.hit_focused.connect(self.maybe.focus_hit)
         self.text.line_shown.connect(self.page.set_line)
+        self.page.join(self.text)
         self.text.editing_changed.connect(lambda on: [w.setVisible(not on) for w in (gw, self.find)])       # room to type in
         # "this looks like a cover": only ever a suggestion
         self.cover_bar = QWidget()
@@ -308,8 +311,7 @@ class ReviewWorkspace(Workspace):
     def _all_menu(self):
         """What can be done to all the pages just now."""
         ok = bool(self.ctl.eng.prefix) and not self.ctl.redetecting
-        for a in (self.redetect, self.undo_redetect, self.update_all, self.read_all):
-            a.setEnabled(ok)
+        self.read_all.setEnabled(ok)
         self.split_all.setEnabled(ok and bool(self.ctl.suggested()))
 
     def _found(self):
@@ -453,6 +455,14 @@ class ReviewWorkspace(Workspace):
         self.adj_bar.setVisible(on)
         if on:
             self._adj_load(self.ctl.page(self.ctl.sel))
+        self._say_hint()
+
+    def _say_hint(self):
+        """The line under the photo: what to do now."""
+        p = self.ctl.page(self.ctl.sel)
+        self.hint.setText(PagePanel.AREA_HINT if self.area_btn.isChecked() else
+                          f"The page's text is {self._read_too(p)} with these settings, a moment after your last change." if self.adj_bar.isVisible() and p else
+                          self._usual_hint)
 
     def _adj_changed(self, *_):
         self._preview_t.start()
@@ -481,6 +491,7 @@ class ReviewWorkspace(Workspace):
             self.main.toast.show_message("This page has no original photo to re-crop.")
             return
         self.toggle_adjust(False)
+        self.view.draw_area(False)
         self.cropping = True
         self.notes.add_btn.setChecked(False)
         self.view.set_pins([])
@@ -491,10 +502,18 @@ class ReviewWorkspace(Workspace):
             W, H = upright_size(p["original"])
             quad = [(x / W, y / H) for x, y in p["quad"]]
         self.view.start_crop(quad)
+        self.crop_says.setText("Drag the four round handles onto the corners of the page." + (f" Its text is then {self._read_too(p)}." if self._will_read(p) else ""))
         self.crop_bar.show()
         for b in self.tools:
             b.setEnabled(False)
         self.page.set_buttons_enabled(False)
+
+    def _will_read(self, p):
+        """Whether the text of the page is read again when its crop changes."""
+        return self.ctl.cfg.get("auto_ocr", True) or self.ctl.ocr_page(p["n"]) is not None
+
+    def _read_too(self, p):
+        return "read and deep read again" if self.ctl.then_deep(p["n"]) else "read again"
 
     def cancel_crop(self):
         self.cropping = False

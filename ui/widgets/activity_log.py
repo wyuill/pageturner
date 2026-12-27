@@ -17,7 +17,7 @@ LEVEL_ROLE = Qt.ItemDataRole.UserRole
 TIME_ROLE = Qt.ItemDataRole.UserRole + 1
 PAGE_ROLE = Qt.ItemDataRole.UserRole + 2
 OPEN_ROLE = Qt.ItemDataRole.UserRole + 3
-PIECE_ROLE = Qt.ItemDataRole.UserRole + 4      # the piece an entry is about, if it is not the open one
+PIECE_ROLE = Qt.ItemDataRole.UserRole + 4      # the piece an entry is about
 OTHER_PIECE = re.compile(r"^In (\S+), page (\d+(?:_[12])?)\b")
 LINES = 2                     # lines of text shown before an entry is clicked open
 GLYPH = {"problem": "error", "check": "warn", "maybe": "", "ok": "done", "hit": "star", "info": "info"}
@@ -173,6 +173,7 @@ class ActivityLog(QWidget):
         self.list.itemClicked.connect(self._clicked)
         lay.addWidget(self.list, 1)
         self.allowed = None
+        self.open_piece = lambda: ""
 
     def add(self, text, level="info"):
         stamp = re.match(r"^(\d\d:\d\d)(:\d\d)?\s+", text)      # engine messages carry their own time
@@ -182,7 +183,7 @@ class ActivityLog(QWidget):
         it.setData(LEVEL_ROLE, level)
         it.setData(TIME_ROLE, stamp.group(1) if stamp else time.strftime("%H:%M"))
         other = OTHER_PIECE.match(text)
-        it.setData(PIECE_ROLE, other.group(1) if other else "")
+        it.setData(PIECE_ROLE, other.group(1) if other else self.open_piece())       # "Page 5" is of the piece open now
         m = re.search(r"\b[Pp]ages? (\d+(?:_[12])?)\b", text)
         it.setData(PAGE_ROLE, page_no(m.group(1)) if m else 0)
         word = theme.LEVELS.get(level, ("", "", "", ""))[3]
@@ -197,7 +198,7 @@ class ActivityLog(QWidget):
         it.setData(OPEN_ROLE, not it.data(OPEN_ROLE))          # open / close the full message
         self.list.scheduleDelayedItemsLayout()
         n = it.data(PAGE_ROLE)
-        if n and it.data(PIECE_ROLE):
+        if n and it.data(PIECE_ROLE) != self.open_piece():         # another piece may have been opened since
             self.other_page_clicked.emit(it.data(PIECE_ROLE), n)
         elif n:
             self.page_clicked.emit(n)

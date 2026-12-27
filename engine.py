@@ -13,7 +13,7 @@ UI only through `events` (a queue of plain dicts):
   {"type": "info", "text": str, "level": "info"|"ok"|"check"|"problem"}
   {"type": "prefix", "prefix": str}
 """
-import csv, hashlib, logging, math, os, queue, shutil, threading, time
+import csv, gc, hashlib, logging, math, os, queue, shutil, threading, time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -27,11 +27,11 @@ import page_detect as pd
 import rename_page
 import sheets
 import waiting
-from image_checks import imwrite, is_duplicate, shifted_diff, similarity, load_upright, make_thumb, sharpness, small_gray, thumb_diff, work_gray
+from image_checks import imwrite, in_words, is_duplicate, shifted_diff, short_of_memory, similarity, load_upright, make_thumb, sharpness, small_gray, thumb_diff, work_gray
 from notes import NotesStore, new_uid, page_uid
 from pages import Half, half, load_meta, numbers, page_no, read_meta, meta_path, page_path, replace_file, save_meta, update_meta
 from phone import PhoneError
-from settings import CAPT, ERR, IDLE, LOG_COLS, RETAKE, SAVED, WAIT, piece_name, save_cfg
+from settings import CAPT, ERR, IDLE, LOG_COLS, RETAKE, SAVED, WAIT, piece_name, redo_threads, save_cfg
 from waiting import Shot
 
 HOLD_SECONDS = 8.0      # auto: longest wait for a cut-off page to be moved or a page to be turned
@@ -87,6 +87,11 @@ def keeps_whole(meta):
     return meta.get("whole", not meta.get("cropped", True) and "not_found" not in (meta.get("codes") or []))
 
 
+def cropped_by_hand(meta):
+    """True if you chose how this page is cropped: its corners, the whole photo, or the whole open file."""
+    return bool(meta.get("manual_quad") or meta.get("whole_file") or keeps_whole(meta))
+
+
 def code_family(code):
     """"cut_left" and "cut_top" are both "cut"; other codes are their own family."""
     return code.split("_")[0] if code.startswith(("cut_", "edge_")) else code
@@ -121,6 +126,9 @@ def advice_for(codes, rot=0):
     return pd.edge_advice(edge, rot) if edge else ""
 
 
+WAITS = (3, 10, 25)          # seconds before trying again when there is no memory left
+
+
 class Engine:
     def __init__(self, cfg, phone, events):
         self.cfg, self.phone, self.ev = cfg, phone, events
@@ -135,6 +143,8 @@ class Engine:
         self.working = False             # a photo is being processed right now
         self.taking = threading.Lock()   # held for the moment in which a job leaves the queue and "working" is set
         self.on_saved = None
+        self.free_memory = lambda: None    # put away what takes a lot of memory and can wait
+        self.not_redone = {}               # (piece, page) -> why it could not be cropped again: offered again in "Crop and read again"
         self.live_big = False
         self.retake_pair = None         # the pending retake replaces both halves of a spread: their numbers, first half first
         self.backup_todo = set()        # (prefix, page) whose backup copy failed; retried automatically
@@ -166,6 +176,24 @@ class Engine:
     # ------------------------------------------------------------ small helpers
     def info(self, text, level="info"):
         self.ev.put({"type": "info", "text": f"{datetime.now():%H:%M:%S}  {text}", "level": level})
+
+    def named(self, prefix, n):
+        """A page at the start of a message. The activity list opens the right piece from this."""
+        return f"Page {n}" if prefix == self.prefix else f"In {prefix}, page {n}"
+
+    def patiently(self, do, waits=None, stop=lambda: False):
+        """Do something that takes much memory. If there is none left, make room, wait a moment and try again."""
+        for wait in (*(WAITS if waits is None else waits), None):
+            try:
+                return do()
+            except Exception as e:                         # let go of e, and all it holds on to, before waiting
+                if wait is None or stop() or self.stop or not short_of_memory(e):
+                    raise
+            self.free_memory()
+            gc.collect()
+            until = time.time() + wait
+            while time.time() < until and not stop() and not self.stop:
+                time.sleep(.1)
 
     def bar(self, state, text, color, force=False):
         if not force and time.time() < self.flash[2]:
@@ -247,7 +275,7 @@ class Engine:
                 return                                     # still failing: try again later
             self.backup_todo.discard((prefix, n))
             self.log(prefix, n, src.name, "", "BACKED_UP", "", "backup retried OK", "yes", "")
-            self.info(f"Backup of page {n} is now done.", "ok")
+            self.info(f"{self.named(prefix, n)}: the backup is now done.", "ok")
 
     def sync_backup(self):
         """Copy everything that is missing from the backup folder or differs from its copy there. Returns (copied, failed), or None if no backup folder."""
@@ -939,6 +967,12 @@ class Engine:
                 job = self.jobs.get_nowait()
             except queue.Empty:
                 return False
+            due, tries = 0, 0
+            if job[0] == "__later__":                      # there was no memory for it: new photos go first
+                due, tries, job = job[1:]
+                if time.time() < due:
+                    self.jobs.put(("__later__", due, tries, job))
+                    return False
             self.working = True
         special = {"__recrop__": self._do_recrop, "__tidy__": self._do_tidy, "__split__": self._do_split, "__join__": self._do_join,
                    "__renamed__": self._rename_backup}
@@ -947,9 +981,17 @@ class Engine:
         except Exception as e:
             if job[0] == "__renamed__":
                 self.info(f"Page {job[2]} could not be given its new number in the backup folder ({e}). 'Back up now' in Settings puts it right.", "check")
+            elif job[0] == "__tidy__" and short_of_memory(e) and tries < len(WAITS):
+                self.free_memory()
+                self.jobs.put(("__later__", time.time() + WAITS[tries], tries + 1, job))
             elif job[0] in special:
-                self.info(f"Could not redo {'the split' if job[0] in ('__split__', '__join__') else 'the crop'} of page {job[2]}: {e}. "
-                          "The page is unchanged.", "problem")
+                split = job[0] in ("__split__", "__join__")
+                self.info(f"In {job[1]}, page {job[2]}: could not redo the {'split' if split else 'crop'}, as {in_words(e)}. The page is unchanged."
+                          + ("" if split else " To try again: settings menu, Crop and read again."), "problem")
+                if not split:
+                    self.not_redone[(job[1], job[2])] = in_words(e)
+                if job[0] == "__tidy__":
+                    self._as_it_was(job[1], job[2])
             else:
                 logging.getLogger("pageturner").exception("saving a page")
                 self._not_saved(Shot(*job), "processing", str(e) or type(e).__name__, "ERROR")
@@ -966,7 +1008,7 @@ class Engine:
             try:
                 update_meta(self.cfg["base_dir"], prefix, n, approved=False)
             except OSError as e:                           # the warning is still shown; only "kept" could not be taken back
-                self.info(f"Page {n}: {e}.", "check")
+                self.info(f"{self.named(prefix, n)}: {e}.", "check")
         level = page_level(codes)
         adv = advice_for(codes, self.rot())
         if prefix != self.prefix:                          # the piece was closed meanwhile, or every piece is being cropped again
@@ -1080,7 +1122,7 @@ class Engine:
             waiting.add(self.cfg["base_dir"], shot._replace(error=err))
         except OSError:
             pass
-        self.info(("" if prefix == self.prefix else f"{prefix}: ") + f"Page {n} is not saved yet: {err}. " + (
+        self.info(f"{self.named(prefix, n)} is not saved yet: {err}. " + (
             f"Its photo is {shot.source}." if shot.source else f"Its photo is on the phone as {shot.name}: don't delete it there."), "problem")
         self.log(prefix, n, f"{prefix}_{n:04d}.jpg", shot.name, verdict, "", err, "", "")
         self._report(prefix, n, [code], err, None, None)
@@ -1149,7 +1191,7 @@ class Engine:
         img = load_upright(orig) if img is None else img
         latest = not replacing if latest is None else latest
         if img is None:
-            self.info(f"Could not open the photo for page {n}. The original is kept as {Path(orig).name}.", "problem")
+            self.info(f"{self.named(prefix, n)}: could not open the photo. The original is kept as {Path(orig).name}.", "problem")
             self._report(prefix, n, ["unreadable"], "image unreadable", None, orig)
             return
         read = dict(read or {})
@@ -1193,11 +1235,11 @@ class Engine:
         for page_n, im, side in pieces:
             if only is not None and page_n not in only:
                 continue
-            old_meta = read_meta(self.cfg["base_dir"], prefix, page_n)     # first: without it nothing is replaced
+            old_meta = before = read_meta(self.cfg["base_dir"], prefix, page_n)     # first: without it nothing is replaced
             if now and page_n != n:                        # a new page, turned and shown as the one it was part of
                 old_meta = {k: now.get(k) for k in ("rotation", "rotation_set", "adjust", "verdicts", "auto_split", "hand_quad", "whole_file")}
             final = folder / f"{prefix}_{page_n:04d}.jpg"
-            replaced = self._put_picture(im, final)
+            replaced = self._put_picture(im, final, keep=self.original_of(page_n, before, prefix) is None)
             pcodes, pnotes = self._codes_of_half(codes, side, axis or "lr") if side else list(codes), list(notes)
             sh = sharpness(work_gray(im))
             if self.cfg.get("check_blur", True) and sh < self.cfg["min_sharpness"]:
@@ -1209,7 +1251,7 @@ class Engine:
                 try:
                     self.notes.mark_retaken(prefix, uid)
                 except OSError as e:                           # the photo matters more
-                    self.info(f"Page {page_n} was retaken: check that its pins still line up ({e}).", "check")
+                    self.info(f"{self.named(prefix, page_n)} was retaken: check that its pins still line up ({e}).", "check")
             colour = cv2.cvtColor(cv2.resize(im, (64, 64), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
             save_meta(self.cfg["base_dir"], prefix, page_n, {
                 "original": str(Path(orig).relative_to(folder)) if Path(orig).is_relative_to(folder) else str(orig),
@@ -1243,7 +1285,8 @@ class Engine:
                 except Exception as e:
                     backup = f"FAILED: {e}"
                     self.backup_todo.add((prefix, page_n))
-                    self.info(f"Backup of page {page_n} failed ({e}). The photo is saved here and the copy will be retried.", "check")
+                    self.info(f"{self.named(prefix, page_n)}: the backup failed ({e}). The photo is saved here and the copy will be retried.", "check")
+            self.not_redone.pop((prefix, page_n), None)
             level = page_level(pcodes)
             all_notes = "; ".join([advice_for(pcodes)] + pnotes if pcodes else pnotes)
             verdict = {"ok": "OK", "check": "CHECK", "problem": "RETAKE"}[level]
@@ -1253,11 +1296,12 @@ class Engine:
             if self.on_saved:
                 self.on_saved(prefix, page_n, final, level, pcodes)
 
-    def _put_picture(self, img, final):
-        """Save a page's picture. One that is there already is moved to _replaced: returns where, or ""."""
+    def _put_picture(self, img, final, keep=True):
+        """Save a page's picture. keep: the one that is there already cannot be made again (it has no original photo), so it is
+        moved to _replaced: returns where, or ""."""
         tmp, replaced = final.with_name(f"{final.stem}.part.jpg"), ""
         imwrite(tmp, img, [cv2.IMWRITE_JPEG_QUALITY, 95])
-        if final.exists():
+        if keep and final.exists():
             old = final.parent / "_replaced"
             old.mkdir(exist_ok=True)
             replaced = self._aside(old / final.name)
@@ -1312,8 +1356,8 @@ class Engine:
 
     def _do_recrop(self, prefix, first, orig, quad, crop, axis, only=None, whole_file=False, pair=None):
         # the piece is fixed when the recrop is asked for: switching piece meanwhile must not write into the new one
-        self.process(prefix, first, orig, "", True, pair or axis is not None, quad=quad, crop=crop, axis=axis, only=only,
-                     whole_file=whole_file)
+        self.patiently(lambda: self.process(prefix, first, orig, "", True, pair or axis is not None, quad=quad, crop=crop, axis=axis, only=only,
+                                            whole_file=whole_file), WAITS[:2])
         self.log(prefix, first, f"{prefix}_{first:04d}.jpg", "", "RECROPPED", "",
                  "manual outline" if quad is not None else ("uncropped" if not crop else "re-detected"), "", "")
 
@@ -1501,12 +1545,15 @@ class Engine:
         m = load_meta(self.cfg["base_dir"], prefix, n)
         if m.get("tidy") != "wait" or m.get("original") != original:       # retaken, discarded or cropped by hand meanwhile
             return
-        try:
-            self._as_redetected(prefix, n, lambda: self.process(prefix, n, self.original_of(n, m, prefix), None, True, crop=True,
-                                                                whole_file=m.get("whole_file"), read=read))
-        except Exception:
-            update_meta(self.cfg["base_dir"], prefix, n, tidy=None)        # leave it as it is, and don't try for ever
-            raise
+        self._as_redetected(prefix, n, lambda: self.process(prefix, n, self.original_of(n, m, prefix), None, True, crop=True,
+                                                            whole_file=m.get("whole_file"), read=read))
+
+    def _as_it_was(self, prefix, n):
+        """The page could not be cropped better: leave it as it is, and don't try for ever. What was read is not kept until a page has
+        been cropped better, so it has to be read again."""
+        update_meta(self.cfg["base_dir"], prefix, n, tidy=None)
+        if self.on_saved:
+            self.on_saved(prefix, n, page_path(self.cfg["base_dir"], prefix, n), "ok", [])
 
     def read_says(self, n, meta, img, text, outliner=None, prefix=None):
         """What an earlier reading of the page says about its crop (for process and analyse), or None. text: the fast reader's
@@ -1532,13 +1579,13 @@ class Engine:
             orig = Path(self.cfg["base_dir"]) / prefix / orig
         return orig if orig.exists() else None
 
-    def redetect_candidates(self, ns, prefix=None):
-        """The pages that "re-detect all" would redo: those with an original photo and no hand-set corners.
+    def redetect_candidates(self, ns, prefix=None, by_hand=False):
+        """The pages that "re-detect all" would redo: those with an original photo and no hand-set corners (by_hand: those too).
         A spread is listed once, by its first page still there."""
         out, seen = [], set()
         for n in sorted(ns):
             m = load_meta(self.cfg["base_dir"], prefix or self.prefix, n)
-            if not m.get("manual_quad") and self.original_of(n, m, prefix) and m["original"] not in seen:
+            if (by_hand or not m.get("manual_quad")) and self.original_of(n, m, prefix) and m["original"] not in seen:
                 out.append(n)
                 seen.add(m["original"])
         return out
@@ -1550,18 +1597,17 @@ class Engine:
             h.update(f.read_bytes() if f.exists() else b"-")
         return h.hexdigest()
 
-    def redetect(self, ns, progress=None, text_of=lambda n: None, prefix=None, stop=lambda: False):
+    def redetect(self, ns, progress=None, text_of=lambda n: None, prefix=None, stop=lambda: False, more=False, by_hand=False):
         """Find the edges again on these pages (see redetect_candidates) of a piece (None: the open one), keeping notes, tags, pins,
-        rotation, picture adjustments, match decisions and "kept". The old pages are copied aside so it can be undone (for a
-        new go over several pieces, empty redetect_undo first). text_of: what the fast reader read on a page. stop(): whether to leave the rest. Returns the pages redone."""
+        rotation, picture adjustments, match decisions and "kept". The old pages are copied aside so it can be undone while PageTurner is open (for a
+        new go over several pieces, call forget_undo first; more: undone together with those before). text_of: what the fast reader read on a page. stop(): whether to leave the rest. by_hand: also replace what you chose by hand
+        (see cropped_by_hand). Returns the pages redone."""
         prefix = prefix or self.prefix
-        outliner = sheets.Outliner(self.cfg) if self.cfg.get("crop_sheet") and sheets.installed(self.cfg) else None
+        outliner = sheets.Outliner(self.cfg, threads=redo_threads(self.cfg)) if self.cfg.get("crop_sheet") and sheets.installed(self.cfg) else None
         folder = Path(self.cfg["base_dir"]) / prefix
-        keep = folder / "_redetect_undo" / f"{datetime.now():%Y%m%d_%H%M%S_%f}"
+        done, (keep, after) = [], more and self.redetect_undo.get(prefix) or (folder / "_redetect_undo" / f"{datetime.now():%Y%m%d_%H%M%S_%f}", {})
+        self.redetect_undo[prefix] = (keep, after)                 # first: a folder not named here is cleared away (leftovers.py)
         keep.mkdir(parents=True, exist_ok=True)
-        done, after = [], {}
-        self.redetect_undo[prefix] = (keep, after)
-        where = "" if prefix == self.prefix else f"In {prefix}, "
         for i, n in enumerate(ns, 1):
             if stop():
                 break
@@ -1574,15 +1620,22 @@ class Engine:
                         if src.exists():
                             shutil.copy2(src, keep / src.name)
                 axis = (m.get("axis") or self.cfg.get("spread_axis", "lr")) if pair else None
-                img = load_upright(orig)
-                read = self.read_says(n, m, img, text_of(n), outliner, prefix) if img is not None else None
-                self.process(prefix, min(pair or [n]), orig, None, True, pair or False, axis=axis,
-                             crop=False if keeps_whole(m) else None, only=set(only), whole_file=m.get("whole_file"), read=read)
+
+                def crop():
+                    img = load_upright(orig)
+                    was = {**m, "whole_file": False} if by_hand else m
+                    read = self.read_says(n, was, img, text_of(n), outliner, prefix) if img is not None else None
+                    self.process(prefix, min(pair or [n]), orig, None, True, pair or False, axis=axis,
+                                 crop=False if keeps_whole(m) and not by_hand else None, only=set(only),
+                                 whole_file=m.get("whole_file") and not by_hand, read=read)
+                self.patiently(crop, stop=stop)
                 after.update({k: self._state(prefix, k) for k in only})
                 done.append(n)
                 self.log(prefix, n, f"{prefix}_{n:04d}.jpg", "", "RECROPPED", "", "re-detected (whole piece)", "", "")
             except Exception as e:
-                self.info(f"{where}{'page' if where else 'Page'} {n} could not be re-detected ({e}). It is unchanged.", "problem")
+                self.not_redone[(prefix, n)] = in_words(e)
+                self.info(f"In {prefix}, page {n} could not be cropped again, as {in_words(e)}. It is unchanged. To try again: settings menu, "
+                          "Crop and read again.", "problem")
             if progress:
                 progress(i, len(ns))
         return done
@@ -1614,8 +1667,18 @@ class Engine:
             if changed:
                 self.info(("" if prefix == self.prefix else f"{prefix}: ") + "Left as they are, because they were changed after re-detecting: page(s) "
                           + ", ".join(map(str, changed)) + ".", "check")
-        self.redetect_undo = {}
+        self.forget_undo()
         return back
+
+    def forget_undo(self):
+        """The last cropping cannot be undone any more: remove the copies kept for it."""
+        gone, self.redetect_undo = self.redetect_undo, {}
+        for keep, _after in gone.values():
+            shutil.rmtree(keep, ignore_errors=True)
+            try:
+                keep.parent.rmdir()
+            except OSError:                                        # not empty, or not there
+                pass
 
     def log(self, prefix, n, file, phone_name, verdict, sharp, notes, backup, replaced):
         """Add a line to the capture log. A log that is open in Excel cannot be written to: its lines wait in a file beside it, and

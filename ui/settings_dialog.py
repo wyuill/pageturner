@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 import cv2
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
@@ -21,6 +21,7 @@ from settings import PRIVATE_KEYS, SHARED_PATH, export_cfg, save_cfg
 from ui import theme
 
 LABEL_W = 230
+LISTS = "Word list and file list"
 TWO_PAGES = (("warn", "Warn me"), ("auto", "Split them for me"), ("off", "Do nothing"))
 
 
@@ -119,9 +120,10 @@ class Section(QWidget):
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, ctl, parent=None):
+    def __init__(self, ctl, parent=None, at=""):
+        """at: the heading to open it at."""
         super().__init__(parent)
-        self.ctl, self.cfg = ctl, ctl.cfg
+        self.ctl, self.cfg, self.at = ctl, ctl.cfg, at
         self.setWindowTitle("Settings")
         self.resize(940, 700)
         lay = QVBoxLayout(self)
@@ -334,7 +336,7 @@ class SettingsDialog(QDialog):
         thr.setSuffix(f" of {cores} processor threads")
         add(s, "deep_read_threads", "Deep read uses", thr,
             "How much of the computer the deep read may use. More is faster but leaves less for everything else; "
-            "it always runs at the lowest priority."
+            "it always runs at the lowest priority. Cropping and reading pages again has a limit of its own, in the window it shows."
             + (f"<br><b>Measured on this computer</b>, for four lines of writing: {seen}." if (seen := deep_read.measured(c)) else
                " After it has read a few pages, the speed measured at each setting you have used is shown here."))
         if not installed:
@@ -343,7 +345,7 @@ class SettingsDialog(QDialog):
             thr.setEnabled(False)
 
         # ---- Lists
-        s = section("Word list and file list")
+        s = section(LISTS, "Both are optional. Save the blank lists, fill them in with Excel, then choose them here.")
         self.words = QLineEdit(c.get("word_list", ""))
         blank = QPushButton("Save blank lists to fill in\u2026")
         blank.setAutoDefault(False)
@@ -407,6 +409,12 @@ class SettingsDialog(QDialog):
         for b in self.findChildren(QPushButton):          # Enter in the find box must not press anything
             b.setAutoDefault(False)
             b.setDefault(False)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        at, self.at = self.at, ""
+        if at:                                             # once everything has its place
+            QTimer.singleShot(0, lambda: self.nav.setCurrentRow([s.title for s in self.sections].index(at)))
 
     # ------------------------------------------------------------ finding a setting
     def _filter(self, text):

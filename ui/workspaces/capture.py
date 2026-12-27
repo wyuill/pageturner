@@ -110,7 +110,9 @@ class CaptureWorkspace(Workspace):
         self.check = Checklist()
         self.check.fix.connect(self._fix)
         self.check.guide.connect(main.open_guide)
+        self.check.lists.connect(main.open_lists)
         self.page.body.insertWidget(0, self.check)
+        self.page.body.currentChanged.connect(self._card_or_page)
         self.page.setMinimumWidth(300)
         self.split.addWidget(self.page)
 
@@ -140,9 +142,11 @@ class CaptureWorkspace(Workspace):
         self.finder.find.changed.connect(self._found)
         self.find_btn = icon_button("search", "Find a word in the text of this piece (Ctrl+F)", self.open_find)
         th.addWidget(self.find_btn)
-        th.addWidget(self.text.more_menu(("cite", "Copy a citation", main.copy_citation), ("tag", "Notes and tags\u2026", self._open_notes)))
+        th.addWidget(self.text.more_menu(("cite", "Copy a citation", main.copy_citation), ("tag", "Notes and tags\u2026", self._open_notes),
+                                         always=(("star", "Word list\u2026", main.open_lists),)))
         self.text.set_title(t)
         self.text.hit_focused.connect(self.page.set_focus)
+        self.page.join(self.text)
         self.text.edit_elsewhere = lambda reader, line: (self.page.open_dialog(), main.page_dlg and main.page_dlg.text.edit(reader, line))
         tl.addWidget(self.text, 1)
         aw = QFrame()
@@ -150,6 +154,7 @@ class CaptureWorkspace(Workspace):
         al = QVBoxLayout(aw)
         al.setContentsMargins(12, 8, 12, 8)
         self.log = ActivityLog()
+        self.log.open_piece = lambda: ctl.eng.prefix
         self.log.page_clicked.connect(ctl.select)
         self.log.other_page_clicked.connect(lambda prefix, n: main.open_page([(prefix, n)], 0))
         al.addWidget(self.log)
@@ -395,6 +400,11 @@ class CaptureWorkspace(Workspace):
         self._counts()
         self._show_page(self.ctl.sel)
 
+    def _card_or_page(self, _i):
+        """The lines under the photo are about a page: "Ready to start?" has their room too."""
+        for w in (self.page.status, self.page.queue_lbl, self.page.checks):
+            w.setVisible(self.page.body.currentWidget() is self.page.box)
+
     def _page_updated(self, n):
         self._count_t.start()
         if n == self.ctl.sel:
@@ -441,18 +451,21 @@ class CaptureWorkspace(Workspace):
     def _switch_fast(self, on):
         if not on:
             self._deep_wanted = self.ctl.text_level() == "deep"
-        self.ctl.set_text_level(("deep" if self._deep_wanted and self.deep_installed else "light") if on else "off")
+        self.ctl.set_text_level(("deep" if (self._deep_wanted or self.ctl.cfg.get("deep_read")) and self.deep_installed else "light") if on else "off")
         self._bars()
 
     def _switch_deep(self, on):
         self._deep_wanted = on
-        self.ctl.set_text_level("deep" if on else "light")
+        if on:
+            self.ctl.set_text_level("deep")                  # needs the fast reader too
+        else:
+            self.ctl.set_deep(False)
         self._bars()
 
     def _bars(self):
         level = self.ctl.text_level()
         self.fast_switch.setChecked(level != "off")
-        self.deep_switch.setChecked(level == "deep" and self.deep_installed)
+        self.deep_switch.setChecked(bool(self.ctl.cfg.get("deep_read", True)) and self.deep_installed)
         b = self.ctl.backlog()
         n, read, done = b["pages"], b["read"], b["deep_done"]
         self.deep_bar.setToolTip(self.deep_tip)

@@ -181,6 +181,20 @@ def plan_chunks(ocr, poor_conf=POOR_CONF, max_chunks=MAX_CHUNKS, must=(), poor_l
     return out
 
 
+def asked_bands(band, ocr):
+    """An area you drew (upright page coordinates), cut into bands the model can read: between lines of writing where it can."""
+    x0, y0, x1, y1 = band
+    k = max(1, math.ceil((y1 - y0) / MAX_BAND - 0.05))
+    rot, step = ocr.get("rotation", "none"), (y1 - y0) / k
+    seen = [to_upright(b, rot) for b in [l["box"] for l in ocr.get("lines", [])] + ocr.get("unread", []) + ocr.get("through", [])]
+    seen = [b for b in seen if b[2] > x0 and b[0] < x1]
+    cuts = [y0]
+    for i in range(1, k):
+        near = [y0 + step * (i + d / 20) for d in range(-5, 6)]
+        cuts.append(min(near, key=lambda y: (sum(b[1] < y < b[3] for b in seen), abs(y - y0 - step * i))))
+    return [[round(x0, 4), round(a, 4), round(x1, 4), round(b, 4)] for a, b in zip(cuts, [*cuts[1:], y1])]
+
+
 def covers(deep, box, rot):
     """Whether a deep read included the line at `box` (fast-reader coordinates)."""
     b = to_upright(box, rot)
@@ -394,15 +408,17 @@ class DeepReader:
 
     submit() plans a page's chunks (pages with none are finished at once). The worker reads chunks only while
     can_run() says yes (the fast reader is idle), so new pages are never held up for long; a page part-way through
-    keeps the chunks already read. Each finished page goes to on_result(prefix, n, result) on the worker thread:
+    keeps the chunks already read. ask() is for an area you drew on the photo: it goes first, needs only can_ask(), and is read
+    also when the deep read is switched off. Each finished page goes to on_result(prefix, n, result) on the worker thread:
       {"engine", "v", "chunks": [{"band", "text", "seconds"}], "lines": [{"text", "box", "chunk", "sure"}], "seconds"}
     on_state(text) reports problems (not installed, crashed) for the activity list.
     """
     RESTARTS = 3
     REST = 120                              # seconds with nothing to read before the model (2 GB of memory) is put away
 
-    def __init__(self, cfg, on_result, can_run=lambda: True, on_state=lambda text: None, server_cls=Server):
-        self.cfg, self.on_result, self.can_run, self.on_state = cfg, on_result, can_run, on_state
+    def __init__(self, cfg, on_result, can_run=lambda: True, on_state=lambda text: None, server_cls=Server, can_ask=lambda: True):
+        self.cfg, self.on_result, self.can_run, self.on_state, self.can_ask = cfg, on_result, can_run, on_state, can_ask
+        self.asked_at = 0                   # when an area was last asked for: the model is kept ready for the next one
         self.server_cls = server_cls
         self.jobs = OrderedDict()           # (prefix, n) -> job dict
         self.lock = threading.Condition()
@@ -411,6 +427,7 @@ class DeepReader:
         self.focus = None                   # the piece that is open: its pages go before any other piece's
         self.broken, self.restarts = "", 0
         self.stopping = False
+        self.away_until = 0                 # see make_room
         self.using = ""                     # what the running server reads with (see setup_for)
         self.no_graphics = False            # the graphics chip did not work: the processor is used until PageTurner is restarted
         self.speed = learnt(cfg).get(setup_for(cfg), 1.0)       # actual / usual time per area, learnt as it goes (time estimates)
@@ -444,24 +461,69 @@ class DeepReader:
 
     def _order(self):
         """The queue in the order it will be read (call with the lock held)."""
-        return sorted(self.jobs, key=lambda k: k[0] != self.focus)      # stable: otherwise as queued
+        return sorted(self.jobs, key=lambda k: (not self._asks(self.jobs[k]), k[0] != self.focus))      # stable: otherwise as queued
+
+    @staticmethod
+    def _asks(job):
+        """The areas of a page that were asked for and are not read yet."""
+        return job.get("asked", set()) - {d["i"] for d in job["done"]}
+
+    def _may(self, job):
+        """Whether an area of this page can be read just now (call with the lock held)."""
+        if self.broken or time.time() < self.away_until:
+            return False
+        return bool(self._asks(job)) and self.can_ask() and engine_paths(self.cfg) is not None or self.enabled and self.can_run()
+
+    def _next_area(self, job):
+        """Which of a page's areas is next: those asked for first. None: they are all read, or have to wait."""
+        done, asks = {d["i"] for d in job["done"]}, self._asks(job)
+        if asks:
+            return min(asks) if self.can_ask() else None
+        return next((i for i in range(len(job["chunks"])) if i not in done), None) if self.enabled and self.can_run() else None
+
+    def ask(self, prefix, n, path, ocr, band, adjust=None):
+        """Read an area you drew on the photo (upright page coordinates) as soon as possible. Its text is added to the page's deep read."""
+        with self.lock:
+            job = self.jobs.get((prefix, n))
+            if job is None:
+                job = self.jobs[(prefix, n)] = {
+                    "prefix": prefix, "n": n, "path": str(path), "rot": ocr.get("rotation", "none"), "adjust": adjust, "chunks": [],
+                    "done": [], "asked": set(), "drawn": set(), "t0": time.time(), "line_h": line_height(ocr), "extra": True}
+            for b in asked_bands(band, ocr):
+                job["asked"].add(len(job["chunks"]))
+                job["drawn"].add(len(job["chunks"]))
+                job["chunks"].append(b)
+            self.asked_at = time.time()
+            self.lock.notify_all()
+
+    def asked(self, prefix, n):
+        """The areas drawn on a page that are not read yet (upright page coordinates)."""
+        with self.lock:
+            job = self.jobs.get((prefix, n))
+            return [job["chunks"][i] for i in sorted(self._asks(job) & job["drawn"])] if job else []
 
     def waiting(self, prefix, n):
         with self.lock:
             j = self.jobs.get((prefix, n))
             return None if j is None else (len(j["chunks"]) - len(j["done"]))
 
-    def submit(self, prefix, n, path, ocr, adjust=None, first=False, must=(), extra=False):
+    def submit(self, prefix, n, path, ocr, adjust=None, first=False, must=(), extra=False, anyway=False):
         """Queue a page. must: boxes always read (lines with a possible match). extra: read only those, and add the
-        result to the page's earlier deep read (result["extra"] is True) instead of replacing it."""
+        result to the page's earlier deep read (result["extra"] is True) instead of replacing it. anyway: also when the deep
+        read is switched off."""
         chunks = plan_chunks(ocr, float(self.cfg.get("deep_read_conf", POOR_CONF)), must=must, poor_lines=not extra)
         if not chunks:
             self.on_result(prefix, n, {"engine": ENGINE, "v": VERSION, "chunks": [], "lines": [], "seconds": 0.0,
                                        "rotation": ocr.get("rotation", "none"), "extra": extra})
             return 0
         job = {"prefix": prefix, "n": n, "path": str(path), "rot": ocr.get("rotation", "none"), "adjust": adjust,
-               "chunks": chunks, "done": [], "t0": time.time(), "line_h": line_height(ocr), "extra": extra}
+               "chunks": chunks, "done": [], "asked": set(range(len(chunks))) if anyway else set(), "drawn": set(), "t0": time.time(), "line_h": line_height(ocr), "extra": extra}
         with self.lock:
+            old = self.jobs.get((prefix, n))
+            for i in sorted(self._asks(old) & old["drawn"]) if old else ():               # what you asked for is still wanted
+                job["asked"].add(len(job["chunks"]))
+                job["drawn"].add(len(job["chunks"]))
+                job["chunks"].append(old["chunks"][i])
             self.jobs[(prefix, n)] = job
             if first:
                 self.jobs.move_to_end((prefix, n), last=False)
@@ -506,6 +568,12 @@ class DeepReader:
         with self.lock:
             self.jobs.clear()
 
+    def make_room(self):
+        """Something else needs the memory: put the model away, and leave it so for a minute. A page being read goes on after that."""
+        with self.lock:
+            self.away_until = time.time() + 60
+            self.lock.notify_all()
+
     def wake(self):
         with self.lock:
             self.lock.notify_all()
@@ -525,11 +593,13 @@ class DeepReader:
             with self.lock:
                 if self.stopping:
                     return None
-                if self.jobs and self.enabled and not self.broken and self.can_run():
-                    key = self._order()[0]
+                away = time.time() < self.away_until
+                key = self._order()[0] if self.jobs else None
+                if key and self._may(self.jobs[key]):
                     self.current = key
                     return self.jobs[key]
-                rest = self.server and (not self.enabled or not self.jobs and time.time() - since > self.REST)
+                unasked = time.time() - self.asked_at > self.REST
+                rest = self.server and (away or unasked and (not self.enabled or not self.jobs and time.time() - since > self.REST))
                 if not rest:
                     self.lock.wait(2.0)          # can_run changes without notice: look again now and then
             if rest:                             # not while holding the lock: the window asks for the queue every second
@@ -595,16 +665,16 @@ class DeepReader:
                 with self.lock:
                     self.current = None
                 continue
-            for i, band in enumerate(job["chunks"]):
-                if i in {d["i"] for d in job["done"]}:
-                    continue
+            while True:
                 with self.lock:
                     if self.stopping or self.jobs.get(key) is not job:
                         break                    # cancelled, or the page was submitted again
-                    if not self.can_run():
-                        break                    # the fast reader has work: let it go first, resume later
-                    if self._order()[0] != key:
+                    if time.time() < self.away_until or self._order()[0] != key:
                         break                    # another page is now first (moved up, or the open piece has one)
+                    i = self._next_area(job)
+                    if i is None:
+                        break                    # finished; or the fast reader has work: let it go first, resume later
+                    band, asked = job["chunks"][i], i in job["asked"]
                 t = time.time()
                 try:
                     text = self.server.read(chunk_image(img, job["rot"], band, job["line_h"]),
@@ -621,6 +691,8 @@ class DeepReader:
                     self.cfg["deep_read_speeds"] = {**learnt(self.cfg), self.using: round(self.speed, 2)}       # saved with the other settings
                 job["done"].append({"i": i, "band": band, "text": text, "seconds": round(took, 1),
                                     "tokens": list(getattr(self.server, "tokens", ())) if text else []})
+                if asked:
+                    self.asked_at = time.time()
             with self.lock:
                 finished = self.jobs.get(key) is job and len(job["done"]) == len(job["chunks"])
                 if finished:
@@ -637,7 +709,7 @@ class DeepReader:
             opening, sure = certainty(d["tokens"]) if d.get("tokens") else (None, [])
             for (i, _t), l in zip(good, chunk_lines(d["band"], [t for _i, t in good], job["rot"])):
                 lines.append({**l, "chunk": len(chunks), **({"sure": round(sure[i], 2)} if i < len(sure) else {})})
-            chunks.append({"band": d["band"], "text": "\n".join(t for _i, t in good), "seconds": d["seconds"],
+            chunks.append({"band": d["band"], **({"asked": True} if d["i"] in job["drawn"] else {}), "text": "\n".join(t for _i, t in good), "seconds": d["seconds"],
                            **({"sure": round(opening, 2)} if opening is not None else {})})
         return {"engine": ENGINE, "v": VERSION, "chunks": chunks, "lines": lines, "rotation": job["rot"],
                 "seconds": round(sum(c["seconds"] for c in chunks), 1), "extra": job["extra"]}

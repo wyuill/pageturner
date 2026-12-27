@@ -61,6 +61,7 @@ DEFAULTS = {
     "deep_leave_out": True,        # leave out what the deep read seems to have made up (see deep_read.guesses)
     "deep_read_graphics": False,   # deep read on the graphics chip (needs a download, see Settings)
     "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
+    "redo_threads": 0,             # the same for cropping and reading many pages again (0 = three eighths of them)
     "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again
     "deep_read_dir": "",           # where llama/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)
     "find_names": True,            # find people, places, organisations and dates in the background (see name_index.py)
@@ -156,6 +157,11 @@ def save_cfg(cfg):
     except OSError:
         logging.getLogger("pageturner").exception("saving the settings")
         return False
+
+
+def redo_threads(cfg):
+    """The processor threads that cropping and reading pages again may use."""
+    return int(cfg.get("redo_threads") or max(1, (os.cpu_count() or 4) * 3 // 8))
 
 
 def shareable(cfg):

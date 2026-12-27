@@ -9,37 +9,47 @@ import backup
 import ocr
 import page_detect
 import sheets
-from engine import keeps_whole
+from engine import cropped_by_hand, keeps_whole
 from pages import load_meta, numbers, page_path
+from ui.widgets.switch import Switch
+
+AGAIN = "Crop and read again"
 
 
 class UpToDate:
     """Mixed into Controller."""
 
-    def crop_outdated(self, m):
-        """Whether a page would now be cropped by a newer version, or looked at for the one sheet to crop to for the first time."""
+    def crop_outdated(self, m, by_hand=False):
+        """Whether a page would now be cropped by a newer version, or looked at for the one sheet to crop to for the first time.
+        by_hand: also if you made the crop by hand."""
+        if by_hand and cropped_by_hand(m):
+            m = {**m, "manual_quad": False, "whole_file": False, "whole": False}
         if not m.get("original") or m.get("manual_quad") or keeps_whole(m):
             return False
         return m.get("made", 1) < page_detect.VERSION or bool(
             self.cfg.get("crop_sheet") and not m.get("looked") and not m.get("pages") and not m.get("whole_file") and sheets.installed(self.cfg))
 
     def text_outdated(self, pg):
-        """Whether a page was read by another reader, or another version of it. Pages read before this was noted are not counted."""
+        """Whether a page was read by another reader, or another version of it (pages read before this was noted are not counted), or
+        before writing showing through the paper was left out, if it has enough unread areas for that to matter."""
         o, now = pg["ocr"], self.cfg.get("ocr_engine", "rapidocr")
+        if "through" not in o and len(o.get("unread", [])) >= ocr.THROUGH_LOOK and o.get("engine", now) == now == "rapidocr":
+            return True
         return o["reader"] != ocr.reader_name(now) if o.get("reader") else o.get("engine", now) != now
 
-    def outdated(self, every=False, all_pieces=False):
+    def outdated(self, every=False, all_pieces=False, by_hand=False):
         """{"crop": [(piece, n)], "text": [(piece, n)], "deep": [(piece, n)]} made by an older version (every: all that can be
-        done again)."""
+        done again, and pages not deep read yet). by_hand: also the crops you made by hand."""
         with self.hub.lock:
             read = [(k, pg) for k, pg in sorted(self.hub.pages.items()) if pg["ocr"].get("rv") and (all_pieces or k[0] == self.eng.prefix)]
-        base, crop = self.cfg["base_dir"], {self.eng.prefix: [n for n, p in self.pages.items() if p["old_crop"] or every]}
+        base, here = self.cfg["base_dir"], self.eng.prefix
+        crop = {here: [n for n, p in self.pages.items() if every or p["old_crop"] or by_hand and self.crop_outdated(load_meta(base, here, n), True)]}
         for piece in backup.all_pieces(base) if all_pieces else []:
             if piece != self.eng.prefix:
-                crop[piece] = [n for n in numbers(base, piece) if every or self.crop_outdated(load_meta(base, piece, n))]
-        return {"crop": [(piece, n) for piece, ns in sorted(crop.items()) for n in self.eng.redetect_candidates(ns, piece)],
+                crop[piece] = [n for n in numbers(base, piece) if every or self.crop_outdated(load_meta(base, piece, n), by_hand)]
+        return {"crop": [(piece, n) for piece, ns in sorted(crop.items()) for n in self.eng.redetect_candidates(ns, piece, by_hand)],
                 "text": [k for k, pg in read if every or self.text_outdated(pg)],
-                "deep": [k for k, pg in read if pg.get("deep") and (every and pg["deep"]["chunks"] or self.deep_outdated(pg))] if not self.deep_state() else []}
+                "deep": [k for k, pg in read if self.deep_outdated(pg) or every and (self.not_deep_read(pg) or pg["deep"]["chunks"])] if not self.deep_state() else []}
 
     def say_if_outdated(self):
         """Once for each piece opened, in the activity list."""
@@ -52,11 +62,19 @@ class UpToDate:
             self.said_outdated.add(prefix)
             what = " and ".join(w for w in (f"{crop} page{'s were' if crop != 1 else ' was'} cropped" if crop else "",
                                             f"{text} page{'s were' if text != 1 else ' was'} read" if text else "") if w)
-            self._log(f"{what} by an older version of PageTurner or its models. You can do them again: Review, \u2026 beside Pages, Bring pages up to date.")
+            self._log(f"{what} by an older version of PageTurner or its models. You can do them again: settings menu, {AGAIN}.")
 
-    def bring_up_to_date(self, crop=(), text=(), deep=()):
+    def not_redone(self, all_pieces=False, by_hand=False):
+        """The pages that could not be cropped again, as outdated()."""
+        left = {}
+        for piece, n in sorted(self.eng.not_redone.copy()):
+            if all_pieces or piece == self.eng.prefix:
+                left.setdefault(piece, []).append(n)
+        return {"crop": [(piece, n) for piece, ns in left.items() for n in self.eng.redetect_candidates(ns, piece, by_hand)], "text": [], "deep": []}
+
+    def bring_up_to_date(self, crop=(), text=(), deep=(), more=False, by_hand=False):
         """Do these pages again (as from outdated()). A page cropped again is read again too, and a page read again is deep read
-        again, so they need not be asked for. The present text stays until the new one is there; your corrections are kept."""
+        again, so they need not be asked for. more, by_hand: see redetect_all. The present text stays until the new one is there; your corrections are kept."""
         if self._wait_for_redetect():
             return
         base, crop = self.cfg["base_dir"], set(crop)
@@ -65,11 +83,11 @@ class UpToDate:
             self._log(f"Not started: the old pages are kept, which needs {need / 1e9:.1f} GB, and only {free / 1e9:.1f} GB is free. Make room, or do "
                       "it for this piece only.", "problem")
             return
-        again = [k for k in text if k not in crop]
-        for piece, n in again:
-            m, pg = load_meta(base, piece, n), self.hub.get(piece, n)
-            if pg:
-                self.submit_ocr(piece, n, self.page_ref(piece, n)["path"], force_rot=m.get("rotation") if m.get("rotation_set") else None, force=True)
+        again = {}
+        for piece, n in text:
+            if (piece, n) not in crop:
+                m = load_meta(base, piece, n)
+                again[(piece, n)] = m.get("rotation") if m.get("rotation_set") else None
         for piece, n in deep:
             pg = self.hub.get(piece, n)
             if pg and (piece, n) not in again and (piece, n) not in crop:
@@ -78,47 +96,90 @@ class UpToDate:
         if again:
             self._log(f"Reading {len(again)} page{'s' if len(again) != 1 else ''} again.")
         if crop:
-            self.redetect_all({piece: sorted(n for p, n in crop if p == piece) for piece in {p for p, _n in crop}})
+            self.redetect_all({piece: sorted(n for p, n in crop if p == piece) for piece in {p for p, _n in crop}}, **({"more": True} if more else {}),
+                              **({"by_hand": True} if by_hand else {}))
+        if again:                                              # once the cropping is done
+            self.read_again(again)
+            if not crop:
+                self.redo_started.emit()
+                self.work.emit(self.work_list())
 
     def crop_room(self, crop):
-        """How much room (bytes, roughly) cropping these pages again takes: the old pages are kept twice, once to undo it with."""
+        """How much room (bytes, roughly) cropping these pages again takes: the old pages are kept until PageTurner is closed, to undo it with."""
         paths = [page_path(self.cfg["base_dir"], *k) for k in crop]
-        return 2 * sum(p.stat().st_size for p in paths if p.exists())
+        return sum(p.stat().st_size for p in paths if p.exists())
 
 
 class UpToDateDialog(QDialog):
+    """Settings menu, "Crop and read again": which pages, and what to do with them."""
+
     def __init__(self, ctl, parent=None):
         super().__init__(parent)
         self.ctl = ctl
-        self.setWindowTitle("Bring pages up to date")
-        self.setMinimumWidth(620)
+        self.setWindowTitle(AGAIN)
+        self.setMinimumWidth(640)
         lay = QVBoxLayout(self)
-        about = QLabel("When PageTurner gets better at cropping, or uses newer models for reading, pages you saved earlier stay as they were. Here you "
-                       "can have them done again. Your notes, tags, corrections, match decisions and hand-set corners are kept.")
+        about = QLabel("Your notes, tags, corrections and match decisions are kept.")
         about.setWordWrap(True)
         lay.addWidget(about)
+        lay.addSpacing(6)
+        lay.addWidget(self._heading("Which pages?"))
         row = QHBoxLayout()
-        self.which, self.where = QComboBox(), QComboBox()
-        self.which.addItem("Pages done by an older version", False)
-        self.which.addItem("Every page", True)
-        self.where.addItem(f"In this piece ({ctl.eng.prefix})", False)
-        self.where.addItem("In every piece", True)
-        for box in (self.which, self.where):
+        self.where, self.which = QComboBox(), QComboBox()
+        self.where.addItem(f"This piece ({ctl.eng.prefix})", False)
+        self.where.addItem("All pieces", True)
+        self.which.addItem("All pages", True)
+        self.which.addItem("Only pages done by an older version", False)
+        left = len(ctl.not_redone(True, ctl.redid_by_hand)["crop"])
+        if left:                                                          # most likely why this was opened
+            self.which.addItem(f"Only the {left} page{'s' if left != 1 else ''} that could not be cropped", "left")
+            self.which.setCurrentIndex(2)
+            self.where.setCurrentIndex(1)
+        self.which.setToolTip("When PageTurner gets better at cropping, or uses newer models for reading, pages you saved earlier stay as they were.")
+        for box, name in ((self.where, "Which piece"), (self.which, "Which pages")):
+            box.setAccessibleName(name)
             box.currentIndexChanged.connect(self._count)
             row.addWidget(box, 1)
         lay.addLayout(row)
+        lay.addSpacing(6)
+        lay.addWidget(self._heading("What to do?"))
         self.boxes, self.tips = {}, {}
         for key in ("crop", "text", "deep"):
             self.boxes[key], self.tips[key] = QCheckBox(), QLabel()
-            self.boxes[key].toggled.connect(self._ready)
+            self.boxes[key].toggled.connect(lambda on, key=key: self._ticked(key, on))
             self.tips[key].setWordWrap(True)
             self.tips[key].setObjectName("muted")
             self.tips[key].setContentsMargins(28, 0, 0, 6)
-            lay.addWidget(self.boxes[key])
+            line = QHBoxLayout()
+            line.addWidget(self.boxes[key], 1)
+            if key == "deep":
+                self.deep_switch = Switch("Deep read on or off, for new pages too. The same switch as at the bottom right of Capture.")
+                self.deep_switch.clicked.connect(self._switch_deep)
+                line.addWidget(QLabel("Deep read"))
+                line.addWidget(self.deep_switch)
+            lay.addLayout(line)
             lay.addWidget(self.tips[key])
+            if key == "crop":
+                self.by_hand = QCheckBox()
+                self.by_hand.setToolTip("Corners you set yourself, and pages for which you chose the whole photo or the whole open file. Normally these are left as you made them.")
+                self.by_hand.toggled.connect(self._hand)
+                line = QHBoxLayout()
+                line.setContentsMargins(28, 0, 0, 8)
+                line.addWidget(self.by_hand)
+                lay.addLayout(line)
         end = QHBoxLayout()
+        self.look = QPushButton("See before and after\u2026")
+        self.look.setToolTip("Look at how the pages of this piece would be cropped now, before anything is changed")
+        self.look.setEnabled(bool(ctl.eng.redetect_candidates(ctl.pages, by_hand=True)))
+        self.look.clicked.connect(self._look)
+        self.undo = QPushButton("Undo the last cropping")
+        self.undo.setToolTip("Put the pages back as they were before they were cropped again. Pages you have changed since are left as they are.")
+        self.undo.setVisible(any(after for _keep, after in ctl.eng.redetect_undo.values()))
+        self.undo.clicked.connect(lambda: (self.accept(), ctl.undo_redetect()))
+        end.addWidget(self.look)
+        end.addWidget(self.undo)
         end.addStretch()
-        self.go = QPushButton("Do these again")
+        self.go = QPushButton("Start")
         self.go.setObjectName("primary")
         self.go.clicked.connect(self._go)
         cancel = QPushButton("Cancel")
@@ -127,39 +188,116 @@ class UpToDateDialog(QDialog):
         end.addWidget(cancel)
         lay.addLayout(end)
         self._count()
+        if left:
+            self.by_hand.setChecked(ctl.redid_by_hand and self.by_hand.isEnabled())      # as when they could not be done
+            self.boxes["crop"].setChecked(True)
+
+    @staticmethod
+    def _heading(words):
+        h = QLabel(words)
+        h.setStyleSheet("font-weight: 700;")
+        return h
+
+    def _switch_deep(self, on):
+        """As in Capture, and at once. What was ticked stays ticked."""
+        ticked = self._chosen()
+        self.ctl.set_deep(on)
+        self._count_keeping(ticked or ["deep"] * on)
+
+    def _chosen(self):
+        return [k for k in ("crop", "text") if self.boxes[k].isChecked()]
+
+    def _count_keeping(self, ticked):
+        self._count()
+        for k in ticked:
+            if self.boxes[k].isEnabled():
+                self.boxes[k].setChecked(True)
+
+    def _hand(self, on):
+        """Crops made by hand are to be replaced too, or not: other pages to crop."""
+        self._count_keeping(["crop"] if on else self._chosen())
 
     def _count(self):
         from ui.widgets.common import eta_text
-        ctl, every = self.ctl, self.which.currentData()
+        ctl = self.ctl
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)       # every piece's records are looked at
         try:
-            self.todo = ctl.outdated(every, self.where.currentData())
+            which, where = self.which.currentData(), self.where.currentData()
+            find = lambda by_hand: ctl.not_redone(where, by_hand) if which == "left" else ctl.outdated(which, where, by_hand)
+            more = find(True)                                             # with those cropped by hand
+            hand = sum(cropped_by_hand(load_meta(ctl.cfg["base_dir"], *k)) for k in more["crop"])
+            if not hand and self.by_hand.isChecked():
+                self.by_hand.blockSignals(True)
+                self.by_hand.setChecked(False)
+                self.by_hand.blockSignals(False)
+            self.by_hand.setEnabled(bool(hand))
+            self.by_hand.setText("Also replace crops you made by hand: " + (f"{hand} photo{'s' if hand != 1 else ''}" if hand else "there are none"))
+            self.todo = more if self.by_hand.isChecked() or not hand else find(False)
             room = ctl.crop_room(self.todo["crop"]) / 1e9
         finally:
             QApplication.restoreOverrideCursor()
+        state = ctl.deep_state()
+        self.deep_switch.setEnabled(state != "not installed" and ctl._deep_installed())
+        self.deep_switch.setChecked(state in ("", "stopped"))
+        too = "read again too" if state else "read and deep read again too"
         looks = ctl.cfg.get("crop_sheet") and sheets.installed(ctl.cfg)
-        n = {k: len(v) for k, v in self.todo.items()}
-        old = "" if every else " by an older version"
-        self.boxes["crop"].setText(f"Crop again: {n['crop']} photo{'s' if n['crop'] != 1 else ''}" + (f", cropped{old}" if old else ""))
-        self.tips["crop"].setText(f"{eta_text(n['crop'] * ((10 if looks else 2) + ctl.ocr_avg))}, with reading them again; after that "
-                                  "the hard parts are deep read again, which takes longer. Until it is done you cannot take photos or open another "
-                                  "piece, but you can stop it (click the signs at the top right) and do the rest another time. "
-                                  f"The old pages are kept, which takes about {max(room, .1):.1f} GB. You can undo it until you close PageTurner (Undo "
-                                  "re-detect, in the same menu). To see the difference first, use Re-detect all pages.")
-        self.boxes["text"].setText(f"Read again: {n['text']} page{'s' if n['text'] != 1 else ''}" + (f", read{old}" if old else ""))
-        self.tips["text"].setText(f"{eta_text(n['text'] * ctl.ocr_avg)}, in the background. The hard parts are deep read again after that.")
-        self.boxes["deep"].setText(f"Only deep read again: {n['deep']} page{'s' if n['deep'] != 1 else ''}" + (f", deep read{old}" if old else ""))
-        self.tips["deep"].setText(f"The deep read is not at work now ({ctl.deep_state()})." if ctl.deep_state() else
-                                  "Slow: often a minute or more a page, when the computer has nothing else to read. Pages done by an older version "
-                                  "are done again by themselves in time; this puts them in the queue now.")
+        self.n = n = {k: len(v) for k, v in self.todo.items()}
+        for k, words, what in (("crop", "Crop again", "photo"), ("text", "Read the text again", "page"), ("deep", "Deep read (handwriting)", "page")):
+            self.boxes[k].setText(words if k == "deep" and state else f"{words}: {n[k]} {what}{'s' if n[k] != 1 else ''}")
+        self.tips["crop"].setText(f"From the photo as it was taken. The pages are then {too}. "
+                                  f"Takes {eta_text(n['crop'] * ((10 if looks else 2) + ctl.ocr_avg))} and {max(room, .1):.1f} GB, as the old pages are kept: you can "
+                                  "undo it here until you close PageTurner.<br><b>You cannot take photos or open another piece until the cropping is done</b>, "
+                                  "but you can stop it at any time." if n["crop"] else self._none())
+        self.tips["text"].setText(f"Takes {eta_text(n['text'] * ctl.ocr_avg)}, in the background, after any cropping. {'' if state else 'The pages are then deep read again too. '}This cannot be undone."
+                                  if n["text"] else self._none())
+        off = {"off": "Switch deep read on to do this. It is then on for new pages too.", "not installed": "The deep reader is not installed: see Settings, "
+               "Reading the text."}.get(state, "The deep read is not working at the moment.")
+        self.tips["deep"].setText(off if state else "Only the parts that are hard to read. Slow: often a minute or more a page, in the background, "
+                                  "when there is nothing else to read." if n["deep"] else self._none())
         for k, box in self.boxes.items():
             box.setEnabled(bool(n[k]))
-            box.setChecked(bool(n[k]) and not every)
-        self._ready()
+            box.setChecked(False)
+        self.go.setEnabled(False)
+        self._fit()
 
-    def _ready(self):
+    def _fit(self):
+        """Room for all of the text: a window does not see to that by itself when the words change."""
+        lay = self.layout()
+        for tip in self.tips.values():
+            tip.setMinimumHeight(tip.heightForWidth(max(self.width(), self.minimumWidth()) - lay.contentsMargins().left() - lay.contentsMargins().right()))
+        lay.activate()
+        self.resize(self.width(), lay.totalMinimumHeightForWidth(self.width()) if lay.hasHeightForWidth() else lay.minimumSize().height())
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit()                                                       # now that the letters have their size
+
+    def _none(self):
+        return "None to do." if self.which.currentData() else "None were done by an older version."
+
+    def _ticked(self, key, on):
+        """What follows by itself is ticked too, and cannot be left out."""
+        after = {"crop": "text", "text": "deep"}.get(key)
+        if after:
+            box = self.boxes[after]
+            box.setChecked(on and not (after == "deep" and self.ctl.deep_state()))       # also pages that have not been read or deep read before
+            box.setEnabled(bool(self.n[after]) and not on)
+        if key == "crop" and self.n["crop"]:                              # those never read before are read too
+            n = len(set(self.todo["text"]) | set(self.todo["crop"] if on else ()))
+            self.boxes["text"].setText(f"Read the text again: {n} page{'s' if n != 1 else ''}")
+        if key == "crop" and not self.n["text"]:
+            self.tips["text"].setText("As soon as they have been cropped." if on else self._none())
+        if key == "text" and not self.n["deep"] and not self.ctl.deep_state():
+            self.tips["deep"].setText("The hard parts, as soon as they have been read." if on else self._none())
+            self.boxes["deep"].setText("Deep read (handwriting)" + ("" if on else ": 0 pages"))
         self.go.setEnabled(any(b.isChecked() for b in self.boxes.values()))
+
+    def _look(self):
+        from ui.piece_dialog import RedetectDialog
+        if RedetectDialog(self.ctl, self, by_hand=self.by_hand.isChecked()).exec():                         # started from there
+            self.accept()
 
     def _go(self):
         self.accept()
-        self.ctl.bring_up_to_date(**{k: self.todo[k] for k, b in self.boxes.items() if b.isChecked()})
+        self.ctl.bring_up_to_date(**{k: self.todo[k] for k, b in self.boxes.items() if b.isChecked()}, more=self.which.currentData() == "left",
+                                  by_hand=self.by_hand.isChecked() and self.boxes["crop"].isChecked())

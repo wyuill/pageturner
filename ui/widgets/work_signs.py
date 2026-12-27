@@ -1,6 +1,6 @@
 """The signs at the top right for what is going on in the background: cropping again, reading, the deep read, finding names,
 translating. A sign is white, with a dot under it, while its work is going on. Hover for how much is left of each; click (or tap)
-for the same in a pop-up, with a Stop button while pages are being cropped again."""
+for the same in a pop-up, with a Stop button while pages are being cropped or read again."""
 import html
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer
@@ -18,20 +18,23 @@ class WorkPopup(QFrame):
 
     def __init__(self, ctl, parent):
         super().__init__(parent, Qt.WindowType.Popup)
+        self.ctl = ctl
         self.setObjectName("workPopup")
         self.setStyleSheet(f"QFrame#workPopup {{ background: #ffffff; border: 2px solid {theme.TEXT}; }}"
                            f"QFrame#workPopup QLabel {{ color: {theme.TEXT}; background: transparent; }}")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 10, 14, 12)
         self.text = QLabel()
-        self.stop = QPushButton("Stop cropping again")
-        self.stop.setToolTip("Stop after the photo it is on. Those not done yet stay as they are, and can be done another time.")
+        self.stop = QPushButton()
+        self.stop.setToolTip("Stop after the one it is on. Those not done yet can be done another time.")
         self.stop.clicked.connect(ctl.stop_redoing)
         lay.addWidget(self.text)
         lay.addWidget(self.stop, 0, Qt.AlignmentFlag.AlignLeft)
 
     def show_work(self, text, can_stop):
         self.text.setText(text)
+        s = self.ctl.redo_state()
+        self.stop.setText("Stop reading again" if s and s["step"] == "read" else "Stop cropping again")
         self.stop.setVisible(can_stop)
         self.adjustSize()
 
@@ -81,7 +84,7 @@ class WorkSigns(QWidget):
         return any(w.get("stop") for w in self.work.values())
 
     def _tip(self):
-        text = self.status() + (" <b>Click to stop cropping again.</b>" if self.can_stop() else "")
+        text = self.status() + (" <b>Click to stop it.</b>" if self.can_stop() else "")
         QToolTip.showText(self.mapToGlobal(QPoint(0, self.height())), text, self, self.rect(), 20000)
 
     def event(self, e):

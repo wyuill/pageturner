@@ -37,7 +37,8 @@ def reader_name(engine):
         return package
 
 
-def _load_rapid():
+def _load_rapid(threads=0):
+    """threads: how many processor threads it may use (0: as many as there are cores)."""
     try:
         from rapidocr import RapidOCR                   # current package: keeps word spaces
         try:
@@ -45,7 +46,8 @@ def _load_rapid():
             # from the 180-degree check below; without it the page orientation is found (and more is read)
             # text_score 0: keep every text area the detector finds, even badly read ones, so run_ocr can say
             # how much of the page's text was read and mark the rest (lines under KEEP_CONF are not kept as text)
-            eng = RapidOCR(params={"Global.log_level": "error", "Global.use_cls": False, "Global.text_score": 0.0})
+            eng = RapidOCR(params={"Global.log_level": "error", "Global.use_cls": False, "Global.text_score": 0.0,
+                                   **({"EngineConfig.onnxruntime.intra_op_num_threads": threads} if threads else {})})
         except Exception:
             eng = RapidOCR()
 
@@ -54,6 +56,12 @@ def _load_rapid():
             if r is None or getattr(r, "boxes", None) is None:
                 return []
             return [(np.asarray(b), t, float(s)) for b, t, s in zip(r.boxes, r.txts, r.scores)]
+
+        def read(crops):                                # pictures of one line each, without looking for the lines first
+            r = eng.recognize_txt(crops)
+            return [(t, float(s)) for t, s in zip(r.txts, r.scores)]
+        if hasattr(eng, "recognize_txt"):
+            run.read = read
         return run
     except ImportError:
         from rapidocr_onnxruntime import RapidOCR       # older package: may run words together
@@ -132,6 +140,71 @@ def _right_way_up(raw):
     return len(good) >= 3 and _vertical_fraction(good) < 0.35 and float(np.mean([c for _, _, c in good])) >= SURE
 
 
+THROUGH_LOOK = 3      # areas that could not be read, before a page is checked for writing showing through from its back
+THROUGH_BELOW = 0.85  # writing showing through is only looked for where the page was read less surely than this
+THROUGH_CONF = 0.75   # ... and it is that if, turned over like the paper, it reads at least this surely
+
+
+def _line_picture(img, pts):
+    """One line cut out of the picture and made level (None if it is too small)."""
+    q = np.asarray(pts, np.float32).reshape(-1, 2)
+    if len(q) != 4:
+        return None
+    w = int(max(np.linalg.norm(q[0] - q[1]), np.linalg.norm(q[2] - q[3])))
+    h = int(max(np.linalg.norm(q[0] - q[3]), np.linalg.norm(q[1] - q[2])))
+    if w < 8 or h < 8:
+        return None
+    m = cv2.getPerspectiveTransform(q, np.float32([[0, 0], [w, 0], [w, h], [0, h]]))
+    c = cv2.warpPerspective(img, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return np.rot90(c).copy() if h >= 1.5 * w else c
+
+
+def _darkness(gray, pts):
+    """How much darker than the paper the writing in an area is."""
+    x0, y0, x1, y1 = (int(max(v, 0)) for v in _box(pts))
+    g = gray[y0:y1 + 1, x0:x1 + 1]
+    return float(np.percentile(g, 85) - np.percentile(g, 4)) if g.size else 0.0
+
+
+def _showing_through(raw, img, gray, read):
+    """Which of the areas (indexes into raw) are writing on the back of the paper, seen through it. It is backwards, so the
+    reader makes nothing of it as it is, but reads it well once it is flipped: left to right for a sheet turned like
+    the page of a book, top to bottom for one turned over its top edge. A few areas are tried first, as most pages
+    have none. Faint writing and handwriting stay: they read no better backwards. On a page with a good deal of it, scraps that
+    are too short to tell, and as pale as what was found, are taken to be more of it."""
+    if sum(c < READ_CONF for _, _, c in raw) < THROUGH_LOOK:
+        return set()
+    todo = []
+    for i, (pts, _text, conf) in enumerate(raw):
+        crop = _line_picture(img, pts) if conf < THROUGH_BELOW else None
+        if crop is not None:
+            todo.append((i, conf, crop))
+    todo.sort(key=lambda t: -t[2].shape[1] / t[2].shape[0])                # the longest lines say the most
+
+    def hits(some, flip):
+        got = read([cv2.flip(crop, flip) for _, _, crop in some]) if some else []
+        return {i for (i, conf, _), (text, c) in zip(some, got)
+                if c >= THROUGH_CONF and (n := sum(ch.isalnum() for ch in text)) >= 3 and c > conf + (.1 if n >= 8 else .15)}
+    first, rest = todo[:8], todo[8:]
+    found = {flip: hits(first, flip) for flip in (0, 1)}
+    flip = max(found, key=lambda f: len(found[f]))
+    if len(found[flip]) < 2:
+        return set()
+    back = found[flip] | hits(rest, flip)
+    if len(back) >= 5:
+        pale = [_darkness(gray, raw[i][0]) for i in back]
+        usual = [_darkness(gray, pts) for pts, _text, conf in raw if conf > .9]
+        limit = min([float(np.percentile(pale, 90)), 1.5 * float(np.median(pale))] + ([.7 * float(np.median(usual))] if usual else []))
+        back |= {i for i, (pts, _text, conf) in enumerate(raw) if conf < THROUGH_BELOW and i not in back and _darkness(gray, pts) <= limit}
+    return back
+
+
+def _inside(box, others):
+    """Is at least half of a box inside one of the others?"""
+    a = max((box[2] - box[0]) * (box[3] - box[1]), 1e-9)
+    return any(max(min(box[2], o[2]) - max(box[0], o[0]), 0) * max(min(box[3], o[3]) - max(box[1], o[1]), 0) >= .5 * a for o in others)
+
+
 def run_ocr(path, run, opts, rated=True):
     img = imread(path)
     if img is None:
@@ -186,16 +259,27 @@ def run_ocr(path, run, opts, rated=True):
             if _score(_confident(r)) > _score(good) * 1.15:
                 rot, raw = "180", r
 
+    code = forced.get(rot)
+    turn = (lambda im: cv2.rotate(im, code)) if code is not None else (lambda im: im)
+    # writing on the back that shows through the paper is not this page's text: it is left out, so that it doesn't count as
+    # unread and isn't deep read. Done before the second and third tries below, which such a page then often doesn't need
+    through, read = [], getattr(run, "read", None)
+
+    def without(areas):
+        return [a for a in areas if a[2] >= THROUGH_BELOW or not _inside(_box(a[0]), through)] if through else areas
+    if read and raw:
+        back = _showing_through(raw, turn(work), turn(gray), read)
+        through = [_box(raw[i][0]) for i in back]
+        raw = without([a for i, a in enumerate(raw) if i not in back])
+
     # a hard page gets a second and third try with the picture prepared differently: no contrast boost (better for
     # clean scans), and with the paper evened out (stains, yellowing, shadow). The best reading is kept. Tested on the
     # examples: no one way suits every page, and well-read pages (most of them) cost nothing extra.
     retry = opts.get("retry_below", RETRY_BELOW)
     if retry and not opts.get("adjust") and raw and (_coverage(raw) or 0) < retry:
-        code = forced.get(rot)
-        turn = (lambda im: cv2.rotate(im, code)) if code is not None else (lambda im: im)
         best = (_score(_confident(raw)), raw)
         for g in (gray, adj.clean_background(gray)):
-            r = run(turn(cv2.cvtColor(g, cv2.COLOR_GRAY2BGR)))
+            r = without(run(turn(cv2.cvtColor(g, cv2.COLOR_GRAY2BGR))))
             if _score(_confident(r)) > best[0] * 1.05:
                 best = (_score(_confident(r)), r)
         raw = best[1]
@@ -228,7 +312,8 @@ def run_ocr(path, run, opts, rated=True):
     else:
         readable, unread = text_coverage(areas)
     return {"w": W0, "h": H0, "rotation": rot, "rated": rated, "lines": lines, "readable": readable,
-            "unread": unread, "slopes": _slopes(raw, rw, rh, rot), "two": page_detect.two_pages(img, lines), "rv": 2}
+            "unread": unread, "through": [[round(float(v), 4) for v in _unrotate(b[0] / rw, b[1] / rh, b[2] / rw, b[3] / rh, rot)]
+                                          for b in through], "slopes": _slopes(raw, rw, rh, rot), "two": page_detect.two_pages(img, lines), "rv": 2}
 
 
 def text_coverage(areas):
@@ -295,21 +380,26 @@ def _slopes(raw, rw, rh, rot):
 def ocr_process_main(in_q, out_q):
     _lower_priority()
     engines, likely = {}, None              # likely: which way up the last page was
+    limit, usual = 0, cv2.getNumThreads()   # processor threads: 0 = no limit
     while True:
         job = in_q.get()
         if job is None:
             break
         token, path, name, opts = job
         try:
+            if opts.get("threads", 0) != limit:              # loading it again takes a moment
+                limit = opts.get("threads", 0)
+                engines.clear()
+                cv2.setNumThreads(limit or usual)
             if name not in engines:
                 try:
-                    engines[name] = _load_windows(opts.get("windows_lang", "en-GB")) if name == "windows" else _load_rapid()
+                    engines[name] = _load_windows(opts.get("windows_lang", "en-GB")) if name == "windows" else _load_rapid(limit)
                 except Exception as e:
                     out_q.put(("__note__", None, f"OCR engine '{name}' could not start ({type(e).__name__}: {e})."
                                + (" Using rapidocr instead." if name != "rapidocr" else " Install it with: pip install rapidocr onnxruntime")))
                     if name == "rapidocr":
                         raise
-                    engines[name] = engines.get("rapidocr") or _load_rapid()
+                    engines[name] = engines.get("rapidocr") or _load_rapid(limit)
                     engines.setdefault("rapidocr", engines[name])
             t0 = time.time()
             live = token[1][0] == "__live__"                         # (job number, token): the phone's screen, not a page
@@ -324,6 +414,11 @@ def ocr_process_main(in_q, out_q):
             out_q.put((token, res, None))
         except Exception as e:
             out_q.put((token, None, f"{type(e).__name__}: {e}"))
+
+
+def short_of_memory(err):
+    """Whether a page could not be read (err: what the reader said) only because the computer had no memory left."""
+    return any(w in str(err).lower() for w in ("memoryerror", "insufficient memory", "bad allocation", "bad_alloc", "failed to allocate", "unable to allocate"))
 
 
 GAVE_UP = ("the text reader crashed twice on this page, so it was skipped. "
@@ -386,6 +481,7 @@ class OcrService:
 
     def _spawn(self):
         self.in_q, self.out_q = self._ctx.Queue(), self._ctx.Queue()
+        self.in_q.cancel_join_thread()       # or PageTurner, once closed, waits for ever to hand pages to a reader that has gone
         self.proc = self._ctx.Process(target=self.target, args=(self.in_q, self.out_q), daemon=True)
         self.proc.start()
         self._head_since = time.time()
@@ -397,13 +493,13 @@ class OcrService:
                 self._send(jid)
         threading.Thread(target=self._read, daemon=True).start()
 
-    def submit(self, prefix, n, path, force_rot=None, token=None, adjust=None, tidy=None):
-        """token: what comes back to on_result (default (prefix, n, path)), e.g. ("__live__", 0, path).
+    def submit(self, prefix, n, path, force_rot=None, token=None, adjust=None, tidy=None, threads=0):
+        """threads: the most processor threads to use (0: no limit). token: what comes back to on_result (default (prefix, n, path)), e.g. ("__live__", 0, path).
         tidy: also see how the page could be cropped better (see _tidy)."""
         opts = {"max_side": self.cfg.get("ocr_max_side", 1800),
                 "windows_lang": self.cfg.get("windows_ocr_lang", "en-GB"),
                 "rot_180_conf": self.cfg.get("ocr_rot180_conf", 0.78),
-                "force_rot": force_rot, "adjust": adjust, "tidy": tidy}
+                "force_rot": force_rot, "adjust": adjust, "tidy": tidy, "threads": threads}
         with self._lock:
             jid = self._next_id
             self._next_id += 1

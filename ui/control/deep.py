@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 
 import deep_read
+import ocr
 import results
 from pages import load_meta, update_meta
 
@@ -13,8 +14,58 @@ class DeepReading:
 
     # ------------------------------------------------------------------ deep read (see deep_read.py)
     def _deep_can_run(self):
-        """The deep read only works while the fast reader has nothing to do, so new pages are read first."""
-        return self.svc.pending == 0 and not self.exporting and not self.hub.loading and time.time() >= self.settled
+        """The deep read only works while the fast reader has nothing to do, so new pages are read first, and not while pages are
+        being cropped or read again."""
+        return self.svc.pending == 0 and not self.redetecting and not self.again_wait and not self.exporting and not self.hub.loading and time.time() >= self.settled
+
+    def _deep_can_ask(self):
+        """An area you drew on the photo doesn't wait for the fast reader, only for what needs all of the memory."""
+        return not self.redetecting and not self.exporting and not self.hub.loading
+
+    @staticmethod
+    def not_deep_read(pg):
+        """The page has not been deep read (apart from areas you asked for)."""
+        return "deep" not in pg or bool(pg["deep"].get("part"))
+
+    def ask_area(self, prefix, n, box):
+        """Deep read the area drawn on the photo of a page. box: fractions of the page as it is shown. Returns whether it will be."""
+        pg, ref = self.hub.get(prefix, n), self.page_ref(prefix, n)
+        page = f"page {n}" if prefix == self.eng.prefix else f"page {n} of {prefix}"
+        why = ("the text of the page has to be read first: More, Read the text again" if not pg or not pg["ocr"].get("rv") else
+               "the deep reader is not installed. See Settings, Reading the text" if not self._deep_installed() else
+               "the deep reader has stopped. Restart PageTurner to try again" if self.deep.broken else "")
+        if why:
+            self._log(f"The area of {page} was not read: {why}.", "check")
+            return False
+        rot = pg["ocr"].get("rotation", "none")
+        # the page is shown turned as ref says, which is how it was read unless it has just been turned
+        band = deep_read.to_upright(ocr._unrotate(*box, ref["rotation"]), rot)
+        self.deep.ask(prefix, n, ref["path"], pg["ocr"], [min(max(float(v), 0.0), 1.0) for v in band], adjust=ref.get("adjust"))
+        self._log(f"Reading the area you chose on {page}" + (", as soon as the cropping is done." if self.redetecting else "..."))
+        self.deep_queue.emit(self.deep.pending(), self.deep_state())
+        if prefix == self.eng.prefix:
+            self.page_updated.emit(n)
+        else:
+            self.text_changed.emit(prefix, n)
+        return True
+
+    def asked_boxes(self, prefix, n):
+        """The areas asked for on a page and not read yet, as fractions of the unturned page."""
+        bands = self.deep.asked(prefix, n)
+        rot = (self.hub.get(prefix, n) or {"ocr": {}})["ocr"].get("rotation", "none") if bands else "none"
+        return [ocr._unrotate(*b, rot) for b in bands]
+
+    def deep_as_before(self, n):
+        """Page n is about to be read again because you changed it. If it had been deep read, that is done again too."""
+        pg = self.hub.get(self.eng.prefix, n)
+        if pg and not self.not_deep_read(pg):
+            self.deep_after.add((self.eng.prefix, n))
+
+    def then_deep(self, n):
+        """Whether page n is deep read once it has been read (again)."""
+        key, state = (self.eng.prefix, n), self.deep_state()
+        pg = self.hub.get(*key)
+        return not state or state == "off" and (key in self.deep_after or bool(pg) and not self.not_deep_read(pg))
 
     def deep_state(self):
         if not self.cfg.get("deep_read", True):
@@ -32,10 +83,12 @@ class DeepReading:
         """Queue the hard parts of a page of the current piece for the deep read."""
         p = self.pages.get(n)
         pg = pg or self.hub.get(self.eng.prefix, n)
-        if not p or not pg or not pg["ocr"].get("rv") or self.deep_state():
+        again = (self.eng.prefix, n) in self.deep_after and self.deep_state() == "off"
+        if not p or not pg or not pg["ocr"].get("rv") or self.deep_state() and not again:
             return
+        self.deep_after.discard((self.eng.prefix, n))
         self.deep.submit(self.eng.prefix, n, p["path"], pg["ocr"], adjust=p.get("adjust"), first=first,
-                         must=self.maybe_boxes(pg), extra=extra)
+                         must=self.maybe_boxes(pg), extra=extra, anyway=again)
 
     @staticmethod
     def maybe_boxes(pg):
@@ -45,7 +98,7 @@ class DeepReading:
     def maybes_unread(self, pg):
         """A page deep read before its possible matches were known (a new word list, or read by an older version)."""
         rot = pg["ocr"].get("rotation", "none")
-        return any(not deep_read.covers(pg["deep"], b, rot) for b in self.maybe_boxes(pg))
+        return any(not deep_read.covers(pg.get("deep"), b, rot) for b in self.maybe_boxes(pg))
 
     def set_verdict(self, n, term, verdict):
         """Your decision on a possible match on page n: "yes" (it is a match), "no" (remove it) or None (undo)."""
@@ -80,7 +133,7 @@ class DeepReading:
         fast_eta = fast_wait * self.ocr_avg
         areas = self.deep.pending(prefix)
         return {"deep_other": self.deep.pending() - areas, "pages": len(self.pages), "read": read, "fast_wait": fast_wait, "fast_eta": fast_eta,
-                "deep_state": self.deep_state(), "deep_done": sum(1 for pg in pgs if pg and "deep" in pg),
+                "deep_state": self.deep_state(), "deep_done": sum(1 for pg in pgs if pg and not self.not_deep_read(pg)),
                 "deep_areas": areas,
                 # the deep read only works once the fast reader is idle
                 "deep_eta": (fast_eta + self.deep.seconds_left(prefix)) if areas else 0.0}
@@ -95,22 +148,29 @@ class DeepReading:
             out.append({"key": key, "on": bool(on), "off": off, "text": text, "stop": stop})
         r = self.redoing
         if r:
-            left = "" if not r["done"] else ", " + eta_text((r["total"] - r["done"]) * (time.time() - r["since"]) / r["done"])
+            left = "" if not r["done"] else ", " + eta_text(self.crop_left())
             stopping = r["can_stop"] and self.stop_redetect
             add("crop", True, f"{r['text']}: {r['done']} of {r['total']} done" + (". Stopping after this one" if stopping else left),
                 stop=r["can_stop"] and not stopping)
         else:
             add("crop", False, "Cropping again: nothing waiting")
-        wait = self.ocr_waiting
+        wait, again = self.ocr_waiting, self.redo_state()
+        again = again and again["step"] == "read" and again
         if self.hub.loading:
             add("read", True, f"Reading text: loading the text saved earlier ({len(self.hub.loaded)} of {self.hub.pieces} pieces)")
-        elif not self.cfg.get("auto_ocr", True):
+        elif self.redetecting and self.again_wait:       # more with each page cropped: no number to go by yet
+            add("read", self.svc.pending, "Reading again: when the cropping is done")
+        elif not self.cfg.get("auto_ocr", True) and not again:
             add("read", wait, "Reading text: turned off", off=True)
+        elif again:                                      # in the same words as the window for it (redo_window.py)
+            other = max(0, wait - len(self.again_wait) - len(self.again_now))
+            add("read", True, f"Reading again: {again['done']} of {again['total']} pages done, {eta_text(again['left'])} left"
+                + (f". Also {other} other page{'s' if other != 1 else ''} to read" if other else ""), stop=again["can_stop"])
         else:
             add("read", wait, f"Reading text: {wait} page{'s' if wait != 1 else ''} to go, {eta_text(wait * self.ocr_avg)}" if wait
                 else "Reading text: nothing waiting")
         state, areas = self.deep_state(), self.deep.pending()
-        if state:
+        if state and not areas:                          # what you asked for is read all the same
             add("deep", False, {"off": "Deep read: turned off", "not installed": "Deep read: not installed"}.get(
                 state, "Deep read: stopped. See the activity list; restart PageTurner to try again"), off=True)
         elif areas:
@@ -143,11 +203,13 @@ class DeepReading:
         """Where page n of this piece is in the reading queues, for the line under its photo."""
         prefix = self.eng.prefix
         fast = self.svc.position(prefix, n)
+        if fast is None and (prefix, n) in self.again_wait:
+            fast = self.svc.pending + list(self.again_wait.copy()).index((prefix, n))
         out = {"fast": fast, "fast_eta": None if fast is None else (fast + 1) * self.ocr_avg, "deep": None}
-        if not self.deep_state():
+        if self.deep_state() in ("", "off"):             # off: areas you asked for
             d = self.deep.position(prefix, n)
             if d:
-                busy = self.ocr_waiting * self.ocr_avg
+                busy = 0 if self.deep.asked(prefix, n) else self.ocr_waiting * self.ocr_avg
                 d["eta"] = busy + d["seconds"]
                 out["deep"] = d
         return out
@@ -165,7 +227,7 @@ class DeepReading:
             pg = self.hub.get(self.eng.prefix, n)
             if not pg or self.deep.waiting(self.eng.prefix, n) is not None:
                 continue
-            if "deep" not in pg or self.deep_outdated(pg):
+            if self.not_deep_read(pg) or self.deep_outdated(pg):
                 self.deep_submit(n, pg)
             elif self.maybes_unread(pg):         # possible matches outside what was deep read: read just those lines
                 self.deep_submit(n, pg, extra=True)
@@ -186,7 +248,7 @@ class DeepReading:
         with self.hub.lock:
             todo = [(k, pg) for k, pg in self.hub.pages.items()
                     if k[0] != self.eng.prefix and k not in self.deep_tried and pg["ocr"].get("rv")
-                    and ("deep" not in pg or self.deep_outdated(pg) or self.maybes_unread(pg))]
+                    and (self.not_deep_read(pg) or self.deep_outdated(pg) or self.maybes_unread(pg))]
         if not todo:
             return
 
@@ -202,17 +264,20 @@ class DeepReading:
             path = base / prefix / pg["file"]
             if path.exists():
                 self.deep.submit(prefix, n, path, pg["ocr"], adjust=load_meta(base, prefix, n).get("adjust"),
-                                 must=self.maybe_boxes(pg), extra="deep" in pg and not self.deep_outdated(pg))
+                                 must=self.maybe_boxes(pg), extra=not self.not_deep_read(pg) and not self.deep_outdated(pg))
                 if self.deep.pending() or time.time() > until:
                     break
 
     def _on_deep(self, prefix, n, res):                         # deep-read thread
         try:
             with self.numbers_lock:
-                if self.hub.add_deep(prefix, n, res):
-                    self.ev.put({"type": "deep", "prefix": prefix, "n": n})
+                asked = {i for i, c in enumerate(res["chunks"]) if c.get("asked")}
+                was = len(((results.as_read(self.hub.get(prefix, n) or {}, "deep")) or {}).get("chunks", [])) if res.get("extra") else 0
+                pg = self.hub.add_deep(prefix, n, res)
+                if pg:
+                    self.ev.put({"type": "deep", "prefix": prefix, "n": n, "asked": {i + was for i in asked}})
         except Exception as ex:
-            self.ev.put({"type": "info", "text": f"Deep read of page {n} could not be stored: {ex}", "level": "check"})
+            self.ev.put({"type": "info", "text": f"{self.eng.named(prefix, n)}: its deep read could not be stored: {ex}", "level": "check"})
 
     def _on_deep_done(self, e):
         prefix, n = e["prefix"], e["n"]
@@ -223,6 +288,11 @@ class DeepReading:
         if here:
             self._apply_ocr(self.pages[n], pg)
         page = f"Page {n}" if here else f"In {prefix}, page {n}"      # the activity list opens the right piece from this
+        if e.get("asked"):
+            read = [l["text"] for l in pg["deep"]["lines"] if l["chunk"] in e["asked"]]
+            text = " ".join(read)
+            self._log(f"{page}: the area you chose was read: " + (f"\u201c{text[:60]}{'\u2026' if len(text) > 60 else ''}\u201d" if read else
+                      "nothing in it could be read with any certainty") + ". It is under the page text.", "ok" if read else "check")
         known = pg.get("deep_before", ())                # read again: only what is new is worth saying
         found = [t for t in results.new_deep_terms(pg, "HIT") if t not in known]
         maybe = [t for t in results.new_deep_terms(pg, "MAYBE") if t not in found and t not in known]

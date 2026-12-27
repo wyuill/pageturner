@@ -126,7 +126,7 @@ def test_piece_dialog_saves_and_redetect_dialog_previews(window):
     r = RedetectDialog(ctl, win)
     assert r.pages == [1, 2, 3] and not r.after.pixmap().isNull()
     r._step(1)
-    assert "After re-detecting" in r.after_t.text()
+    assert "After cropping again" in r.after_t.text()
 
 
 def test_delete_key_removes_the_pin_not_the_page_and_pin_text_is_kept_whole(window):

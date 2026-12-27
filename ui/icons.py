@@ -16,7 +16,7 @@ GLYPH = {
     "brightness": 0xE706, "highlight": 0xE7E6, "copy": 0xE8C8, "cite": 0xE9B2, "tag": 0xE8EC, "findings": 0xE70B,
     "people": 0xE716, "translate": 0xE8C1, "minus": 0xE738, "plus": 0xE710, "up": 0xE70E, "down": 0xE70D, "edit": 0xE70F,
 }
-DRAWN = ("page_auto", "page1", "page_lr", "page_tb", "network", "deep")
+DRAWN = ("page_auto", "page1", "page_lr", "page_tb", "network", "deep", "area")
 _font = None
 
 
@@ -63,6 +63,14 @@ def _draw(p, name, col, s):
         p.setBrush(QColor(col))
         for u in (a, b, c):
             p.drawEllipse(u, s * 0.11, s * 0.11)
+    elif name == "area":                            # a box being drawn round some writing
+        pen.setStyle(Qt.PenStyle.CustomDashLine)
+        pen.setDashPattern([2.2, 1.6])
+        p.setPen(pen)
+        p.drawRect(QRectF(s * 0.1, s * 0.18, s * 0.8, s * 0.64))
+        p.setPen(QPen(QColor(col), max(1.4, s / 14)))
+        for y, to in ((0.41, 0.72), (0.6, 0.56)):
+            p.drawLine(QPointF(s * 0.27, s * y), QPointF(s * to, s * y))
     elif name == "deep":                            # the deep read's diamond
         p.setBrush(QColor(col))
         p.drawPolygon([QPointF(s * 0.5, s * 0.16), QPointF(s * 0.84, s * 0.5), QPointF(s * 0.5, s * 0.84), QPointF(s * 0.16, s * 0.5)])

@@ -1,9 +1,11 @@
 """Makes the pictures of the app guide (assets/guide/app-*.png) from the real window, with made-up documents. Run it again when a screen changes:
     python tools/draw_guide.py
 Nothing of yours is used: settings and pages go to a temporary folder. The numbers match the lines of APP in ui/guide.py."""
+import atexit
 import io
 import math
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -55,6 +57,7 @@ def photo(path, i, day, lines, aside=0):
 
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="pageturner_guide_"))
+    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     settings.CFG_PATH, settings.SHARED_PATH = tmp / "config.json", tmp / "shared.json"
     import engine
     import ocr

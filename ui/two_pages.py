@@ -249,6 +249,7 @@ class TwoPages:
             return
         prefix = self.eng.prefix
         self.svc.drop(prefix, old)
+        self._again_forget((prefix, old))
         self.deep.cancel(prefix, old)
         self.hub.rename(prefix, old, new)
         self.notes.rename(prefix, old, new)

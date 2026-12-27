@@ -1,7 +1,10 @@
+import atexit
 import copy
 import hashlib
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import cv2
@@ -14,20 +17,30 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 EXAMPLES = ROOT / ".examples"
 
+import secret  # noqa: E402
+import settings  # noqa: E402
+
+# Your own settings and keys are out of reach of all tests, also between two of them and in threads that are still finishing
+AWAY = Path(tempfile.mkdtemp(prefix="pageturner_tests_"))
+atexit.register(shutil.rmtree, AWAY, ignore_errors=True)
+REAL = settings.CFG_PATH
+settings.CFG_PATH, settings.SHARED_PATH = AWAY / "cfg.json", AWAY / "shared_config.json"
+secret._path = lambda name: AWAY / "keys" / f"{name}.key"
+
 
 @pytest.fixture(autouse=True)
-def _private_settings_files(tmp_path, monkeypatch):
-    """Every test saves settings in its own temp folder: never the real capture_config.json or config.json."""
-    import settings
-    monkeypatch.setattr(settings, "CFG_PATH", tmp_path / "cfg.json")
-    monkeypatch.setattr(settings, "SHARED_PATH", tmp_path / "shared_config.json")
-    import secret
-    monkeypatch.setattr(secret, "_path", lambda name: tmp_path / "keys" / f"{name}.key")
+def _private_settings_files(tmp_path):
+    """Every test saves settings in its own temp folder. Not with the monkeypatch of the test: a test that calls its undo() would undo
+    this too, and closing its window then wrote over the real settings."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(settings, "CFG_PATH", tmp_path / "cfg.json")
+        mp.setattr(settings, "SHARED_PATH", tmp_path / "shared_config.json")
+        mp.setattr(secret, "_path", lambda name: tmp_path / "keys" / f"{name}.key")
+        yield
 
 
 @pytest.fixture
 def cfg(tmp_path):
-    import settings
     c = dict(settings.DEFAULTS)
     c.update(base_dir=str(tmp_path / "out"), backup_dir="", poll_seconds=0.02,
              deep_read_dir=str(tmp_path / "engines"))          # not the readers and models installed on this computer
@@ -111,3 +124,6 @@ def engine(tmp_path, monkeypatch):
     p = tmp_path / "P_0001.jpg"
     cv2.imwrite(str(p), img)
     return p
+
+def pytest_unconfigure():
+    shutil.rmtree(AWAY, ignore_errors=True)               # atexit is not always reached by the workers of pytest-xdist

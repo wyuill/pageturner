@@ -1,10 +1,15 @@
 """The controller's part for changing pages, one or all: retake, keep, discard, turn, crop, and finding the edges again."""
+import ctypes
+import os
 import threading
 import time
+
+import cv2
 
 import results
 from engine import keeps_whole, piece_rules
 from pages import load_meta, next_rotation, page_path, update_meta
+from settings import redo_threads
 
 
 class Changing:
@@ -108,6 +113,7 @@ class Changing:
         p["rotation"], p["rotation_set"] = next_rotation(p["rotation"]), True
         self.page_updated.emit(n)
         self.selected.emit(n)
+        self.deep_as_before(n)
         self.hub.discard(self.eng.prefix, n)
         self.deep.cancel(self.eng.prefix, n)
         self.submit_ocr(self.eng.prefix, n, p["path"], force_rot=p["rotation"], force=True)
@@ -141,9 +147,21 @@ class Changing:
     def recrop(self, n, quad=None, crop=True, whole_file=False):
         """quad: corner points in original-photo pixels (None = detect again). crop=False: use the whole photo.
         whole_file: find the edges, but don't crop down to one sheet."""
-        if not self._wait_for_redetect() and self.eng.recrop(n, quad=quad, crop=crop, whole_file=whole_file):
+        if self._wait_for_redetect():
+            return
+        self._read_after_crop(n)
+        if self.eng.recrop(n, quad=quad, crop=crop, whole_file=whole_file):
             self._log(f"Page {n}: " + ("using your outline" if quad is not None else "using the whole photo" if not crop else
                                        "cropping to the whole file" if whole_file else "finding the edges again") + "...")
+
+    def _read_after_crop(self, n):
+        """The crop of a page is being changed by hand. If it had been read, it is read again, also when pages are not read by
+        themselves: its text is of the old picture. The same goes for the other page of the photo."""
+        prefix = self.eng.prefix
+        both = {n, *self.eng.made_from_same_photo(prefix, n, load_meta(self.cfg["base_dir"], prefix, n))}
+        self.read_after |= {(prefix, k) for k in both if self.hub.get(prefix, k) or (prefix, k) in self.queued}
+        for k in both:
+            self.deep_as_before(k)
 
     def toggle_crop(self, n):
         """The whole photo if the page is cropped, and back again: to the corners set by hand if there were any."""
@@ -155,7 +173,10 @@ class Changing:
             quad, crop = None, False
         else:
             quad, crop = m.get("hand_quad"), True
-        if self._wait_for_redetect() or not self.eng.recrop(n, quad=quad, crop=crop, whole_file=bool(m.get("whole_file"))):
+        if self._wait_for_redetect():
+            return
+        self._read_after_crop(n)
+        if not self.eng.recrop(n, quad=quad, crop=crop, whole_file=bool(m.get("whole_file"))):
             return
         self.crop_wanted[n] = crop
         self._log(f"Page {n}: " + ("using the whole photo" if not crop else "using your outline" if quad else "finding the edges again") + "...")
@@ -202,17 +223,18 @@ class Changing:
         self.selected.emit(self.sel)
         self._emit_step(force=True)
 
-    def redetect_preview(self, n):
-        """(current page path, proposed picture, current warnings, proposed warnings) for page n."""
+    def redetect_preview(self, n, by_hand=False):
+        """(current page path, proposed picture, current warnings, proposed warnings) for page n. by_hand: see redetect_all."""
         from image_checks import load_upright
         meta = load_meta(self.cfg["base_dir"], self.eng.prefix, n)
         orig = self.eng.original_of(n, meta)
         img = load_upright(orig) if orig else None
         if img is None:
             return None
-        read = self.eng.read_says(n, meta, img, self._as_read(self.eng.prefix, n)) or {}
+        was = {**meta, "whole_file": False} if by_hand else meta
+        read = self.eng.read_says(n, was, img, self._as_read(self.eng.prefix, n)) or {}
         read.pop("again", None)
-        found = self.eng.analyse(self.eng.prefix, img, crop=False if keeps_whole(meta) else None, **read)
+        found = self.eng.analyse(self.eng.prefix, img, crop=False if keeps_whole(meta) and not by_hand else None, **read)
         rules = self.eng.settings()
         return (str(page_path(self.cfg["base_dir"], self.eng.prefix, n)), found["flat"],
                 piece_rules(meta.get("codes") or [], rules), piece_rules(found["codes"], rules))
@@ -221,46 +243,63 @@ class Changing:
         pg = self.hub.get(prefix, n)
         return results.as_read(pg) if pg else None
 
-    def redetect_all(self, only=None):
-        """Find the edges again on every page of the piece, or on only = {piece: pages}, in the background."""
-        todo = {k: ns for k, ns in ({self.eng.prefix: self.eng.redetect_candidates(self.pages)} if only is None else only).items() if ns}
+    def redetect_all(self, only=None, more=False, by_hand=False):
+        """Find the edges again on every page of the piece, or on only = {piece: pages}, in the background. more: these are left over
+        from the last time, and are undone together with that. by_hand: also replace the crops you made by hand."""
+        todo = {k: ns for k, ns in ({self.eng.prefix: self.eng.redetect_candidates(self.pages, by_hand=by_hand)} if only is None else only).items() if ns}
         total = sum(map(len, todo.values()))
         if not total or self.redetecting:
             return
         if self.eng.working or not self.eng.jobs.empty():
-            self._log("A photo is still being processed. Try re-detecting again in a moment.", "check")
+            self._log("A photo is still being processed. Try cropping again in a moment.", "check")
             return
         if self.eng.running:
             self.stop_capture()
-        self.eng.redetect_undo = {}
+        if not more:
+            self.eng.forget_undo()
+        self.redid_by_hand = by_hand
+        self.deep.make_room()
+        self.no_deep([(piece, n) for piece, ns in todo.items() for n in ns])
 
         def go():
-            done = 0
+            done = tried = 0
             try:
                 for prefix in sorted(todo, key=lambda k: (k != self.eng.prefix, k)):              # the open piece first
-                    ns, before = todo[prefix], sum(len(todo[k]) for k in self.eng.redetect_undo)
+                    ns, before = todo[prefix], tried
+                    tried += len(ns)
                     done += len(self.eng.redetect(ns, prefix=prefix, stop=lambda: self.stop_redetect or self._stopping,
                                                   text_of=lambda n, prefix=prefix: self._as_read(prefix, n),
-                                                  progress=lambda d, _t, before=before: self.redoing.update(done=before + d)))
+                                                  progress=lambda d, _t, before=before: self.redoing.update(done=before + d), more=more, by_hand=by_hand))
                     if self.stop_redetect or self._stopping:
                         break
             finally:
                 self.ev.put({"type": "call", "fn": lambda: self._redetected(done, total)})
         self._redetect_on("Cropping again", total, go, can_stop=True)
-        self._log(f"Cropping {total} photo(s) again. To see how far it is, or stop it, click the signs at the top right.")
+        self._log(f"Cropping {total} photo(s) again. To see how far it is, or stop it, choose Crop and read again in the settings menu.")
+        self.redo_started.emit()
 
     def _redetect_on(self, text, total, go, can_stop=False):
         """Do something to many pages on another thread. Nothing else changes them meanwhile (see _wait_for_redetect)."""
         self.redetecting, self.stop_redetect = True, False
         self.redoing = {"text": text, "done": 0, "total": total, "since": time.time(), "can_stop": can_stop}
         self.work.emit(self.work_list())
-        self._redetect_thread = threading.Thread(target=go, daemon=True, name="redetect")
+
+        def run():
+            if os.name == "nt":                                    # after the window (not lower: see name_index.py)
+                ctypes.windll.kernel32.SetThreadPriority(ctypes.c_void_p(ctypes.windll.kernel32.GetCurrentThread()), -2)
+            usual = cv2.getNumThreads()
+            cv2.setNumThreads(redo_threads(self.cfg))
+            try:
+                go()
+            finally:
+                cv2.setNumThreads(usual)
+        self._redetect_thread = threading.Thread(target=run, daemon=True, name="redetect")
         self._redetect_thread.start()
 
-    def stop_redoing(self):
-        """Stop cropping again after the photo it is on. The others stay as they are."""
-        self.stop_redetect = True
-        self.work.emit(self.work_list())
+    def crop_left(self):
+        """Seconds of cropping left, or None if it is too early to say."""
+        r = self.redoing
+        return (r["total"] - r["done"]) * (time.time() - r["since"]) / r["done"] if r and r["done"] else None
 
     def _redone(self):
         self.redetecting, self.redoing = False, None
@@ -269,8 +308,10 @@ class Changing:
     def _redetected(self, count, total):
         self._redone()
         self._log(f"Edges found again on {count} photo(s)" + (f" of {total}. You stopped it: the others are as they were" if self.stop_redetect else "")
-                  + ". Undo is in Review, in the \u2026 menu beside Pages.", "ok")
+                  + ". To undo it: settings menu, Crop and read again.", "ok")
         self.redetect_done.emit(count)
+        self._feed_again()
+        self.work.emit(self.work_list())
 
     def undo_redetect(self):
         if self.redetecting:
@@ -300,9 +341,8 @@ class Changing:
         sel = self.sel
         self._load_pages()
         self.sel = sel if sel in self.pages else self.sel
-        for prefix, n in back:
-            m = load_meta(base, prefix, n)
-            self.submit_ocr(prefix, n, str(page_path(base, prefix, n)), force_rot=m.get("rotation") if m.get("rotation_set") else None, force=True)
+        metas = {k: load_meta(base, *k) for k in back}
+        self.read_again({k: m.get("rotation") if m.get("rotation_set") else None for k, m in metas.items()})
         self.pages_reset.emit()
         self.selected.emit(self.sel)
-        self._log(f"Put back {len(back)} page(s) as they were before re-detecting.", "ok")
+        self._log(f"Put back {len(back)} page(s) as they were before cropping again.", "ok")

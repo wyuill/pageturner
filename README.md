@@ -51,10 +51,11 @@ From the project folder, in a terminal:
 ```bat
 py -3.13 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python tools\make_shortcut.py
 ```
 
-This installs exactly the versions PageTurner was tested with. If you installed an earlier version of PageTurner, make the environment afresh, as two
-of the packages it used (`opencv-python` and `PySide6`) are replaced by smaller ones: close PageTurner, delete the `.venv` folder and run the two
+The last line puts a PageTurner icon on the desktop and in the Start menu. Run it again if you move the folder. The line before it installs exactly the versions PageTurner was tested with. If you installed an earlier version of PageTurner, make the environment afresh, as two
+of the packages it used (`opencv-python` and `PySide6`) are replaced by smaller ones: close PageTurner, delete the `.venv` folder and run the
 lines above.
 
 The rest is optional, and is downloaded from inside PageTurner:
@@ -72,7 +73,7 @@ copy `.gguf` files you already have (`--models-from DIR`).
 
 ## Running
 
-Double-click **`pageturner.bat`**, or run:
+Double-click the **PageTurner** icon on the desktop, or choose it in the Start menu. You can pin it to the taskbar. Without the icon, double-click `pageturner.bat`, or run:
 
 ```bat
 .venv\Scripts\python app.py
@@ -81,6 +82,7 @@ Double-click **`pageturner.bat`**, or run:
 Then:
 
 1. Connect the phone, unlock it and open the camera app. The Capture screen says when it is ready.
+   Optional: add a [word list and a file list](#word-list-and-file-list).
 2. Type the piece reference in the **Piece** box and press Enter.
 3. Choose **Auto** (photos are taken when the page is still) or **Space** (you press Space). Then choose one page per
    photo, two side by side (an open book) or two stacked.
@@ -108,7 +110,7 @@ The documents in the pictures are made up.
 
 ![Choose a piece, then start](assets/guide/app-1-start.png)
 
-1. **Piece**: type the reference, e.g. ABC 12/345, and press Enter. Each piece has its own folder.
+1. **Piece**: type the reference, e.g. ABC 12/345, and press Enter, or pick it from your file list. Each piece has its own folder.
 2. **Auto** takes a photo when a new page is still. With **Space** you take each one yourself.
 3. **1 page** in each photo, or two that are split: side by side (L/R) or one above the other (T/B).
 4. **Start capturing**. This big button always shows the next thing to do.
@@ -177,10 +179,10 @@ The documents in the pictures are made up.
 1. Not sure where a setting is? Type a word here.
 2. **Backup copy in**: a second copy of every page, for example on a USB stick.
 3. **Reading the text**: turn on the deep read, which is slower but better at handwriting.
-4. **Word list and file list**: the names, numbers and units to look out for.
+4. **Word list and file list**: the names, numbers and units to look out for, and the pieces to pick from in the Piece box.
 
-**This piece** and **Before you leave**, the check that everything is saved, are in the settings menu at the top right. **Add photos from this computer** is under More (…) on the Capture
-screen, and what is done to all pages of a piece, such as **Re-detect all pages**, is under the … beside **Pages** in Review.
+**This piece**, **Crop and read again** (for this piece or all of them) and **Before you leave**, the check that everything is saved, are in the settings menu at the top right. **Add photos from this computer** is under More (…) on the Capture
+screen, and splitting all pages that look like two, or reading those not read yet, is under the … beside **Pages** in Review.
 
 ## How to take good photos
 
@@ -255,7 +257,8 @@ PageTurner helps you find things; it does not replace looking at the photo. **Fi
 there.** Check the photo before you quote, cite or rule anything out.
 
 - **Reading the text (OCR).** Good with clear print and typing; poor with handwriting, faint carbon copies, stains and
-  tables. "% read" is how sure the reader was, not how much is right.
+  tables. "% read" is how sure the reader was, not how much is right. Writing that shows through from the back of the paper is
+  left out; very faint writing on the same page can be left out with it (use **Read area** in Review to have it read).
 - **Deep read.** Better with handwriting, but it guesses, and can write fluent words, names and dates that are not on the
   page. Most of this is noticed and left out, not all of it. Correct or remove what is wrong.
 - **Matches and search** look in the text that was read, so a misread name can be missed.
@@ -313,7 +316,7 @@ called `3_1` and `3_2` (`pages.Half`), so that no other page changes its number.
 finishes at the next start if it was cut short.
 
 When pages come out differently, raise `VERSION` in `page_detect.py`; for the deep read, the one in `deep_read.py`. The fast reader goes by the
-version of the `rapidocr` package. **Bring pages up to date** then offers the older pages.
+version of the `rapidocr` package. **Crop and read again**, in the settings menu, then offers the older pages.
 
 To judge a change to the detector, mark a folder of photos once, then compare scores:
 
@@ -331,7 +334,8 @@ rem change the detector, then:
 - **File list** (`.xlsx`): your order plan. With it, you can pick piece references from a list. Start from
   `file_list_template.xlsx`. Its columns are Rank, Reference, Title, Dates, Day and Importance.
 
-Load both in **Settings**.
+Choose both under **Word list and file list** in the settings menu at the top right. The arrow of the Piece box (while there is no file list), the … beside
+**Page text** and the **Ready to start?** card go there too.
 
 ## Settings files
 
@@ -361,7 +365,8 @@ Photos go to the save folder (default
 | `PIECE_0003_1.jpg`, `PIECE_0003_2.jpg` | the two pages of a photo that was split after it was taken |
 | `_originals\` | the photos as taken, so a crop can always be redone |
 | `_waiting\` | notes of photos that are still only on the phone (gone once they are saved) |
-| `_replaced\`, `_redetect_undo\` | pages as they were before a retake or before they were cropped again |
+| `_replaced\` | the original photos of pages you have taken again |
+| `_redetect_undo\` | only while PageTurner is open: pages as they were before the last "Crop and read again", to undo it with |
 | `_export\` | the PDF and its summary |
 | `_findings\` | your findings, one file for each subject, with a copy of each to read in any program (`.md`); in the save folder too |
 | `_notes\`, `notes.csv` | notes, tags, pins, items and corrections to the text (in the save folder, not the piece's folder) |
@@ -391,6 +396,7 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 | `app.py` | entry point |
 | `engine.py` | capture loop: watches the live view and takes and saves photos |
 | `waiting.py` | photos taken but not saved yet, so that none is forgotten |
+| `leftovers.py` | removes old copies of processed pages |
 | `phone.py`, `phone_banner.py` | phone control over adb, and the optional status banner on the phone (Tasker) |
 | `page_detect.py`, `adjust.py`, `image_checks.py` | finding page edges, flattening, and photo quality checks |
 | `ocr.py`, `deep_read.py` | the fast reader and the background deep reader |

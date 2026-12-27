@@ -6,19 +6,22 @@ word does the same. The pills wrap and scroll in their own area, so a long list 
 
 "Correct" turns the text into a box to type in (text_editor.py); a right-click corrects or removes one line."""
 import html
+import re
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QTextDocument
+from PySide6.QtGui import QTextCursor, QTextDocument
 from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QTextBrowser, QToolTip,
                                QVBoxLayout, QWidget)
 
 from results import all_hits, as_read, corrected
-from search import page_text
+from search import page_text, span_box
 from ui import icons, theme
 from ui.widgets.common import badge, eta_text, more_button
 from ui.widgets.flow import FlowLayout
+from ui.widgets.image_view import rot_box
 from ui.widgets.text_editor import TextEditor
 
+WORD = re.compile(r"\S+")
 PILL_ROWS = 2              # pills shown before the pill area scrolls
 
 
@@ -58,6 +61,19 @@ def small_button(icon, text, tip, cb):
     return b
 
 
+def places(shown, text):
+    """For each character of a line as it is shown, where that is in the line's text. More is shown than the text: the room around
+    a match, and the pen of a corrected line."""
+    out, k = [], 0
+    for c in shown:
+        while k < len(text) and text[k].isspace() and not c.isspace():       # spaces that are not shown twice
+            k += 1
+        out.append(k)
+        if k < len(text) and (c == text[k] or c == " " and text[k].isspace()):
+            k += 1
+    return out + [k]
+
+
 class PillArea(QScrollArea):
     resized = Signal()
 
@@ -70,6 +86,7 @@ class TextPanel(QWidget):
     hit_focused = Signal(int)            # index into the page's match hits, -1 = none
     line_shown = Signal(object)          # the box of the line being corrected, or None
     editing_changed = Signal(bool)       # correcting has begun or ended
+    picked = Signal(list)                # the places on the photo (boxes) of the words that are selected
 
     def __init__(self, ctl, stats=True, pills_in=None, parent=None):
         """stats: say how much was read in the heading (see set_title). pills_in: a layout under the photo to put the match
@@ -101,6 +118,9 @@ class TextPanel(QWidget):
         self.browser.setPlaceholderText("The text of the selected page appears here once it has been read.")
         self.browser.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.browser.customContextMenuRequested.connect(self._menu)
+        self.browser.setStyleSheet(f"selection-background-color: {theme.PICK_C}; selection-color: white;")
+        self.browser.selectionChanged.connect(self._picked)
+        self.pick, self._drawing = [], False         # what is selected, as in picks(); the text is being put in the box
         self.editor = TextEditor(ctl)
         self.editor.line_shown.connect(self.line_shown.emit)
         self.editor.finished.connect(self._edited)
@@ -174,7 +194,11 @@ class TextPanel(QWidget):
 
     def _line_at(self, pos):
         """(reader, line) of the text under the mouse, or None."""
-        block = self.browser.cursorForPosition(pos).block()
+        return self._line_of(self.browser.cursorForPosition(pos).block())
+
+    @staticmethod
+    def _line_of(block):
+        """(reader, line) of a paragraph of the text box, or None."""
         it = block.begin()
         while not it.atEnd():
             for name in it.fragment().charFormat().anchorNames():
@@ -183,6 +207,97 @@ class TextPanel(QWidget):
                     return reader, int(i)
             it += 1
         return None
+
+    # ------------------------------------------------------------ what is selected, here and on the photo
+    def _lines_of(self, reader):
+        pg = self.ctl.hub.get(*self.key) if self.key else None
+        return ((pg or {}).get(reader) or {}).get("lines") or []
+
+    def picks(self):
+        """What is selected: [(reader, line, from, to)], as characters of the line's text."""
+        cur, out = self.browser.textCursor(), []
+        if not cur.hasSelection():
+            return out
+        first, last = cur.selectionStart(), cur.selectionEnd()
+        block = self.browser.document().findBlock(first)
+        while block.isValid() and block.position() < last:
+            at = self._line_of(block)
+            lines = self._lines_of(at[0]) if at else []
+            if at and at[1] < len(lines):
+                to = places(block.text(), lines[at[1]]["text"])
+                a, b = (to[min(max(x - block.position(), 0), len(to) - 1)] for x in (first, last))
+                if b > a:
+                    out.append((*at, a, b))
+            block = block.next()
+        return out
+
+    def _picked(self):
+        if self._drawing:
+            return
+        now = self.picks()
+        if now != self.pick:
+            self.pick = now
+            self.picked.emit([span_box(l, a, b) for reader, i, a, b in now if any((l := self._lines_of(reader)[i])["box"])])
+
+    def select(self, first, last):
+        """Select from one place to another, each (reader, line, character), and scroll there."""
+        ends, block = {}, self.browser.document().begin()
+        while block.isValid():
+            at = self._line_of(block)
+            for end in (first, last):
+                if at == end[:2] and at[1] < len(self._lines_of(at[0])):
+                    to = places(block.text(), self._lines_of(at[0])[at[1]]["text"])
+                    ends[end] = block.position() + next((k for k, x in enumerate(to) if x >= end[2]), len(to) - 1)
+            block = block.next()
+        cur = self.browser.textCursor()
+        cur.clearSelection()
+        if first in ends and last in ends:
+            cur.setPosition(ends[first])
+            cur.setPosition(ends[last], QTextCursor.MoveMode.KeepAnchor)
+        self.browser.setTextCursor(cur)
+
+    def pick_at(self, start, end, rot):
+        """Select what is at a point of the photo (its line), or from there to another point (whole words). Beside the text: nothing."""
+        def near(at, box):
+            x0, y0, x1, y1 = rot_box(box, rot)
+            return max(x0 - at[0], 0, at[0] - x1) + 2 * max(y0 - at[1], 0, at[1] - y1)          # rather on the same line than above it
+
+        def line_at(at, readers):
+            found = [(near(at, l["box"]), reader != "ocr", reader, i) for reader in readers for i, l in enumerate(self._lines_of(reader)) if any(l["box"]) and l["text"]]
+            return min(found, default=None)
+
+        def word_at(at, reader, i):
+            l = self._lines_of(reader)[i]
+            return min((near(at, span_box(l, *m.span())), *m.span()) for m in WORD.finditer(l["text"]))[1:]
+        if self.editing:
+            return
+        one = line_at(start, ("ocr", "deep"))
+        if not one or end is None and one[0] > .01:
+            self.select(("", 0, 0), ("", 0, 0))
+            return
+        reader, i = one[2:]
+        if end is None:
+            self.select((reader, i, 0), (reader, i, len(self._lines_of(reader)[i]["text"])))
+            return
+        j = line_at(end, (reader,))[3]
+        (a, b), (c, d) = word_at(start, reader, i), word_at(end, reader, j)
+        if (j, c) >= (i, a):
+            self.select((reader, i, a), (reader, j, d))
+        else:
+            self.select((reader, i, b), (reader, j, c))
+
+    def _put(self, text):
+        """Put the page in the text box. What was selected stays so, if it is still there."""
+        was, self._drawing = self.pick, True
+        try:
+            sb = self.browser.verticalScrollBar().value()
+            self.browser.setHtml(text)
+            if was and all(i < len(self._lines_of(r)) for r, i, _a, _b in was):
+                self.select(was[0][:3], (*was[-1][:2], was[-1][3]))
+            self.browser.verticalScrollBar().setValue(sb)
+        finally:
+            self._drawing = False
+        self._picked()
 
     def _set_line(self, reader, line, texts):
         """Put these texts in place of one line."""
@@ -201,15 +316,19 @@ class TextPanel(QWidget):
         pg = self.ctl.hub.get(*self.key) if self.key else None
         if pg:
             QApplication.clipboard().setText(plain_text(pg))
-            QToolTip.showText(self.copy_btn.mapToGlobal(self.copy_btn.rect().bottomLeft()), "Copied the text of this page", self.copy_btn)
+            b = self.copy_btn if hasattr(self, "copy_btn") else self.more_btn
+            QToolTip.showText(b.mapToGlobal(b.rect().bottomLeft()), "Copied the text of this page", b)
 
-    def more_menu(self, *others):
-        """The same in one "..." button, for a narrow panel. others: (icon, words, what it does)."""
-        b, m = more_button("Correct or copy the text, cite the page, or write a note")
-        for icon, words, fn in (("edit", "Correct the text\u2026", self.toggle_edit), ("copy", "Copy the text", self.copy), *others):
+    def more_menu(self, *others, always=()):
+        """The same in one "..." button, for a narrow panel. others: (icon, words, what it does); always: those that need no text."""
+        b, m = more_button("Correct or copy the text, cite the page, write a note, or choose the word list")
+        self.needs_text = [m.addAction(icons.icon(icon), words, fn) for icon, words, fn in (
+            ("edit", "Correct the text\u2026", self.toggle_edit), ("copy", "Copy the text", self.copy), *others)]
+        for a in self.needs_text:
+            a.setEnabled(False)
+        for icon, words, fn in always:
             m.addAction(icons.icon(icon), words, fn)
-        self.edit_btn = self.copy_btn = b            # off while there is no text, like the buttons
-        b.setEnabled(False)
+        self.more_btn = b
         return b
 
     # ------------------------------------------------------------ search and words
@@ -341,10 +460,15 @@ class TextPanel(QWidget):
         self.key = (prefix, n)
         if not same:
             self.cursor, self.focus = {}, -1
+            if self.pick:
+                self.pick = []
+                self.picked.emit([])
         self.read = None
         state = self.ctl.page(n) if prefix == self.ctl.eng.prefix else None
         pg = self.ctl.hub.get(prefix, n) if n else None
         self.hits, self.groups = [], []
+        for a in getattr(self, "needs_text", ()):
+            a.setEnabled(bool(pg))
         if hasattr(self, "copy_btn"):
             self.copy_btn.setEnabled(bool(pg))
         if hasattr(self, "edit_btn"):
@@ -352,7 +476,7 @@ class TextPanel(QWidget):
         if not n or (state is None and pg is None):
             self._pills()
             self._update_title()
-            self.browser.setHtml("")
+            self._put("")
             return
         if not pg:
             self._pills()
@@ -361,11 +485,13 @@ class TextPanel(QWidget):
                 msg = "loading the text saved earlier\u2026"
             elif state and "blurry" in state["codes"] and not state["approved"]:
                 msg = "the text is not read because the photo looks blurry. Keep or retake the page to read it."
+            elif state and self.ctl.to_read(n):
+                msg = "reading the text\u2026" + (" The parts that are hard to read are then deep read." if self.ctl.then_deep(n) else "")
             elif self.ctl.cfg.get("auto_ocr", True):
                 msg = "reading the text\u2026"
             else:
                 msg = "automatic text reading is off. Use More \u2192 Read the text again."
-            self.browser.setHtml(f"<p style='color:{theme.MUTED}'>Page {n}: {msg}</p>")
+            self._put(f"<p style='color:{theme.MUTED}'>Page {n}: {msg}</p>")
             return
         m, o = pg["match"], pg["ocr"]
         self.hits = all_hits(pg)                 # the fast reader's matches, then the deep read's
@@ -496,9 +622,7 @@ class TextPanel(QWidget):
         if not lines:
             out.append(f"<p style='color:{theme.MUTED}'>No text was found on this page.</p>")
         out += self._deep_html(pg) + self._left_out_html(pg) + self._lost_html(pg)
-        sb = self.browser.verticalScrollBar().value()
-        self.browser.setHtml("".join(out))
-        self.browser.verticalScrollBar().setValue(sb)
+        self._put("".join(out))
 
     def _left_out_html(self, pg):
         """What the deep read was probably making up: out of the way, but not hidden."""
@@ -568,6 +692,8 @@ class TextPanel(QWidget):
                 "so check it against the photo.</span></p>")
         if "deep" not in pg:
             waiting = self.ctl.deep.waiting(prefix, n)
+            if waiting and self.ctl.deep.asked(prefix, n):
+                return [head, f"<p style='color:{muted}'>The area you chose is read next.</p>"]
             if waiting:
                 return [head, f"<p style='color:{muted}'>{waiting} area(s) waiting; they are read in the background "
                         "while the fast reader is idle.</p>"]

@@ -24,7 +24,7 @@ def deep_view(pg, term):
         return ""
     if any(h["term"] == term and h["strength"] == "HIT" for h in (pg.get("deep_match") or {}).get("hits", [])):
         return "found"
-    if not pg.get("deep"):
+    if not pg.get("deep") or pg["deep"].get("part") and not pg["deep"]["lines"]:
         return "waiting"
     rot = pg["ocr"].get("rotation", "none")
     boxes = [hit_line(pg, h)["box"] for h in pg["match"]["hits"] if h["term"] == term and not h.get("deep")]

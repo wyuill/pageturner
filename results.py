@@ -240,6 +240,13 @@ class Results:
                             "seconds": round(old.get("seconds", 0) + deep["seconds"], 1)}
                 elif not deep["chunks"]:
                     return None                  # nothing to add, and no deep read to add it to
+                else:
+                    deep["part"] = True          # only what you asked for: the page itself has not been deep read
+            elif (as_read(page, "deep") or {}).get("chunks"):
+                old, k = as_read(page, "deep"), len(deep["chunks"])       # the areas you asked for are kept beside what is read now
+                mine = {i: k + j for j, i in enumerate(i for i, c in enumerate(old["chunks"]) if c.get("asked"))}
+                deep = {**deep, "chunks": deep["chunks"] + [old["chunks"][i] for i in mine],
+                        "lines": deep["lines"] + [{**l, "chunk": mine[l["chunk"]]} for l in old["lines"] if l["chunk"] in mine]}
             d = self._deep_dir(prefix)
             d.mkdir(parents=True, exist_ok=True)
             _save(d / f"{Path(page['file']).stem}.json", deep)
@@ -249,6 +256,20 @@ class Results:
             page["deep_match"] = self._match(page["deep"], prefix, n)
             self.write_soon()
             return page
+
+    def _drawn(self, saved, picture, ocr):
+        """What is left of a saved deep read when the page has been read again: the areas you drew, if its picture is still the same."""
+        try:
+            deep = self._saved_deep(saved)
+            keep = [i for i, c in enumerate(deep["chunks"]) if c.get("asked")] if deep else []
+            if not keep or Path(picture).stat().st_mtime > saved.stat().st_mtime:
+                return None
+        except (OSError, KeyError):
+            return None
+        was, now = deep.get("rotation", "none"), ocr.get("rotation", "none")
+        turned = lambda b: [round(float(v), 4) for v in deep_read.to_upright(deep_read._unrotate(*b, was), now)]
+        return {**deep, "part": True, "rotation": now, "chunks": [{**deep["chunks"][i], "band": turned(deep["chunks"][i]["band"])} for i in keep],
+                "lines": [{**l, "chunk": keep.index(l["chunk"])} for l in deep["lines"] if l["chunk"] in keep]}
 
     def add(self, prefix, n, path, ocr):
         with self.lock:
@@ -260,7 +281,11 @@ class Results:
                 self.unreadable[prefix].discard(n)
                 deep = self._saved_deep(before)
             elif before.exists():                                # read again: its deep read is out of date
-                before.unlink()
+                deep = self._drawn(before, path, ocr)
+                if deep:
+                    _save(before, deep)
+                else:
+                    before.unlink()
             page = {"prefix": prefix, "n": n, "file": Path(path).name, **self._corrected(prefix, n, ocr, deep)}
             page["match"] = self._match(page["ocr"], prefix, n)
             if page.get("deep"):

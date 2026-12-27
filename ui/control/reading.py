@@ -15,25 +15,34 @@ class Reading:
     @property
     def ocr_waiting(self):
         """Pages waiting for the reader (not counting a live-picture text test)."""
-        return max(0, self.svc.pending - (1 if self.live_ocr_busy else 0))
+        return max(0, self.svc.pending - (1 if self.live_ocr_busy else 0)) + len(self.again_wait)
 
     # ------------------------------------------------------------------ OCR
     def _on_saved(self, prefix, n, path, level, codes):         # worker thread
-        if self.cfg.get("auto_ocr", True) and "blurry" not in codes:
+        # many are being cropped again: they are read when that is done. Or one of them has been read, and levelled for it
+        again = self.redetecting or (prefix, n) in self.again_level
+        after = (prefix, n) in self.read_after
+        self.read_after.discard((prefix, n))
+        if (self.cfg.get("auto_ocr", True) or again or after) and "blurry" not in codes:
             m = load_meta(self.cfg["base_dir"], prefix, n)
-            self.submit_ocr(prefix, n, path, force_rot=m.get("rotation") if m.get("rotation_set") else None, force=True)
+            rot = m.get("rotation") if m.get("rotation_set") else None
+            self.read_again({(prefix, n): rot}) if again else self.submit_ocr(prefix, n, path, force_rot=rot, force=True)
+        else:
+            self.again_level.pop((prefix, n), None)
 
-    def submit_ocr(self, prefix, n, path, force_rot=None, force=False):
+    def submit_ocr(self, prefix, n, path, force_rot=None, force=False, threads=0):
         if force:                                    # asked for by hand (or a new photo): always try again
             self.queued.discard((prefix, n))
             self.ocr_failed.discard((prefix, n))
+            if not threads:                          # now, and not when its turn comes among those done again
+                self._again_forget((prefix, n))
         if (prefix, n) not in self.queued:
             self.queued.add((prefix, n))
             self.photo_read[(prefix, n)] = self._taken(path)
             # the page's own brightness / contrast settings (from Review) are used for reading too
             adjust = load_meta(self.cfg["base_dir"], prefix, n).get("adjust") if prefix != "__live__" else None
             tidy = self.eng.to_tidy(prefix, n) if prefix != "__live__" else None
-            self.svc.submit(prefix, n, path, force_rot=force_rot, adjust=adjust, **({"tidy": tidy} if tidy else {}))
+            self.svc.submit(prefix, n, path, force_rot=force_rot, adjust=adjust, **({"tidy": tidy} if tidy else {}), **({"threads": threads} if threads else {}))
 
     @staticmethod
     def _taken(path):
@@ -83,6 +92,7 @@ class Reading:
         taken = self.photo_read.pop((prefix, n), None)
         with self.numbers_lock:
             self._store_ocr(prefix, n, path, taken, res, err)
+        self._again_done((prefix, n))
 
     def _store_ocr(self, prefix, n, path, taken, res, err):
         now = self._taken(path)
@@ -91,24 +101,38 @@ class Reading:
         if err:
             if err == ocr.GAVE_UP:
                 self.ocr_failed.add((prefix, n))
-                self.ev.put({"type": "info", "text": f"Page {n}: {err}", "level": "check"})
+                self.ev.put({"type": "info", "text": f"{self.eng.named(prefix, n)}: {err}", "level": "check"})
+            elif ocr.short_of_memory(err) and self.short_tries.get((prefix, n), 0) < 3:       # later, when there may be some again
+                self.short_tries[(prefix, n)] = self.short_tries.get((prefix, n), 0) + 1
+                self.deep.make_room()
+                self.again_level[(prefix, n)] = time.time()        # it is still to be done
+                m = load_meta(self.cfg["base_dir"], prefix, n)
+                rot = m.get("rotation") if m.get("rotation_set") else None
+                self.ev.put({"type": "call", "fn": lambda: self.read_again({(prefix, n): rot})})
             elif err not in self.seen_errors:
                 self.seen_errors.add(err)
-                self.ev.put({"type": "info", "text": f"Text reading failed on page {n}: {err}", "level": "check"})
+                why = "the computer had no memory left. To try again: Review, \u2026 beside Pages, Read text on unread pages" if ocr.short_of_memory(err) else err
+                self.ev.put({"type": "info", "text": f"{self.eng.named(prefix, n)}: its text could not be read: {why}", "level": "check"})
             return
+        self.short_tries.pop((prefix, n), None)
         self.ocr_avg = 0.7 * self.ocr_avg + 0.3 * float(res.get("seconds") or self.ocr_avg)
         self.cfg["ocr_seconds"] = round(self.ocr_avg, 1)             # saved with the other settings
         better = res.pop("tidy", None)
         try:
             if better and better.get("error") and better["error"] not in self.seen_errors:
                 self.seen_errors.add(better["error"])
-                self.ev.put({"type": "info", "text": f"Page {n} could not be looked at for a better crop: {better['error']}", "level": "check"})
+                self.ev.put({"type": "info", "text": f"{self.eng.named(prefix, n)} could not be looked at for a better crop: {better['error']}", "level": "check"})
+            if (prefix, n) in self.again_now:
+                self.again_level[(prefix, n)] = time.time()        # before it is asked for: it is done on another thread
+            self.read_after.add((prefix, n))                       # the same, for a page read because you asked
             if self.eng.tidy(prefix, n, res, better and better["sheet"]):
                 return                                   # it is being cropped better, and read again after that
+            self.read_after.discard((prefix, n))
+            self.again_level.pop((prefix, n), None)
             self.hub.add(prefix, n, path, res)
             self.ev.put({"type": "match", "prefix": prefix, "n": n, "fresh": True})
         except Exception as ex:
-            self.ev.put({"type": "info", "text": f"Text for page {n} could not be stored: {ex}", "level": "check"})
+            self.ev.put({"type": "info", "text": f"{self.eng.named(prefix, n)}: its text could not be stored: {ex}", "level": "check"})
 
     def _matched_again(self, events):
         """Pages matched against a new word list: one update for all of them, not one each."""
@@ -147,19 +171,25 @@ class Reading:
         if self.hub.loading:                         # pages whose text is still being loaded are not unread
             self._backlog_wanted = True
             return
-        base, count = Path(self.cfg["base_dir"]), 0
-        prefix = self.eng.prefix
+        base, prefix, todo = Path(self.cfg["base_dir"]), self.eng.prefix, {}
+        if not quiet:                                # asked for
+            self.again_held.clear()
+        busy = lambda key: key in self.queued or key in self.ocr_failed or key in self.again_held
         for n, p in list(self.pages.items()):          # this piece: pages read with the old % read measure
             pg = self.hub.get(prefix, n)
-            if pg and not pg["ocr"].get("rv") and (prefix, n) not in self.queued and (prefix, n) not in self.ocr_failed:
-                self.submit_ocr(prefix, n, p["path"], force_rot=p["rotation"] if p["rotation_set"] else None)
-                count += 1
+            if pg and not pg["ocr"].get("rv") and not busy((prefix, n)):
+                todo[(prefix, n)] = p["path"], p["rotation"] if p["rotation_set"] else None
         for d in sorted(p for p in base.iterdir() if p.is_dir() and not p.name.startswith("_")) if base.exists() else []:
             for f in sorted(d.glob("*.jpg")):
                 key = (d.name, file_no(d.name, f.name))
-                if key[1] is not None and self.hub.get(*key) is None and key not in self.queued and key not in self.ocr_failed:
-                    self.submit_ocr(*key, f)
-                    count += 1
+                if key[1] is not None and self.hub.get(*key) is None and not busy(key):
+                    todo[key] = f, None
+        count = len(todo)
+        if count > 5:                                # so many that they should not hold up new photos, or take the whole computer
+            self.read_again({key: rot for key, (_path, rot) in todo.items()})
+        else:
+            for key, (path, rot) in todo.items():
+                self.submit_ocr(*key, path, force_rot=rot)
         if count or not quiet:
             self.ev.put({"type": "info", "text": f"Reading text on {count} page(s)." if count else "All pages have been read.", "level": "info"})
 
@@ -195,11 +225,32 @@ class Reading:
             self.deep_backlog()
         self.deep_queue.emit(self.deep.pending(), self.deep_state())
 
+    def set_deep(self, on):
+        """Switch only the deep read on or off: whether new pages are read by themselves stays as it is."""
+        if self.cfg.get("auto_ocr", True):
+            self.set_text_level("deep" if on else "light")
+        elif bool(on) != self.cfg.get("deep_read", True):
+            self.cfg["deep_read"] = bool(on)
+            save_cfg(self.cfg)
+            self._log("Deep read is on: the hard parts of pages that have been read are read again." if on else "Deep read is off.")
+            if on:
+                self.deep_backlog()
+            else:
+                self.deep.cancel_all()
+                self.deep_tried.clear()
+            self.deep_queue.emit(self.deep.pending(), self.deep_state())
+
+    def to_read(self, n):
+        """Whether page n is waiting to be read, or being read, or will be as soon as its new crop is saved."""
+        key = (self.eng.prefix, n)
+        return key in self.queued or key in self.read_after or key in self.again_wait
+
     def reread(self, n=None):
         n = n or self.sel
         p = self.pages.get(n)
         if not p:
             return
+        self.deep_as_before(n)
         self.hub.discard(self.eng.prefix, n)
         self.deep.cancel(self.eng.prefix, n)
         p.update(ocr_status=None, summary="", readable=None)

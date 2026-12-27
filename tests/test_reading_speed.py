@@ -63,20 +63,22 @@ def test_a_wrong_guess_changes_nothing(tmp_path, up, likely, conf):
 
 
 def test_the_reader_remembers_the_last_pages_direction_but_not_the_live_pictures(monkeypatch):
-    asked, turns = [], iter(["ccw", "cw", "ccw", "none"])
+    asked, used, turns = [], [], iter(["ccw", "cw", "ccw", "none"])
 
     def fake(path, run, opts, rated=True):
         asked.append(opts["likely"])
         return {"rotation": next(turns)}
     monkeypatch.setattr(ocr, "_lower_priority", lambda: None)
-    monkeypatch.setattr(ocr, "_load_rapid", lambda: None)
+    monkeypatch.setattr(ocr, "_load_rapid", lambda threads: used.append(threads))
     monkeypatch.setattr(ocr, "run_ocr", fake)
     jobs, out = queue.Queue(), queue.Queue()
     for i, token in enumerate([("P", 1, "a"), ("__live__", 0, "b"), ("P", 2, "c"), ("P", 3, "d")]):
-        jobs.put(((i, token), "x", "rapidocr", {}))
+        jobs.put(((i, token), "x", "rapidocr", {"threads": 2} if i == 3 else {}))
     jobs.put(None)
     ocr.ocr_process_main(jobs, out)
     assert asked == [None, None, "ccw", "ccw"] and all(out.get()[2] is None for _ in range(4))
+    assert used == [0, 2]                              # loaded again only when it may use another number of threads
+    cv2.setNumThreads(-1)
 
 
 # ---------------------------------------------------------------- a stuck deep read

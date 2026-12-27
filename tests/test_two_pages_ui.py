@@ -4,6 +4,7 @@ import threading
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import cv2                                        # noqa: E402
 import pytest                                     # noqa: E402
 from PySide6.QtCore import Qt                     # noqa: E402
 from PySide6.QtTest import QTest                  # noqa: E402
@@ -34,8 +35,9 @@ def work(app, ctl):
 
 
 @pytest.fixture
-def two(review):
-    """Three pages that have been read; the second looks like two."""
+def two(review, monkeypatch):
+    """Three pages that have been read; the second looks like two. There is room on the disk, however full this computer's is."""
+    monkeypatch.setattr("ui.up_to_date.shutil.disk_usage", lambda p: type("U", (), {"free": 10 ** 12}))
     app, ctl, win, r = review
     ctl.eng.counter, ctl.eng.last_saved = 4, 3
     ctl.pages[3].update(raw_codes=[])
@@ -281,15 +283,20 @@ def test_what_an_older_version_did(two, monkeypatch):
     assert len(said) == 1 and "3 pages were cropped and 1 page was read" in said[0]
     from ui.up_to_date import UpToDateDialog
     d = UpToDateDialog(ctl)
-    assert d.boxes["text"].isChecked() and "1 page" in d.boxes["text"].text() and not d.boxes["deep"].isEnabled()
+    assert not d.go.isEnabled() and "3 photos" in d.boxes["crop"].text() and d.undo.isHidden() and d.look.isEnabled()
+    d.which.setCurrentIndex(1)                                            # only those done by an older version
+    assert "1 page" in d.boxes["text"].text() and not d.boxes["deep"].isEnabled()
+    d.boxes["crop"].setChecked(True)                                      # they are read again as well, and it says so
+    assert d.boxes["text"].isChecked() and not d.boxes["text"].isEnabled()
     sent, crops = [], []
     monkeypatch.setattr(ctl.svc, "submit", lambda prefix, n, *a, **k: sent.append(n))
     monkeypatch.setattr(ctl, "redetect_all", crops.append)
     d.boxes["crop"].setChecked(False)
+    assert not d.go.isEnabled() and d.boxes["text"].isEnabled()
+    d.boxes["text"].setChecked(True)
     d._go()
     assert sent == [3] and not crops and shown(ctl, 3) == ["the last page"]              # the present text stays until then
     d = UpToDateDialog(ctl)
-    d.which.setCurrentIndex(1)
     assert not d.go.isEnabled() and "2 pages" not in d.boxes["crop"].text()
     d.boxes["crop"].setChecked(True)
     d._go()
@@ -321,7 +328,7 @@ def pieces(two):
 
 
 def done(app, ctl):
-    ctl._redetect_thread.join(30)
+    ctl._redetect_thread.join(120)                                       # it takes long when the computer is busy
     ctl._pump()
     app.processEvents()
     assert not ctl.redetecting
@@ -334,12 +341,20 @@ def test_cropping_every_piece_again(pieces, monkeypatch):
     monkeypatch.setattr(ctl.svc, "submit", lambda prefix, n, *a, **k: sent.append((prefix, n)))
     before = page_path(base, "OTHER", 1).read_bytes()
     d = UpToDateDialog(ctl)
-    assert not d.boxes["crop"].isEnabled()                                # nothing to do in the open piece
-    d.where.setCurrentIndex(1)
-    assert d.boxes["crop"].isChecked() and "1 photo" in d.boxes["crop"].text() and "GB" in d.tips["crop"].text()
     d.which.setCurrentIndex(1)
+    assert not d.boxes["crop"].isEnabled() and "None" in d.tips["crop"].text()              # nothing to do in the open piece
+    d.where.setCurrentIndex(1)
+    assert "1 photo" in d.boxes["crop"].text() and "GB" in d.tips["crop"].text()
+    d.which.setCurrentIndex(0)
+    pg = ctl.hub.pages.pop(("BOOK", 1))                                   # never read: it is once it has been cropped
+    d._count()
+    assert "3 pages" in d.boxes["text"].text()
     d.boxes["crop"].setChecked(True)
-    assert "4 photos" in d.boxes["crop"].text()
+    assert "4 photos" in d.boxes["crop"].text() and "4 pages" in d.boxes["text"].text()
+    ctl.hub.pages[("BOOK", 1)] = pg
+    d.show()
+    app.processEvents()
+    assert all(t.height() >= t.heightForWidth(t.width()) for t in d.tips.values())        # none of it is cut off
     d._go()
     assert ctl.redetecting and ctl._wait_for_redetect() and win.work.work["crop"]["on"] and "of 4 done" in win.work.status()
     QTest.mouseClick(win.work, Qt.MouseButton.LeftButton)
@@ -351,11 +366,144 @@ def test_cropping_every_piece_again(pieces, monkeypatch):
     assert sent == [("BOOK", 1), ("BOOK", 2), ("BOOK", 3), ("OTHER", 1)]  # the open piece first, and all of it is read again
     assert ctl.hub.get("OTHER", 1) is None and ctl.outdated(all_pieces=True)["crop"] == []
     sent.clear()
-    ctl.undo_redetect()
+    d = UpToDateDialog(ctl)
+    assert not d.undo.isHidden()
+    d.undo.click()
     assert win.work.work["crop"]["on"] and not win.work.can_stop()
     done(app, ctl)
     assert page_path(base, "OTHER", 1).read_bytes() == before and load_meta(base, "OTHER", 1)["made"] == 1 and len(sent) == 4
     assert sorted(ctl.pages) == [1, 2, 3]
+
+
+@pytest.mark.parametrize("auto", [True, False])
+def test_deep_read_can_be_switched_on_where_pages_are_done_again(pieces, monkeypatch, auto):
+    from ui.up_to_date import UpToDateDialog
+    app, ctl, win, base = pieces
+    monkeypatch.setattr(ctl, "_deep_installed", lambda: True)
+    asked = []
+    monkeypatch.setattr(ctl.deep, "submit", lambda prefix, n, *a, **k: asked.append((prefix, n)))
+    ctl.cfg.update(auto_ocr=auto, deep_read=False)
+    d = UpToDateDialog(ctl)
+    deep = d.boxes["deep"]
+    assert not deep.isEnabled() and d.deep_switch.isEnabled() and not d.deep_switch.isChecked() and "Switch deep read on" in d.tips["deep"].text()
+    d.boxes["text"].setChecked(True)
+    assert not deep.isChecked() and "deep read" not in d.tips["text"].text()
+    d.deep_switch.click()                                                 # what was ticked stays, and the deep read goes with it
+    assert ctl.cfg["deep_read"] and ctl.cfg["auto_ocr"] == auto and d.boxes["text"].isChecked() and deep.isChecked()
+    for n in (1, 2, 3):
+        ctl.hub.get("BOOK", n)["deep"] = {"chunks": [], "lines": [], "v": 99}                # nothing hard was on them, but they are read anew
+    d._count()
+    d.boxes["text"].setChecked(True)
+    assert deep.isChecked() and not deep.isEnabled() and "as soon as" in d.tips["deep"].text() and "0" not in deep.text()
+    d.boxes["text"].setChecked(False)
+    assert not deep.isChecked() and not deep.isEnabled() and "None" in d.tips["deep"].text()
+    for n in (1, 2, 3):
+        del ctl.hub.get("BOOK", n)["deep"]
+    d._count()
+    assert not deep.isChecked() and deep.isEnabled() and "3 pages" in deep.text()       # though they have never been deep read
+    d.deep_switch.click()
+    assert not ctl.cfg["deep_read"] and ctl.cfg["auto_ocr"] == auto and not deep.isEnabled() and not d.go.isEnabled()
+    d.deep_switch.click()
+    d.where.setCurrentIndex(1)
+    assert "4 pages" in deep.text()
+    deep.setChecked(True)
+    asked.clear()
+    d._go()
+    assert sorted(asked) == [("BOOK", 1), ("BOOK", 2), ("BOOK", 3), ("OTHER", 1)]
+
+
+def test_reading_again_waits_its_turn_and_can_be_stopped(pieces, monkeypatch):
+    app, ctl, win, base = pieces
+    ctl.cfg["redo_threads"], sent = 2, []
+    waiting = {}                                                          # as the reader: it has what it was sent until answer()
+
+    def submit(prefix, n, path, **k):
+        sent.append((prefix, n, k.get("threads", 0)))
+        waiting[(prefix, n)] = str(path)
+
+    def answer(key):
+        ctl._on_ocr((*key, waiting.pop(key)), {"lines": lines(["new"]), "readable": .9, "unread": [], "rv": 2, "rotation": "none", "engine": "rapidocr",
+                                              "two": None, "seconds": 1}, None)
+        ctl._pump()
+    monkeypatch.setattr(type(ctl.svc), "pending", property(lambda _s: len(waiting)))
+    monkeypatch.setattr(ctl.svc, "submit", submit)
+    ctl.settled = 0
+    ctl.deep.jobs[("OTHER", 1)] = {}
+    assert ctl._deep_can_run()
+    ctl.bring_up_to_date(text=ctl.outdated(every=True, all_pieces=True)["text"])
+    assert win.redo_win.isVisible() and "0 of 4 pages" in win.redo_win.says.text() and win.redo_win.stop.text() == "Stop reading"
+    assert sent == [("BOOK", 1, 2), ("BOOK", 2, 2)] and not ctl._deep_can_run() and ("OTHER", 1) not in ctl.deep.jobs
+    assert ctl.ocr_waiting == 4 and ctl.page_queue(3)["fast"] == 2
+    ctl.submit_ocr("BOOK", 9, "new.jpg", force=True)                      # a new photo is before the rest, and with all of the computer
+    win.redo_win.threads.setValue(1)
+    answer(("BOOK", 1))
+    answer(("BOOK", 2))
+    assert sent[2:] == [("BOOK", 9, 0), ("BOOK", 3, 1)] and "2 of 4" in (win.redo_win.refresh() and win.redo_win.says.text())
+    win.redo_win.hide()
+    win._again()                                                          # the menu shows how far it is, not the window to start it
+    assert win.redo_win.isVisible() and win.work.can_stop()
+    win.redo_win.stop.click()
+    assert not ctl.again_wait and not win.work.can_stop() and ("OTHER", 1) not in ctl.queued
+    answer(("BOOK", 9)) if ("BOOK", 9) in waiting else None
+    answer(("BOOK", 3))
+    ctl._second()
+    assert len(sent) == 4 and ctl.redo_state() is None and not win.redo_win.isVisible() and ctl._deep_can_run()
+    assert shown(ctl, 3) == ["new"] and ctl.hub.get("OTHER", 1)["ocr"]["lines"][0]["text"] == "other text"
+
+
+def test_the_counts_of_pages_read_again_agree(pieces, monkeypatch):
+    app, ctl, win, base = pieces
+    waiting, better = {}, [("BOOK", 1), ("BOOK", 3)]
+
+    def tidy(prefix, n, *_a):                                             # these are cropped better once they have been read
+        return (prefix, n) in better and not better.remove((prefix, n))
+
+    def answer(key):
+        ctl._on_ocr((*key, waiting.pop(key)), {"lines": lines(["new"]), "readable": .9, "unread": [], "rv": 2, "rotation": "none", "engine": "rapidocr",
+                                              "two": None, "seconds": 1}, None)
+        ctl._pump()
+    monkeypatch.setattr(type(ctl.svc), "pending", property(lambda _s: len(waiting)))
+    monkeypatch.setattr(ctl.svc, "submit", lambda prefix, n, path, **k: waiting.update({(prefix, n): str(path)}))
+    monkeypatch.setattr(ctl.eng, "tidy", tidy)
+
+    def says(words):
+        ctl.work.emit(ctl.work_list())
+        return words in win.redo_win.says.text().replace("</b>", "") and words in win.work.work["read"]["text"]
+    ctl.bring_up_to_date(text=ctl.outdated(every=True, all_pieces=True)["text"])
+    assert says("Reading again: 0 of 4 pages done, under a minute left")
+    answer(("BOOK", 1))
+    assert says("0 of 4 pages")                                           # it is to be read once more
+    ctl._on_saved("BOOK", 1, ctl.pages[1]["path"], "ok", [])
+    assert says("0 of 4 pages")                                           # and is not a fifth page
+    answer(("BOOK", 2))
+    assert says("1 of 4 pages")
+    ctl.submit_ocr("BOOK", 9, "new.jpg", force=True)
+    assert says("1 of 4 pages") and "Also 1 other page to read" in win.work.work["read"]["text"]
+    for _ in range(9):
+        for key in list(waiting):
+            answer(key)
+        if ("BOOK", 3) in ctl.again_level:
+            ctl._on_saved("BOOK", 3, ctl.pages[3]["path"], "ok", [])
+            assert ctl.redo_state()["total"] == 4
+    assert ctl.redo_state() is None and not better and "Reading again" not in ctl.work_list()[1]["text"]
+
+
+def test_stopping_before_cropped_pages_are_read(pieces, monkeypatch):
+    app, ctl, win, base = pieces
+    sent = []
+    monkeypatch.setattr(ctl.svc, "submit", lambda prefix, n, *a, **k: sent.append((prefix, n)))
+    monkeypatch.setattr(ctl.svc, "broken", True)                          # nothing is handed over yet
+    was = cv2.getNumThreads()
+    ctl.bring_up_to_date(crop=[("BOOK", 1), ("BOOK", 2)])
+    assert not ctl._deep_can_run() and win.redo_win.isVisible() and win.redo_win.stop.text() == "Stop cropping"
+    done(app, ctl)
+    assert not sent and len(ctl.again_wait) == 2 and cv2.getNumThreads() == was
+    ctl.stop_redoing()
+    monkeypatch.setattr(ctl.svc, "broken", False)
+    ctl.ocr_backlog(quiet=True)                                           # by itself it leaves them alone
+    assert not sent
+    ctl.ocr_backlog()                                                     # asked for
+    assert sent == [("BOOK", 1), ("BOOK", 2)]
 
 
 def test_cropping_again_can_be_stopped_and_needs_room(pieces, monkeypatch):
@@ -383,3 +531,45 @@ def test_cropping_again_can_be_stopped_and_needs_room(pieces, monkeypatch):
     ctl.bring_up_to_date(crop=crop)
     ctl._pump()
     assert not ctl.redetecting and any("Not started" in t for t in said) and numbers(base, "BOOK") == {1, 2, 3}
+
+
+def test_crops_made_by_hand_are_only_replaced_if_asked(pieces, monkeypatch):
+    from ui.up_to_date import UpToDateDialog
+    app, ctl, win, base = pieces
+    monkeypatch.setattr(ctl.svc, "submit", lambda *a, **k: None)
+    img = cv2.imread(str(ctl.eng.original_of(1)))
+    h, w = img.shape[:2]
+    ctl.eng.process("BOOK", 1, str(ctl.eng.original_of(1)), None, True, quad=[[20, 20], [w / 2, 20], [w / 2, h / 2], [20, h / 2]])
+    ctl.eng.process("BOOK", 2, str(ctl.eng.original_of(2)), None, True, crop=False)
+    ctl._pump()
+    small, whole = page_path(base, "BOOK", 1).read_bytes(), page_path(base, "BOOK", 2).read_bytes()
+    d = UpToDateDialog(ctl)
+    assert not d.by_hand.isChecked() and "2 photos" in d.by_hand.text() and "2 photos" in d.boxes["crop"].text()      # not page 1; the whole photo stays whole
+    d.boxes["crop"].setChecked(True)
+    d._go()
+    done(app, ctl)
+    assert page_path(base, "BOOK", 1).read_bytes() == small and page_path(base, "BOOK", 2).read_bytes() == whole
+    d = UpToDateDialog(ctl)
+    assert not d.by_hand.isChecked()                                      # off each time
+    d.by_hand.click()
+    assert d.boxes["crop"].isChecked() and "3 photos" in d.boxes["crop"].text() and d.boxes["text"].isChecked()
+    d.by_hand.click()
+    assert "2 photos" in d.boxes["crop"].text() and d.boxes["crop"].isChecked()
+    d.by_hand.click()
+    d._go()
+    done(app, ctl)
+    one, two_ = load_meta(base, "BOOK", 1), load_meta(base, "BOOK", 2)
+    assert not one["manual_quad"] and one["cropped"] and not two_["whole"] and two_["cropped"]
+    assert page_path(base, "BOOK", 1).read_bytes() != small and page_path(base, "BOOK", 2).read_bytes() != whole
+    d = UpToDateDialog(ctl)
+    assert not d.by_hand.isEnabled() and "none" in d.by_hand.text()
+    ctl.undo_redetect()
+    done(app, ctl)
+    assert page_path(base, "BOOK", 1).read_bytes() == small and load_meta(base, "BOOK", 1)["manual_quad"] and load_meta(base, "BOOK", 2)["whole"]
+
+
+def test_hand_made_crops_by_an_older_version(two, monkeypatch):
+    app, ctl, win, r = two
+    monkeypatch.setattr(page_detect, "VERSION", 99)
+    for m in ({"manual_quad": True}, {"whole": True, "cropped": False}, {"whole_file": True}):
+        assert ctl.crop_outdated({"original": "x", **m}, by_hand=True) and not ctl.crop_outdated({"original": "x", "made": 99, "looked": True, **m}, by_hand=True)

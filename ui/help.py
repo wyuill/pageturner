@@ -29,15 +29,17 @@ p, li {{ font-size: 12.5pt; line-height: 140%; }}
 <a href='#bar'>The buttons under the pictures</a> &middot; <a href='#colours'>Colours and warnings</a> &middot;
 <a href='#text'>Reading the text</a> &middot; <a href='#correct'>Correcting the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
 <a href='#find'>Find and highlight</a> &middot; <a href='#items'>Items and covers</a> &middot; <a href='#loose'>Loose sheets and cropping</a> &middot; <a href='#two'>Two pages in one photo</a> &middot;
-<a href='#update'>Bringing pages up to date</a> &middot; <a href='#analysis'>Analysis</a> &middot; <a href='#findings'>Findings</a> &middot;
+<a href='#update'>Cropping and reading again</a> &middot; <a href='#analysis'>Analysis</a> &middot; <a href='#findings'>Findings</a> &middot;
 <a href='#lists'>Word list and file list</a> &middot; <a href='#phonebanner'>Phone banner</a> &middot; <a href='#keys'>Keys</a> &middot; <a href='#touch'>Tablets and touch screens</a> &middot;
 <a href='#files'>Where things are saved</a> &middot; <a href='#limits'>What to be careful about</a> &middot; <a href='#leaving'>Before you leave</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
 
 <a name='start'></a><h2>Getting started</h2>
 <ol>
 <li><b>Connect the phone</b> with the USB cable, unlock it and open the camera app. The banner on the Capture screen says when it is ready.</li>
-<li><b>Type the piece reference</b> in the <i>Piece</i> box at the top and press Enter (or pick it from the list if a file list is
-    loaded). A <i>piece</i> is what you order from the archive, e.g. <b>ABC 12/345</b>; the documents inside it are its items.</li>
+<li><b>Type the piece reference</b> in the <i>Piece</i> box at the top and press Enter (or pick it from the list if you have added
+    a file list). A <i>piece</i> is what you order from the archive, e.g. <b>ABC 12/345</b>; the documents inside it are its items.</li>
+<li>Optional: <b>add a word list</b>, the names and words to look for on every page, and <b>a file list</b>, the pieces to pick from in the <i>Piece</i> box.
+    Both are under <b>Word list and file list</b> in the settings menu at the top right: see <a href='#lists'>Word list and file list</a>.</li>
 <li>In the bar under the pictures choose <b>Auto</b> (a photo is taken by itself) or <b>Space</b> (you press Space), and how
     many pages are in each photo: one page, two side by side (an open book) or two stacked.</li>
 <li>Press the big <b>Start capturing</b> button.</li>
@@ -135,6 +137,15 @@ and the edge of the book are not counted. Below 50% the page is marked amber to 
 <p>On the photo, with the highlight set to <b>All</b>: {blue} outlines are text that was read, {redt} outlines are text that couldn't be read,
 and <b style='color:{L['hit'][0]}'>green</b> boxes (always shown, drawn strongest) are word-list matches. The match you jumped to
 from a pill is outlined in yellow.</p>
+<p><b>Which words are these?</b> Select words in the page text and they are marked in <b style='color:{theme.PICK_C}'>purple</b> on the photo. It works the
+other way too: in Review and in the big view, click a line on the photo, or drag over some words, and they are selected in the text, ready to copy. When you have zoomed
+in, dragging moves the photo: hold Shift to select. Where a word is within its line is worked out from the length of the line, so it can be a little off.</p>
+<p><b>Writing that shows through the paper.</b> On thin paper the reader also picks up the writing on the back, which is backwards. When an area reads well only once it
+is flipped, it is left out: it is not outlined, not deep read and does not lower the % read. Hover over the % read to see how many areas were left out. Very faint scraps
+on the same page are left out too, so now and then real writing can be missed. If so, use <b>Read area</b>.</p>
+<p><b>Read area.</b> To have a part of a page read that was missed, press <b>Read area</b> above the photo in Review (or its sign in the big view) and drag a box round the
+writing. The deep reader reads it next, also when the deep read is switched off, and the text is added under the page text. Areas you choose are kept when the page's text
+is read again, but not when the page is cropped again or retaken.</p>
 <p>Text is read in the background, a page at a time, without slowing the camera. If the reader ever stops, it is restarted and
 nothing is lost; pages that were missed are picked up automatically.</p>
 <p><b>&#9670; Deep read.</b> The fast reader is good with print but poor with handwriting and with entries written on forms.
@@ -206,7 +217,10 @@ right-click it, or press Delete.</p>
 <p><b>Image</b> shows sliders for <b>Brightness</b> and <b>Contrast</b>, and a <b>Clean background</b> switch that turns
 yellowed, stained or shadowed paper white so the writing stands out. The page changes as you move them; a moment after you stop,
 the text is read again with the new settings (watch the % read). They are also used in the PDF. The photo file itself is never
-changed: <b>Normal</b> puts the page back as it was taken. Turning a page with <b>Rotate</b> also reads it again, the right way up.</p>
+changed: <b>Normal</b> puts the page back as it was taken.</p>
+<p><b>What is read again?</b> A page that has been read is always read again by itself when you change its <b>crop</b>, its <b>Image</b> settings or its <b>rotation</b>, even if
+automatic reading is switched off. If the deep read is on, or the page had been deep read before, its hard parts are then deep read again too. To read a page again
+without changing it: More, <b>Read the text again</b>.</p>
 
 <a name='notes'></a><h2>Notes, tags and pins</h2>
 <p>Beside <b>Page text</b> (in Review and the big page viewer) is a <b>Notes</b> tab. Type a note and tags (separated by commas);
@@ -217,7 +231,7 @@ first row. Pins can have bold, italics and links. Anything that is not plainly M
 you typed it. The PDF, notes.csv and Search have the text as typed.</p>
 <p><b>Pins:</b> press <b>Add pin</b>, then click the photo. Write what it marks in the list; drag the marker to move it. Pins stay
 on the same spot of the photo when the page is re-cropped or rotated. After a retake you are asked to check them.</p>
-<p>Notes stay with the page through retake, rotate, re-crop and re-detect. Discarding a page takes them with it, and Undo brings
+<p>Notes stay with the page through retake, rotate, and cropping again. Discarding a page takes them with it, and Undo brings
 them back. They are searched by Analysis and listed in <b>notes.csv</b>. To put them in the PDF, turn that on in Settings.</p>
 
 <a name='find'></a><h2>Find and highlight</h2>
@@ -248,9 +262,7 @@ fast reader cannot read. If it leaves out something you need, use More, <b>Crop 
 in <b>This piece&hellip;</b>.</p>
 <p><b>Level lines.</b> Writing is often not square to its paper. Once a page has been read it is turned so that the lines are level (if
 they all slope the same way). This can be turned off in Settings. Corners you set by hand are left exactly as you set them.</p>
-<p><b>Re-detect all pages&hellip;</b> (Review, the <b>&middot;&middot;&middot;</b> beside <b>Pages</b>) finds the edges again from the original photos, showing before and after
-first. Notes, tags, pins, rotation, picture settings, match decisions and hand-set crops are kept, and <b>Undo re-detect</b>
-puts the pages back (until PageTurner is closed; pages you have changed since are left as they are).</p>
+<p>To crop all pages again from the photos as they were taken, see <a href='#update'>Cropping and reading again</a>.</p>
 
 <a name='two'></a><h2>Two pages in one photo</h2>
 <p>When every photo shows two pages, choose <b>2 L/R</b> or <b>2 T/B</b> on the Capture screen and each is split as it is taken. If you forget, or only some do:</p>
@@ -269,15 +281,27 @@ different ways up. In a trial on 98 photos it noticed 15 of the 20 that had writ
 <p><b>Page numbers:</b> page 3 becomes <b>3_1</b> and <b>3_2</b>, also in the names of the files. No other page changes its number, so what you have cited or
 written down stays right. If you cited page 3 itself, say which half you meant. (With <b>2 L/R</b> or <b>2 T/B</b> pressed the two pages simply get the next two numbers.)</p>
 
-<a name='update'></a><h2>Bringing pages up to date</h2>
-<p>When a new version crops better, or reads with newer models, the pages you saved before stay as they were. The activity list says so when you open such a
-piece. In Review, the <b>&middot;&middot;&middot;</b> beside <b>Pages</b>, <b>Bring pages up to date&hellip;</b> shows how many pages were cropped, read or deep read by an older version, and does the ones you tick again in
-the background, for this piece or for every piece. <b>Every page</b> does them all again, whatever made them. Your notes, tags, corrections, match
-decisions and hand-set corners are kept; the old text stays until the new is there. Cropping again can be undone with <b>Undo re-detect</b> until you close PageTurner, reading again cannot.</p>
-<p><b>Cropping every piece again</b> can take hours if you have many pages, and the pages as they were are kept, which takes room: the window says how much. You cannot
-take photos or open another piece meanwhile. To stop it, click the signs at the top right and press
-<b>Stop cropping again</b>; the pages not done yet stay as they are, and the
-same window offers them again another time.</p>
+<a name='update'></a><h2>Cropping and reading again</h2>
+<p>To do pages again, in this piece or in all of them, choose <b>Crop and read again&hellip;</b> in the settings menu at the top right.</p>
+<ol>
+<li>Choose <b>This piece</b> or <b>All pieces</b>, and <b>All pages</b> or <b>Only pages done by an older version</b>. PageTurner gets better at cropping and
+    reading, but pages you saved before stay as they were; the activity list says so when you open such a piece.</li>
+<li>Tick what to do. Pages that are cropped again are also read again, and pages that are read again are also deep read again, so those are ticked with it.
+If deep read is off, you can switch it on (or off) there. It is then on for new pages too.</li>
+<li>If the computer runs out of memory, PageTurner makes room, waits a moment and tries again, up to three times. Pages that still could not be done are named in the activity
+list with their piece, and are offered here the next time: <i>Only the pages that could not be cropped</i>.</li>
+<li>Press <b>Start</b>.</li>
+</ol>
+<p><b>See before and after</b> shows how the pages of this piece would be cropped, before anything is changed.</p>
+<p>Your notes, tags, pins, rotation, picture settings, corrections and match decisions are kept, and the old text stays until the new is there.
+<b>Crops you made by hand</b> (corners you set, or the whole photo or whole open file you chose) are left as they are, unless you tick <i>Also replace crops you made by hand</i>.
+<b>Undo the last cropping</b>, in the same window, puts the pages back until you close PageTurner (pages you have changed since are left as they are). Reading again
+cannot be undone.</p>
+<p><b>Cropping can take hours</b> if you have many pages, and the pages as they were are kept until you close PageTurner, which takes room: the window says how much. You cannot
+take photos or open another piece until the cropping is done; after that you can work on while the pages are read again, and new photos are read first. The deep read waits
+until all is done.</p>
+<p><b>While it is going on</b> a window shows how far it is. <b>Stop</b> ends it after the page it is on, and the pages not done yet stay as they are. If the computer is slow, lower
+the number of <b>processor threads</b> there. <b>Hide</b> puts the window away; to see it again, choose <b>Crop and read again&hellip;</b> in the settings menu.</p>
 
 <a name='analysis'></a><h2>Analysis</h2>
 <table>
@@ -367,7 +391,8 @@ file that is not in PageTurner, press <b>Add finding</b> in the tab and type the
 in Word, Obsidian or any text editor. It is replaced when you change something, so make your changes in PageTurner.</p>
 
 <a name='lists'></a><h2>Word list and file list</h2>
-<p>In Settings, Word list and file list: <b>Save blank lists to fill in</b>, fill them in, then choose them there with <b>Browse</b>.</p>
+<p>Choose <b>Word list and file list</b> in the settings menu at the top right (or under &middot;&middot;&middot; beside Page text, or with the arrow of the Piece box while
+there is no file list). Then <b>Save blank lists to fill in</b>, fill them in, choose them there with <b>Browse</b>, and press <b>Save</b>.</p>
 <ul>
 <li><b>Word list</b> (CSV): the names and words to look for. <i>Strong</i> terms are {_tag('hit', 'Found')} matches; <i>weaker</i>
     or slightly misspelt ones are {_tag('maybe', 'Maybe')}. Loading a new list re-checks every page at once, without reading them again.</li>
@@ -450,7 +475,8 @@ archive name and layout in Settings.</td></tr>
 <tr><td><b>PIECE_0003_1.jpg</b>, <b>PIECE_0003_2.jpg</b></td><td>the two pages of a photo that was <a href='#two'>split</a> after it was taken</td></tr>
 <tr><td><b>_originals</b></td><td>the photos as taken, so a crop can always be redone</td></tr>
 <tr><td><b>_waiting</b></td><td>notes of photos that are still only on the phone</td></tr>
-<tr><td><b>_replaced</b>, <b>_redetect_undo</b></td><td>pages as they were before a retake or before they were cropped again</td></tr>
+<tr><td><b>_replaced</b></td><td>the original photos of pages you have taken again</td></tr>
+<tr><td><b>_redetect_undo</b></td><td>only while PageTurner is open: pages as they were before the last <i>Crop and read again</i>, to undo it with</td></tr>
 <tr><td><b>_export</b></td><td>the PDF and its summary</td></tr>
 <tr><td><b>_ocr</b>, <b>ocr_pages.csv</b>, <b>matches.csv</b></td><td>the text read from each page, and every word-list match (open in Excel)</td></tr>
 <tr><td><b>_deep</b></td><td>the deep read of each page's hard parts (matches.csv marks its finds "deep read")</td></tr>

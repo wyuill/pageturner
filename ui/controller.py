@@ -18,6 +18,7 @@ from PySide6.QtGui import QImage
 import deep_read
 import export_pdf
 import file_list
+import leftovers
 import name_index
 import ocr
 import phone_banner
@@ -26,6 +27,7 @@ import results
 from engine import Engine
 from pages import ranges
 from settings import piece_name, save_cfg
+from ui.control.again import Again
 from ui.control.pages import Pages
 from ui.control.reading import Reading
 from ui.control.deep import DeepReading
@@ -42,7 +44,7 @@ from ui.up_to_date import UpToDate
 SETTLE = 20          # seconds after starting before the slow background work begins: the deep read's model takes 2 GB to load
 
 
-class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Finding, Words, Downloads, TwoPages, UpToDate, QObject):
+class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting, Finding, Words, Downloads, TwoPages, UpToDate, QObject):
     live = Signal(QImage, dict)          # picture + overlay info (quad, cut, covered, confident)
     motion = Signal(float)
     bar = Signal(str, str)               # engine state key, text
@@ -69,6 +71,7 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Findi
     highlight_changed = Signal(str)      # "all" / "matches" / "none"
     words_changed = Signal()             # the piece's own highlighted words
     numbers_changing = Signal()          # a page is about to get another number: save what has been typed for a page
+    redo_started = Signal()              # many pages are being cropped or read again
     redetect_done = Signal(int)          # pages redone by "re-detect all"
     names_changed = Signal()             # the people, places, organisations and dates found, or how far finding them has got
     models_changed = Signal(str)         # language models were installed ("" = fine, else what went wrong)
@@ -86,14 +89,17 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Findi
         self.hub = results.Results(cfg, words_for=self.notes.words, fixes_for=self.notes.text_fixes)
         self.svc = ocr.OcrService(cfg, self._on_ocr)
         # the slower, better reader for handwriting: only when the fast reader is idle, at idle priority
+        self.read_after = set()          # (piece, page): read as soon as its new crop is saved, also if pages are not read by themselves
+        self.deep_after = set()          # (piece, page): deep read again once it has been read, also if deep read is off: it had been
         self.settled = 0                 # when the slow background work may start (see start)
-        self.deep = deep_read.DeepReader(cfg, self._on_deep, can_run=self._deep_can_run,
+        self.deep = deep_read.DeepReader(cfg, self._on_deep, can_run=self._deep_can_run, can_ask=self._deep_can_ask,
                                          on_state=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))
         self.names = name_index.NameIndex(cfg, self.hub, can_run=self._deep_can_run,
                                           on_change=lambda: self.ev.put({"type": "call", "fn": self.names_changed.emit}),
                                           on_error=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))
         self.installing = False
         self.queued, self.seen_errors = set(), set()
+        self._again_start()
         self.photo_read = {}             # (prefix, n) -> when the photo sent to the reader was taken
         self.said_outdated = set()       # pieces for which "done by an older version" has been said
         self.to_split = set()            # pages to split as soon as no photo is being worked on (see two_pages.py)
@@ -119,6 +125,7 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Findi
         self.live_ocr_last = 0.0
         self.live_ocr = None             # latest live text test result
         self.eng.on_saved = self._on_saved
+        self.eng.free_memory = self.deep.make_room
         if demo and hasattr(phone, "hold"):
             phone.hold = lambda: not self.eng.running or self.eng.paused or bool(self.eng.retake)
         self._timer = QTimer(self)
@@ -127,6 +134,7 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Findi
         self._tick.timeout.connect(self._second)
         self._last_step = None
         self.redetecting = False
+        self.redid_by_hand = False       # the last cropping again also replaced crops made by hand
         self.stop_redetect = False       # leave the rest of the pages as they are
         self._redetect_thread = None
         self.redoing = None              # while it runs: {"text", "done", "total", "since", "can_stop"} for the sign at the top
@@ -187,6 +195,13 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Findi
         if not started:
             self._start_helpers()
         self.ev.put({"type": "call", "fn": self._all_loaded})
+        try:
+            count, size = leftovers.clear(self.cfg["base_dir"], in_use=lambda: [keep for keep, _after in list(self.eng.redetect_undo.values())])
+            if count:
+                self.ev.put({"type": "info", "level": "ok", "text": f"{count} old copies of pages were removed, which frees {size / 1e9:.1f} GB. The pages and their "
+                             "original photos are all there."})
+        except OSError:
+            pass                                                 # tried again next time
 
     def _start_helpers(self):                                    # loading thread
         if self._stopping:
@@ -244,6 +259,8 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Findi
             self.phone_banner.stop()
         self.eng.stop = True
         self.eng.wait_for_page(8)                    # the page being saved now; photos after it are copied next time (see waiting.py)
+        if not (self._redetect_thread and self._redetect_thread.is_alive()):
+            self.eng.forget_undo()
         self.svc.stop()
         self.deep.stop()
         self.names.stop()
@@ -447,6 +464,7 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Findi
         return False
 
     def _second(self):
+        self._feed_again()
         self.ocr_queue.emit(self.ocr_waiting, len(self.hub.terms) if self.hub.terms else 0)
         self.deep_other_pieces()
         self.deep_queue.emit(self.deep.pending(), self.deep_state())
@@ -455,7 +473,7 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Findi
         if self.to_split:
             self._split_waiting()
         # every few minutes when the reader is idle, look for saved pages that were never read
-        if time.time() - self._last_catchup > 300 and not self.svc.pending and self.cfg.get("auto_ocr", True) \
+        if time.time() - self._last_catchup > 300 and not self.ocr_waiting and self.cfg.get("auto_ocr", True) \
            and not self.svc.broken:
             self._last_catchup = time.time()
             threading.Thread(target=self.ocr_backlog, kwargs={"quiet": True}, daemon=True).start()

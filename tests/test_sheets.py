@@ -229,8 +229,7 @@ def test_a_failed_crop_is_not_tried_for_ever(taken, monkeypatch):
     e, ev = taken
     assert e.tidy("BOOK", 1, {}, SHEET)
     monkeypatch.setattr(e, "process", lambda *a, **k: 1 / 0)
-    with pytest.raises(ZeroDivisionError):
-        run_jobs(e)
+    assert e.do_next() and not e.do_next()
     assert meta(e)["tidy"] is None and meta(e)["how"] == "warp"
 
 
@@ -246,7 +245,7 @@ def test_redetect_uses_what_was_read_and_can_be_undone(taken, monkeypatch):
     e.tidy("BOOK", 1, {})
     before = (e.folder() / "BOOK_0001.jpg").read_bytes()
     monkeypatch.setattr(sheets, "installed", lambda c: True)
-    monkeypatch.setattr(sheets, "Outliner", lambda c: "model")
+    monkeypatch.setattr(sheets, "Outliner", lambda c, threads: "model")
     monkeypatch.setattr(sheets, "find", lambda cfg, img, words, now, outliner: np.float32(SHEET) if words and outliner == "model" else None)
     e.cfg["crop_sheet"] = True
     text = {"rotation": "none", "lines": [{"text": "Headquarters", "conf": .9, "box": [.3, .4, .5, .42]}]}

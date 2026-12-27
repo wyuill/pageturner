@@ -1,7 +1,7 @@
 """Main window: header (logo, piece, tabs, menu), the status banner, and the workspaces."""
 import re
 
-from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
@@ -13,7 +13,9 @@ from settings import VERSION, save_cfg
 from ui import icons, theme
 from ui.guide import Guide
 from ui.help_dialog import HelpDialog
-from ui.settings_dialog import SettingsDialog
+from ui.redo_window import RedoWindow
+from ui.settings_dialog import LISTS, SettingsDialog
+from ui.up_to_date import AGAIN, UpToDateDialog
 from ui.widgets.banner import Banner
 from ui.widgets.common import name_buttons
 from ui.widgets.filmstrip import ThumbCache
@@ -28,6 +30,20 @@ def in_order(path):
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", path.lower())]
 
 
+class PieceBox(QComboBox):
+    """The pieces of the file list. Without one its arrow says how to get one, as there is nothing to pick from."""
+    add_list = Signal()
+
+    def showPopup(self):
+        if self.count():
+            super().showPopup()
+            return
+        m = QMenu(self)
+        m.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        m.addAction("Add a file list (Excel), to pick pieces from here\u2026", self.add_list.emit)
+        m.popup(self.mapToGlobal(self.rect().bottomLeft()))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, ctl):
         super().__init__()
@@ -37,7 +53,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1240, 640)                           # a 1920 x 1080 laptop at 150% has 1280 x 720, less its taskbar
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)          # so the window itself can take focus from text boxes
         self.thumbs = ThumbCache(self)
-        self.page_dlg = None
+        self.page_dlg = self.redo_win = None
         self.finding_dlg, self.last_subject = None, None       # last_subject: the one last written about
         self.closing = False                                     # close as soon as the photos on their way are saved
         root = QWidget()
@@ -65,13 +81,14 @@ class MainWindow(QMainWindow):
         bl = QLabel("Piece")
         bl.setObjectName("bookLabel")
         hl.addWidget(bl)
-        self.book = QComboBox()
+        self.book = PieceBox()
+        self.book.add_list.connect(self.open_lists)
         self.book.setObjectName("book")
         self.book.setEditable(True)
         self.book.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.book.lineEdit().setPlaceholderText("Type the piece reference\u2026")
         self.book.setToolTip("<b>The piece you are photographing</b> (the reference you ordered, e.g. ABC 12/345; the items "
-                             "are the documents inside it).<br>Type its reference and press Enter, or pick one from the list. "
+                             "are the documents inside it).<br>Type its reference and press Enter, or pick one from your file list (the arrow). "
                              "Pages are saved as REFERENCE_0001.jpg in a folder of the same name.")
         self.book.lineEdit().returnPressed.connect(self._book_entered)
         self.book.activated.connect(self._book_picked)
@@ -117,9 +134,10 @@ class MainWindow(QMainWindow):
         menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         m = QMenu(menu_btn)
         m.addAction("Settings\u2026", self.open_settings)
+        m.addAction(f"{LISTS}\u2026", self.open_lists)
         here = [m.addAction("This piece\u2026", self._piece_settings), m.addAction("Open the piece's folder", ctl.open_folder),
-                m.addAction("Before you leave\u2026", self._leaving_check)]
-        m.aboutToShow.connect(lambda: [a.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting) for a in here])
+                m.addAction(f"{AGAIN}\u2026", self._again), m.addAction("Before you leave\u2026", self._leaving_check)]
+        m.aboutToShow.connect(lambda: [a.setEnabled(bool(ctl.eng.prefix) and (not ctl.redetecting or a is here[2])) for a in here])
         menu_btn.setMenu(m)
         hl.addWidget(menu_btn)
         help_btn = QPushButton()
@@ -151,6 +169,7 @@ class MainWindow(QMainWindow):
         self.deep_finds = None
         ctl.deep_found.connect(self._deep_found)
         ctl.busy.connect(self._busy)
+        ctl.redo_started.connect(self.show_redoing)
         ctl.toast.connect(lambda msg, cb: self.toast.show_message(msg, cb, "Undo" if any(w in msg for w in ("discarded", "corrected", "split into")) else "Open folder"))
         self._shortcuts()
         name_buttons(self)
@@ -343,11 +362,12 @@ class MainWindow(QMainWindow):
             self.busy_bar.hide()
 
     # ------------------------------------------------------------ dialogs
-    def open_settings(self):
-        SettingsDialog(self.ctl, self).exec()
-        for ws in self.workspaces:                  # e.g. text reading turned on/off there
-            if hasattr(ws, "actions"):
-                ws.actions._load()
+    def open_lists(self):
+        self.open_settings(LISTS)
+
+    def open_settings(self, at=""):
+        SettingsDialog(self.ctl, self, at).exec()
+        self.workspace("Capture").actions._load()           # e.g. two pages in one photo, changed there
 
     def _add_photos(self):
         """Photos taken with another camera, or before PageTurner was used."""
@@ -374,10 +394,6 @@ class MainWindow(QMainWindow):
         from ui.piece_dialog import PieceDialog
         PieceDialog(self.ctl, self).exec()
 
-    def _redetect(self):
-        from ui.piece_dialog import RedetectDialog
-        RedetectDialog(self.ctl, self).exec()
-
     def _split_suggested(self):
         ns = self.ctl.suggested()
         if ns and QMessageBox.question(
@@ -385,8 +401,16 @@ class MainWindow(QMainWindow):
                 f"{', '.join(map(str, ns))}?\n\nPage {ns[0]}, for example, becomes {half(ns[0], 1)} and {half(ns[0], 2)}. No other page changes its number.") == QMessageBox.StandardButton.Yes:
             self.ctl.split_suggested()
 
-    def _up_to_date(self):
-        from ui.up_to_date import UpToDateDialog
+    def show_redoing(self):
+        if self.redo_win is None:
+            self.redo_win = RedoWindow(self.ctl, self)
+        self.redo_win.open_now()
+
+    def _again(self):
+        """Which pages to do again or, while that is going on, how far it is."""
+        if self.ctl.redo_state():
+            self.show_redoing()
+            return
         UpToDateDialog(self.ctl, self).exec()
 
     def _leaving_check(self):
@@ -470,7 +494,7 @@ class MainWindow(QMainWindow):
         key("Ctrl+Shift+C", self.copy_citation, typing_ok=True)
         key("Ctrl+E", ctl.export, typing_ok=True)
         key("F1", self.quick_start, typing_ok=True)
-        key("Escape", lambda: (self.setFocus(), self.workspace("Review").cancel_crop() if self.workspace("Review").cropping else None), typing_ok=True)
+        key("Escape", lambda: (self.setFocus(), self.workspace("Review").view.draw_area(False), self.workspace("Review").cancel_crop() if self.workspace("Review").cropping else None), typing_ok=True)
         for i in range(len(self.workspaces)):
             key(f"Ctrl+{i + 1}", lambda i=i: self.show_workspace(i), typing_ok=True)
 

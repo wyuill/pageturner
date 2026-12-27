@@ -44,3 +44,9 @@ def test_an_unreadable_settings_file_is_kept_not_overwritten():
     assert cfg["archive_name"] == settings.DEFAULTS["archive_name"]
     kept = settings.CFG_PATH.with_name(settings.CFG_PATH.name + ".unreadable")
     assert kept.read_text(encoding="utf-8") == '{"archive_name": "TNA",, oops'
+
+
+def test_tests_cannot_reach_the_real_settings(tmp_path, monkeypatch):
+    from conftest import REAL
+    monkeypatch.undo()
+    assert settings.CFG_PATH == tmp_path / "cfg.json" != REAL

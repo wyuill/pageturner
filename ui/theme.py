@@ -56,6 +56,7 @@ MAYBE_HL = ("#ffdd00", "#0b0c0c")
 SEARCH_C = "#1d70b8"
 READ_C = "#1d70b8"
 UNREAD_C = "#d4351c"
+PICK_C = "#8e24aa"            # selected in the text, and the same words on the photo: no other mark is purple
 # level -> (strong colour, tint, icon, word, text on strong colour)
 LEVELS = {
     "problem": ("#d4351c", "#f4cdc6", "\u00d7", "Problem", "white"),

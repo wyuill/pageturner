@@ -17,7 +17,7 @@ MOVE = {"left": "right", "right": "left", "top": "down", "bottom": "up"}   # pag
 
 SEGMENT_SIDE, SEGMENT_ITERS = 320, 4                  # photos
 LIVE_SIDE, LIVE_ITERS = 240, 2                        # the live picture: must stay responsive
-VERSION = 2                 # raise it when pages come out cropped, levelled or split differently (see Bring pages up to date)
+VERSION = 2                 # raise it when pages come out cropped, levelled or split differently (see Crop and read again)
 MAX_SLOPE = 20                                        # degrees: writing that slopes more is meant to
 DARK_V = 90                                           # darker than this (0-255) is never paper: foam rests, shadows
 CUT_SHARE = 0.32      # the page runs along this much of a frame side (of its own length there) = really cut off

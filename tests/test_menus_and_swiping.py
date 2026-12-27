@@ -18,12 +18,11 @@ def text(*lines):
 def test_the_settings_menu_is_short_and_nothing_is_lost(window):
     _app, ctl, win = window
     cog = next(b for b in win.findChildren(QToolButton) if b.toolTip() == "Settings and tools").menu()
-    assert words(cog) == ["Settings\u2026", "This piece\u2026", "Open the piece's folder", "Before you leave\u2026"]
+    assert words(cog) == ["Settings\u2026", "Word list and file list\u2026", "This piece\u2026", "Open the piece's folder", "Crop and read again\u2026", "Before you leave\u2026"]
     cap, review = win.workspace("Capture"), win.workspace("Review")
     assert {"Add photos from this computer\u2026", "Copy photos not saved yet"} <= set(words(cap.actions.more.menu()))
     assert not [w for w in words(cap.actions.more.menu()) if "Rotate" in w or "Discard" in w]       # they have buttons and keys
-    assert {"Re-detect all pages\u2026", "Undo re-detect", "Split pages that look like two\u2026", "Bring pages up to date\u2026",
-            "Read text on unread pages"} == set(words(review.all_more.menu()))
+    assert {"Split pages that look like two\u2026", "Read text on unread pages"} == set(words(review.all_more.menu()))
     ctl.set_book("EMPTY")                                    # photos can be added to a piece without pages
     ctl._pump()
     cap.actions.more.menu().aboutToShow.emit()
@@ -32,7 +31,7 @@ def test_the_settings_menu_is_short_and_nothing_is_lost(window):
     ctl.set_book("BOOK")
     ctl._pump()
     review.all_more.menu().aboutToShow.emit()
-    assert review.redetect.isEnabled() and not review.split_all.isEnabled()            # none looks like two
+    assert review.read_all.isEnabled() and not review.split_all.isEnabled()            # none looks like two
 
 
 def test_search_choices_are_in_a_menu_on_the_same_row(window):
@@ -71,13 +70,77 @@ def test_searching_in_capture(window):
     cap.finder.find.q.clear()
     cap.finder.find.search()
     assert not cap.text.search
-    more = cap.text.edit_btn
-    assert more.isEnabled() and words(more.menu()) == ["Correct the text\u2026", "Copy the text", "Copy a citation", "Notes and tags\u2026"]
+    more = cap.text.more_btn
+    assert all(a.isEnabled() for a in more.menu().actions()) and words(more.menu()) == ["Correct the text\u2026", "Copy the text", "Copy a citation", "Notes and tags\u2026", "Word list\u2026"]
     cap.text.copy()
     assert "Captain Rowe" in app.clipboard().text()
     cap._open_notes()
     assert win.page_dlg.isVisible() and win.page_dlg.tabs.currentIndex() == 1
     win.page_dlg.close()
+
+
+def test_the_lists_can_be_added_from_where_they_are_used(window, monkeypatch):
+    app, ctl, win = window
+    from PySide6.QtWidgets import QMenu
+    from ui import main_window
+    from ui.settings_dialog import LISTS, SettingsDialog
+    asked = []
+    monkeypatch.setattr(main_window, "SettingsDialog", lambda _c, _w, at: type("S", (), {"exec": lambda _s: asked.append(at)})())
+    cap = win.workspace("Capture")
+    ctl.set_book("EMPTY")                                    # no page, so no text: the word list can still be chosen
+    ctl._pump()
+    state = {a.text(): a.isEnabled() for a in cap.text.more_btn.menu().actions()}
+    assert state["Word list\u2026"] and not state["Copy the text"]
+    next(a for a in cap.text.more_btn.menu().actions() if a.text() == "Word list\u2026").trigger()
+    next(l for l in cap.check.findChildren(QLabel) if "'lists'" in l.text()).linkActivated.emit("lists")
+    win.book.showPopup()                                     # nothing to pick from: it says how to get a list
+    app.processEvents()
+    m = next(m for m in win.book.findChildren(QMenu) if m.isVisible() and "file list" in "".join(words(m)))
+    m.actions()[0].trigger()
+    m.close()
+    assert asked == [LISTS] * 3
+    win.open_settings()                                      # an error after it is closed is only seen when called like this
+    assert asked[3:] == [""]
+    ctl.files = [{"rank": 1, "ref": "ABC 1", "title": "One"}]
+    win._fill_books()
+    win.book.showPopup()
+    app.processEvents()
+    assert win.book.view().isVisible() and win.book.count() == 1
+    win.book.hidePopup()
+
+    s = SettingsDialog(ctl, win, LISTS)
+    s.show()
+    for _ in range(3):
+        app.processEvents()
+    assert s.nav.currentItem().text() == LISTS and s.area.verticalScrollBar().value() > 0 and s.files.visibleRegion().boundingRect().height()
+    s.reject()
+
+
+def test_the_getting_started_card_fills_its_panel(window):
+    app, ctl, win = window
+    page, check = win.workspace("Capture").page, win.workspace("Capture").check
+
+    def under():
+        app.processEvents()
+        return page.height() - page.body.geometry().bottom()
+    assert page.status.isVisible() and page.checks.isVisible() and under() > 40          # a page, and what was found about it
+    ctl.set_book("EMPTY")
+    ctl._pump()
+    assert check.isVisible() and under() < 20 and check.height() == page.body.height()
+    ctl.set_book("BOOK")
+    ctl._pump()
+    app.processEvents()
+    assert not check.isVisible() and page.status.isVisible() and page.checks.isVisible()
+
+
+def test_the_logo_while_it_opens(window):
+    from ui.splash import Splash
+    app, _ctl, _win = window
+    splash, t = Splash(), time.time()
+    splash.show()
+    app.processEvents()
+    assert splash.isVisible() and not splash.pixmap().isNull() and time.time() - t < 0.5        # it must not be what is waited for
+    splash.close()
 
 
 def test_the_activity_list_can_be_made_taller(window):

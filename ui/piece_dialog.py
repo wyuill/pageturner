@@ -1,4 +1,4 @@
-"""Settings for the current piece only, and "re-detect all pages" with a before-and-after look first."""
+"""Settings for the current piece only, and a before-and-after look at cropping its pages again."""
 import cv2
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
@@ -67,16 +67,14 @@ def _pixmap(img, side=420):
 class RedetectDialog(QDialog):
     """Look at some pages before and after, then redo the whole piece (which can be undone)."""
 
-    def __init__(self, ctl, parent=None):
+    def __init__(self, ctl, parent=None, by_hand=False):
         super().__init__(parent)
-        self.ctl = ctl
-        self.setWindowTitle("Re-detect all pages")
-        self.pages = ctl.eng.redetect_candidates(ctl.pages)
+        self.ctl, self.by_hand = ctl, by_hand
+        self.setWindowTitle("Crop again: before and after")
+        self.pages = ctl.eng.redetect_candidates(ctl.pages, by_hand=by_hand)
         self.i = self.pages.index(ctl.sel) if ctl.sel in self.pages else 0
         lay = QVBoxLayout(self)
-        intro = QLabel("Find the page edges again on every photo in this piece. Notes, tags, pins, rotation, picture "
-                       "settings, match decisions and hand-set crops are kept. You can undo it afterwards. To do every piece at once, use Bring pages "
-                       "up to date, in the same menu."
+        intro = QLabel("How the pages of this piece are cropped now, and how they would be. Nothing is changed until you press Crop."
                        + (" Looking for the one sheet with the writing on it takes several seconds a photo."
                           if ctl.cfg.get("crop_sheet") else " To crop an open file to the one sheet with the writing on it, turn that on "
                           "in Settings first."))
@@ -100,10 +98,10 @@ class RedetectDialog(QDialog):
             b.clicked.connect(lambda _c=False, d=d: self._step(d))
             nav.addWidget(b)
         nav.addStretch()
-        go = QPushButton(f"Re-detect {len(self.pages)} photo(s)")
+        go = QPushButton(f"Crop {'all ' if len(self.pages) != 1 else ''}{len(self.pages)} photo{'s' if len(self.pages) != 1 else ''} again")
         go.setObjectName("primary")
         go.setEnabled(bool(self.pages))
-        go.clicked.connect(lambda: (ctl.redetect_all(), self.accept()))
+        go.clicked.connect(lambda: (ctl.redetect_all(by_hand=by_hand), self.accept()))
         nav.addWidget(go)
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
@@ -117,7 +115,7 @@ class RedetectDialog(QDialog):
             self._show()
 
     def _show(self):
-        preview = self.ctl.redetect_preview(self.pages[self.i]) if self.pages else None
+        preview = self.ctl.redetect_preview(self.pages[self.i], self.by_hand) if self.pages else None
         if not preview:
             self.before_t.setText("No pages with an original photo to work from.")
             return
@@ -127,4 +125,4 @@ class RedetectDialog(QDialog):
             self.before.setPixmap(_pixmap(current))
         self.after.setPixmap(_pixmap(proposed))
         self.before_t.setText(f"<b>Page {self.pages[self.i]} now</b><br>{_words(old)}")
-        self.after_t.setText(f"<b>After re-detecting</b><br>{_words(new)}")
+        self.after_t.setText(f"<b>After cropping again</b><br>{_words(new)}")

@@ -9,6 +9,7 @@ from ui.guide import GUIDES
 class Checklist(QFrame):
     fix = Signal(str)      # "phone", "camera", "book", "page"
     guide = Signal(str)    # "photos", "app": see guide.py
+    lists = Signal()       # to choose a word list or a file list
 
     ITEMS = (("phone", "Phone connected", "Plug in the USB cable, unlock the phone and tap Allow on the prompt."),
              ("camera", "Camera app open", "The camera app must be open and showing the page."),
@@ -53,6 +54,14 @@ class Checklist(QFrame):
         how.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
         how.linkActivated.connect(self.guide)
         lay.addWidget(how)
+        lists = QLabel(f"Optional: <a href='lists' style='color:{theme.GOLD}'>add a word list or a file list</a>")
+        lists.setToolTip("<b>Word list</b>: names and words to look for on every page.<br><b>File list</b>: the pieces you plan to photograph, to pick "
+                         "from in the Piece box.")
+        lists.setWordWrap(True)
+        lists.setStyleSheet("font-size: 12pt;")
+        lists.setTextInteractionFlags(how.textInteractionFlags())
+        lists.linkActivated.connect(lambda _l: self.lists.emit())
+        lay.addWidget(lists)
         lay.addStretch()
 
     def set_state(self, key, ok):
