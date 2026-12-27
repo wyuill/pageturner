@@ -5,21 +5,14 @@ Pages are identified by a "uid" kept in the page's _meta file, not by their numb
 and a new page that reuses the number of a discarded one does not inherit its notes. Pin positions are in pixels of
 the original photo (see geometry.py), so they stay put when a page is re-cropped or turned.
 """
-import copy, csv, json, os, shutil, threading, time, uuid
-from contextlib import contextmanager
+import copy, csv, os
 from pathlib import Path
 
-from pages import load_meta, page_no, read_meta, replace_file, update_meta
+from own_files import OwnFiles, new_id as new_uid
+from pages import load_meta, page_no, read_meta, update_meta
 
 STARTER_TAGS = ("cover", "war diary", "nominal roll", "follow up")
 CSV_COLS = ["piece", "number", "kind", "text", "tags", "item"]
-_lock = threading.RLock()
-_cache = {}                     # path -> ((mtime_ns, size), document)
-_blocked = set()                # files that could not be read: never written over
-
-
-def new_uid():
-    return uuid.uuid4().hex[:12]
 
 
 def page_uid(base, prefix, n, create=True):
@@ -56,92 +49,27 @@ def _empty_entry(e):
     return not (e.get("note", "").strip() or e.get("tags") or e.get("pins"))
 
 
-class NotesStore:
-    def __init__(self, cfg, on_error=lambda text: None):
-        self.cfg, self.on_error = cfg, on_error
-
+class NotesStore(OwnFiles):
     def path(self, prefix):
         return Path(self.cfg["base_dir"]) / "_notes" / f"{prefix}.json"
 
     # ------------------------------------------------------------ reading and writing
     def doc(self, prefix):
         """The piece's document. Treat it as read-only: change it through edit()."""
-        p = self.path(prefix)
-        with _lock:
-            try:
-                st = p.stat()
-                stamp = (st.st_mtime_ns, st.st_size)
-            except OSError:
-                return _blank()
-            hit = _cache.get(p)
-            if hit and hit[0] == stamp:
-                _blocked.discard(p)
-                return hit[1]
-            try:
-                d = json.loads(self._read(p))
-                if not isinstance(d, dict):
-                    raise ValueError("not a notes file")
-            except OSError as e:            # e.g. held by a cloud-sync program for a moment: the file is fine
-                _blocked.add(p)
-                self.on_error(f"Your notes for {prefix} cannot be read just now ({e}). Nothing was changed.")
-                return hit[1] if hit else _blank()
-            except ValueError:
-                # never write over notes that cannot be read: set the file aside first
-                bad = p.with_name(f"{p.name}.unreadable-{new_uid()[:6]}")
-                try:
-                    os.replace(p, bad)
-                    self.on_error(f"The notes file for {prefix} could not be read and was kept as {bad.name}.")
-                except OSError:
-                    _blocked.add(p)
-                    self.on_error(f"The notes file for {prefix} could not be read. Nothing was changed.")
-                return _blank()
-            _blocked.discard(p)
-            d = {**_blank(), **d}
-            for e in d["pages"].values():
-                e["n"] = page_no(e.get("n")) or 0
-            _cache[p] = (stamp, d)
-            return d
+        return self.load(self.path(prefix), _blank(), f"your notes for {prefix}")
 
-    @staticmethod
-    def _read(p):
-        for attempt in range(4):
-            try:
-                return p.read_text(encoding="utf-8")
-            except OSError:
-                if attempt == 3:
-                    raise
-                time.sleep(0.1)
+    def tidy(self, d):
+        for e in d["pages"].values():
+            e["n"] = page_no(e.get("n")) or 0
 
-    @contextmanager
+    def readable(self, prefix):
+        """False while the piece's notes are there but have not been read."""
+        self.doc(prefix)
+        return self.known(self.path(prefix))
+
     def edit(self, prefix):
-        """with store.edit(prefix) as doc: ...  - saved (atomically) when the block ends without an error."""
-        with _lock:
-            d = copy.deepcopy(self.doc(prefix))
-            yield d
-            if d == self.doc(prefix):
-                return
-            p = self.path(prefix)
-            if p in _blocked:
-                self.on_error(f"That change to your notes for {prefix} was NOT saved. Please try again in a moment.")
-                return
-            p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_name(p.name + ".tmp")
-            tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-            replace_file(tmp, p)
-            _cache.pop(p, None)
-            self._backup(p)
-
-    def _backup(self, p):
-        if not self.cfg.get("backup_dir"):
-            return
-        try:
-            dst = Path(self.cfg["backup_dir"]) / "_notes"
-            dst.mkdir(parents=True, exist_ok=True)
-            if (dst / p.name).exists():                   # one earlier copy is kept
-                os.replace(dst / p.name, dst / (p.name + ".previous"))
-            shutil.copy2(p, dst / p.name)
-        except OSError as e:
-            self.on_error(f"Backup of your notes failed ({e}).")
+        """with store.edit(prefix) as doc: ...  - saved when the block ends without an error (see own_files.py)."""
+        return self.change(self.path(prefix), _blank(), f"your notes for {prefix}")
 
     # ------------------------------------------------------------ pages
     def entry(self, prefix, uid):
@@ -150,6 +78,7 @@ class NotesStore:
         return {"note": "", "tags": [], "pins": [], "needs_review": False, **copy.deepcopy(e or {})}
 
     def update(self, prefix, uid, n, **changes):
+        """Returns whether it was saved. OSError if the file is there to be read but cannot be written."""
         with self.edit(prefix) as d:
             e = {**self.entry(prefix, uid), **changes, "n": n}
             e["tags"] = clean_tags(e["tags"])
@@ -157,6 +86,8 @@ class NotesStore:
                 d["pages"].pop(uid, None)
             else:
                 d["pages"][uid] = e
+        saved = self.doc(prefix)["pages"].get(uid)
+        return saved is None if _empty_entry(e) else saved is not None and {**saved, "n": n} == e
 
     def add_pin(self, prefix, uid, n, x, y):
         """x, y: original-photo pixels. Returns the pin's id."""
@@ -202,11 +133,14 @@ class NotesStore:
     def set_text_fixes(self, prefix, uid, fixes):
         """Returns whether they were saved."""
         fixes = {k: v for k, v in fixes.items() if v}
-        with self.edit(prefix) as d:
-            if fixes:
-                d["text"][uid] = fixes
-            else:
-                d["text"].pop(uid, None)
+        try:
+            with self.edit(prefix) as d:
+                if fixes:
+                    d["text"][uid] = fixes
+                else:
+                    d["text"].pop(uid, None)
+        except OSError:
+            return False
         return self.text_fixes(prefix, uid) == fixes
 
     # ------------------------------------------------------------ discard / undo

@@ -498,6 +498,9 @@ class SettingsDialog(QDialog):
         if base != c.get("base_dir") and self.ctl.eng.busy():
             QMessageBox.warning(self, "Settings", "Photos are still being saved. Wait a moment before choosing another folder for the pages.")
             return
+        if base != c.get("base_dir") and not self.ctl.save_waiting_notes():
+            QMessageBox.warning(self, "Settings", "Your last notes are still being saved. Wait a moment before choosing another folder for the pages.")
+            return
         old_base, old_dir, old_out = c.get("base_dir"), c.get("camera_dir"), bool(c.get("deep_leave_out", True))
         c["base_dir"], c["backup_dir"] = base, self.backup.text().strip()
         for k in ("auto_crop", "crop_sheet", "straighten", "audio_cues", "check_framing", "check_obstruction", "check_blur", "check_duplicate",

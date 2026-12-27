@@ -140,6 +140,8 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Words
         self._tags_timer = QTimer(self, singleShot=True, interval=800, timeout=lambda: self.names.set_tags(self.page_tags()))
         self.notes_changed.connect(lambda _n: self._tags_timer.start())
         self._item_starts = {}            # other pieces: (item starts, pages) -> which page each item starts on
+        self.notes_waiting = {}           # (save folder, piece, page id) -> (page, changes): notes that could not be saved yet
+        self._notes_retry = QTimer(self, singleShot=True, interval=3000, timeout=self.save_waiting_notes)
         self._notes_csv = QTimer(self, singleShot=True, interval=1500, timeout=self.write_notes_csv)
 
     # ------------------------------------------------------------------ lifecycle

@@ -50,6 +50,7 @@ class NotesPanel(QWidget):
         super().__init__(parent)
         self.ctl, self.view = ctl, view
         self.n, self.uid = 0, None
+        self.held = None                 # (piece, page) waited for, while its notes cannot be read
         self._loading = False
         self._dirty = False
         lay = QVBoxLayout(self)
@@ -136,6 +137,12 @@ class NotesPanel(QWidget):
     def show_page(self, prefix, n):
         """Show page n (only pages of the current piece have notes)."""
         ok = bool(n) and prefix == self.ctl.eng.prefix and self.ctl.page(n) is not None
+        held = ok and not self.ctl.notes.readable(prefix)
+        self.off.setText("Your notes cannot be read just now: another program is using their file. They are shown here as soon as they can be."
+                         if held else "Notes can be added to pages of the current piece.")
+        if held:                                         # an empty box here would look as if there were none
+            QTimer.singleShot(2000, lambda: self.show_page(prefix, n) if not self.n and self.held == (prefix, n) else None)
+        self.held, ok = (prefix, n) if held else None, ok and not held
         n = n if ok else 0
         uid = self.ctl.uid(n) if n else None
         if (n, uid) != (self.n, self.uid):
@@ -152,8 +159,9 @@ class NotesPanel(QWidget):
         self._loading = True
         e = self.ctl.entry(self.n) if self.n else {"note": "", "tags": [], "pins": [], "needs_review": False}
         if not self._dirty:
-            self.note.setPlainText(e["note"])
-            self.tags.setText(", ".join(e["tags"]))
+            for box, now, text in ((self.note, self.note.toPlainText(), e["note"]), (self.tags, ", ".join(split_tags(self.tags.text())), ", ".join(e["tags"]))):
+                if now != text:                          # the same text put in again would lose Ctrl+Z
+                    (box.setPlainText if box is self.note else box.setText)(text)
         self.completer.setModel(None)
         self.completer.setModel(QStringListModel(self.ctl.notes.all_tags(), self.completer))
         current = self._current_pin()

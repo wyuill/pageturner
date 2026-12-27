@@ -95,8 +95,8 @@ def test_notes_that_cannot_be_read_are_never_written_over(cfg, monkeypatch):
     s = NotesStore(cfg, on_error=said.append)
     s.update("P", "a", 1, note="precious")
     before = s.path("P").read_bytes()
-    import notes
-    notes._cache.clear()
+    import own_files
+    own_files._cache.clear()
     with monkeypatch.context() as m:
         m.setattr(NotesStore, "_read", staticmethod(lambda p: (_ for _ in ()).throw(PermissionError("in use"))))
         s.update("P", "b", 2, note="new")

@@ -1206,7 +1206,10 @@ class Engine:
             same_page = replacing or not phone_name            # a retake or re-crop keeps the page's id
             uid = old_meta.get("uid") if same_page else None
             if uid and phone_name:
-                self.notes.mark_retaken(prefix, uid)
+                try:
+                    self.notes.mark_retaken(prefix, uid)
+                except OSError as e:                           # the photo matters more
+                    self.info(f"Page {page_n} was retaken: check that its pins still line up ({e}).", "check")
             colour = cv2.cvtColor(cv2.resize(im, (64, 64), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
             save_meta(self.cfg["base_dir"], prefix, page_n, {
                 "original": str(Path(orig).relative_to(folder)) if Path(orig).is_relative_to(folder) else str(orig),

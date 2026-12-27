@@ -4,7 +4,7 @@ from pathlib import Path
 import citation
 import covers
 import geometry
-from notes import page_uid
+from notes import clean_tags, new_uid, page_uid
 from pages import half, load_meta, page_no, page_path
 
 
@@ -25,7 +25,40 @@ class Noting:
         return {n: p["uid"] for n, p in self.pages.items() if p.get("uid")}
 
     def entry(self, n):
-        return self.notes.entry(self.eng.prefix, self.uid(n))
+        return self._entry(self.eng.prefix, self.uid(n))
+
+    def _entry(self, prefix, uid):
+        """A page's notes, with what you have changed that could not be saved yet."""
+        waiting = self.notes_waiting.get((self.cfg["base_dir"], prefix, uid))
+        return {**self.notes.entry(prefix, uid), **(waiting[1] if waiting else {})}
+
+    def _save_note(self, prefix, uid, n, **changes):
+        """Save changes to a page's notes. If the file is held by another program just now they are kept, shown as if they had been
+        saved, and tried again until they are."""
+        key = (self.cfg["base_dir"], prefix, uid)
+        if key in self.notes_waiting:
+            changes = {**self.notes_waiting[key][1], **changes}
+        why = "the file cannot be read just now"
+        try:
+            ok = self.notes.update(prefix, uid, n, **changes)
+        except OSError as e:
+            ok, why = False, str(e)
+        if ok:
+            self.notes_waiting.pop(key, None)
+        else:
+            if not self.notes_waiting:
+                self._log(f"Your notes on {prefix} page {n} could not be saved yet ({why}). They are kept, and PageTurner goes on trying.", "problem")
+            self.notes_waiting[key] = (n, changes)
+            self._notes_retry.start()
+        return ok
+
+    def save_waiting_notes(self):
+        """Try again to save what could not be saved. True if nothing is left."""
+        for (base, prefix, uid), (n, changes) in list(self.notes_waiting.items()):
+            if base == self.cfg["base_dir"] and self._save_note(prefix, uid, n, **changes) and not self.notes_waiting:
+                self._log("Your notes are saved now.", "ok")
+                self._notes_saved(0)
+        return not self.notes_waiting
 
     def has_notes(self, n):
         e = self.entry(n)
@@ -61,14 +94,16 @@ class Noting:
         been reused."""
         uid = uid or self.uid(n, create=True)
         if uid:
-            self.notes.update(self.eng.prefix, uid, n, **changes)
+            self._save_note(self.eng.prefix, uid, n, **changes)
             self._notes_saved(n)
+        elif n in self.pages:
+            self._log(f"Your notes on page {n} were not saved: the page's record cannot be read just now.", "problem")
 
     def tags_of(self, prefix, n):
         """The tags of a page of any piece."""
         if prefix == self.eng.prefix:
             return self.entry(n)["tags"]
-        return self.notes.entry(prefix, load_meta(self.cfg["base_dir"], prefix, n).get("uid"))["tags"]
+        return self._entry(prefix, load_meta(self.cfg["base_dir"], prefix, n).get("uid"))["tags"]
 
     def set_tags(self, prefix, n, tags):
         """Tag a page of any piece."""
@@ -76,11 +111,15 @@ class Noting:
             if n in self.pages:
                 self.update_notes(n, tags=tags)
         else:
-            self.notes.update(prefix, page_uid(self.cfg["base_dir"], prefix, n), n, tags=tags)
-            self._notes_saved(0)
+            uid = page_uid(self.cfg["base_dir"], prefix, n)
+            if uid:
+                self._save_note(prefix, uid, n, tags=tags)
+                self._notes_saved(0)
 
     def tag_pages(self, numbers, tags):
-        self.notes.add_tags(self.eng.prefix, [(self.uid(n, create=True), n) for n in numbers if n in self.pages], tags)
+        for n in numbers:
+            if n in self.pages and self.uid(n, create=True):
+                self._save_note(self.eng.prefix, self.uid(n), n, tags=clean_tags(self.entry(n)["tags"] + list(tags)))
         self._notes_saved(0)
 
     def page_geom(self, n):
@@ -111,24 +150,27 @@ class Noting:
             self._log(f"Page {n} has no original photo, so pins can't be placed on it.", "check")
             return None
         x, y = geometry.to_original(fx, fy, geom, self.pages[n]["rotation"])
-        pin = self.notes.add_pin(self.eng.prefix, self.uid(n, create=True), n, x, y)
-        self._notes_saved(n)
-        return pin
+        if not self.uid(n, create=True) or not self.notes.readable(self.eng.prefix):
+            return None
+        pin = {"id": new_uid()[:6], "x": round(float(x), 1), "y": round(float(y), 1), "note": ""}
+        self.update_notes(n, pins=self.entry(n)["pins"] + [pin])
+        return pin["id"]
 
     def move_pin(self, n, pin_id, fx, fy):
         geom = self.page_geom(n)
         if geom:
             x, y = geometry.to_original(fx, fy, geom, self.pages[n]["rotation"])
-            self.notes.change_pin(self.eng.prefix, self.uid(n), n, pin_id, x=round(x, 1), y=round(y, 1))
-            self._notes_saved(n)
+            self._change_pin(n, pin_id, x=round(x, 1), y=round(y, 1))
 
     def set_pin_note(self, n, pin_id, text, uid=None):
-        self.notes.change_pin(self.eng.prefix, uid or self.uid(n), n, pin_id, note=text)
-        self._notes_saved(n)
+        self._change_pin(n, pin_id, uid, note=text)
+
+    def _change_pin(self, n, pin_id, uid=None, **changes):
+        uid = uid or self.uid(n)
+        self.update_notes(n, uid, pins=[{**p, **changes} if p["id"] == pin_id else p for p in self._entry(self.eng.prefix, uid)["pins"]])
 
     def delete_pin(self, n, pin_id):
-        self.notes.delete_pin(self.eng.prefix, self.uid(n), n, pin_id)
-        self._notes_saved(n)
+        self.update_notes(n, pins=[p for p in self.entry(n)["pins"] if p["id"] != pin_id])
 
     # ------------------------------------------------------------------ items within a piece
     def citation_for(self, numbers, prefix=None):
@@ -159,7 +201,11 @@ class Noting:
         uid = self.uid(n, create=True)
         if not uid:
             return
-        self.notes.start_item(self.eng.prefix, uid, title.strip() or "Untitled item")
+        try:
+            self.notes.start_item(self.eng.prefix, uid, title.strip() or "Untitled item")
+        except OSError as e:
+            self._log(f"The item was not saved ({e}). Try again in a moment.", "problem")
+            return
         self.pages[n]["suggest"] = None
         self._log(f"Page {n} starts a new item: {title.strip()}", "ok")
         self._notes_saved(0)

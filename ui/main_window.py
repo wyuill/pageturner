@@ -364,7 +364,10 @@ class MainWindow(QMainWindow):
             ask_item(self.ctl, self.ctl.sel, self)
 
     def _delete(self):
-        """Delete removes the selected pin when you are working with pins, otherwise discards the page."""
+        """Delete removes the selected pin when you are working with pins, otherwise discards the page. In Analysis no page is chosen, so
+        it does nothing there."""
+        if self.current == 2:
+            return
         if self.current == 1:
             review = self.workspace("Review")
             if QApplication.focusWidget() in (review.notes.pins, review.view) and review.notes.delete_current_pin():
@@ -427,6 +430,17 @@ class MainWindow(QMainWindow):
         box.exec()
         return {wait: "wait", now: "now"}.get(box.clickedButton(), "stay")
 
+    def _ask_notes(self):
+        """Something you typed cannot be saved. True to close all the same."""
+        box = QMessageBox(QMessageBox.Icon.Warning, "Some of your work is not saved", "Another program is using the file it is kept in.", parent=self)
+        box.setInformativeText("This is often OneDrive or another program that copies files, and is over in a moment. If you close now, what you "
+                               "typed last is lost.")
+        stay = box.addButton("Don't close", QMessageBox.ButtonRole.RejectRole)
+        now = box.addButton("Close and lose it", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(stay)
+        box.exec()
+        return box.clickedButton() is now
+
     def _close_when_saved(self):
         if not self.closing:
             return
@@ -455,6 +469,9 @@ class MainWindow(QMainWindow):
                 w.text.flush()
         if self.page_dlg:
             self.page_dlg.notes.flush()
+        if not self.ctl.save_waiting_notes() and not self._ask_notes():
+            e.ignore()
+            return
         self.ctl.cfg["window_geometry"] = bytes(self.saveGeometry().toBase64()).decode()
         save_cfg(self.ctl.cfg)
         self.ctl.shutdown()

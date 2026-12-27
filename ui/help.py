@@ -432,7 +432,7 @@ archive name and layout in Settings.</td></tr>
 <tr><td><b>_names</b></td><td>the names found on each page, and your corrections to them (corrections are also copied to the backup)</td></tr>
 <tr><td><b>_translations</b></td><td>the translations you have made</td></tr>
 <tr><td><b>capture_log.csv</b></td><td>a line for every photo taken</td></tr>
-<tr><td><b>_notes</b>, <b>notes.csv</b></td><td>your notes, tags, pins, items and corrections to the text (also copied to the backup)</td></tr>
+<tr><td><b>_notes</b>, <b>notes.csv</b></td><td>your notes, tags, pins, items and corrections to the text (also copied to the backup). <b>_earlier</b> inside it has the file as it was before each of the last 10 days you changed it</td></tr>
 </table>
 <p>In the lists that open in Excel, <b>ocr_pages.csv</b> also says which terms only the deep read found, and how many lines you have corrected.</p>
 

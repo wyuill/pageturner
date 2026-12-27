@@ -387,6 +387,7 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 | `textfix.py` | your corrections to the text: laid over what was read, and found again when a page is read again |
 | `backup.py`, `leaving_check.py` | what belongs in the backup and copying it; the "before you leave" check |
 | `applog.py` | the log of errors |
+| `own_files.py` | keeping the files of your own work safe: held files, earlier copies, the backup |
 | `dates.py` | finding dates on pages for the date index |
 | `ner.py`, `places.py`, `entities.py`, `name_index.py` | finding names, where places are, putting spellings together and the network, and doing it in the background |
 | `translate.py`, `secret.py` | translation on this computer or by DeepL, and keeping the DeepL key encrypted |
