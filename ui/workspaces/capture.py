@@ -446,7 +446,7 @@ class CaptureWorkspace(Workspace):
         self.deep_installed = deep_read.engine_paths(self.ctl.cfg) is not None
         self.deep_switch.setEnabled(self.deep_installed)
         self.deep_switch.setToolTip(self.deep_switch_tip + ("" if self.deep_installed else "<br><br><b>Not installed.</b> Download it in Settings, Reading the text "
-                                                            "(2.3 GB)."))
+                                                            f"({deep_read.MODELS[deep_read.chosen_model(self.ctl.cfg)]['mb'] / 1000:.1f} GB)."))
 
     def _switch_fast(self, on):
         if not on:

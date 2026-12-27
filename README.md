@@ -15,7 +15,7 @@ pages mention the names, numbers or units you are looking for.
   last one. One key takes it again. Two pages in one photo can be split.
 - **Doesn't lose photos.** If the cable comes loose or PageTurner is closed too soon, the page stays red until its photo has been copied, and it is
   copied by itself when the phone is back. Photos you already have can be added too.
-- **Reads the text.** A fast reader looks for the surnames, numbers and units on your **word list**. An optional slower one (Qwen3-VL 2B) reads
+- **Reads the text.** A fast reader looks for the surnames, numbers and units on your **word list**. An optional slower one (GLM-OCR or Qwen3-VL 2B) reads
   handwriting and filled-in forms again in the background. You can correct the text of any page.
 - **Helps you find things.** Search with similar spellings or by meaning (*Apulia* also finds Bari), a list of every date, the people, places
   and organisations named, a picture of how they join your documents, and translation into English.
@@ -42,7 +42,7 @@ times, then Settings → System → Developer options → USB debugging / Wirele
   or with its location set in Settings
 - A camera app on the phone: the Pixel camera or Open Camera
 - A stand that holds the phone level above the table
-- For the deep read (optional): 2.3 GB of disk space and about 2 GB of free memory while it is reading
+- For the deep read (optional): 1.5 GB of disk space (2.4 GB for the other model) and about 2 GB of free memory while it is reading
 
 ## Installing
 
@@ -62,7 +62,7 @@ The rest is optional, and is downloaded from inside PageTurner:
 
 | | Where | Size |
 | --- | --- | --- |
-| The deep read, for handwriting | Settings, Reading the text | 2.3 GB |
+| The deep read, for handwriting | Settings, Reading the text | 1.4 GB (GLM-OCR) or 2.3 GB (Qwen3-VL 2B) |
 | Names and places | Analysis, Entities | 130 MB |
 | French and German into English | Analysis, Translation | 225 MB |
 | Cropping an open file to one sheet | Settings, Saving | 40 MB |
@@ -280,17 +280,34 @@ there.** Check the photo before you quote, cite or rule anything out.
 - **Citations** use PageTurner's image numbers, not the archive's folio numbers.
 - **Times left** are estimates, learnt from the pages read on your computer.
 
+## Which deep reader?
+
+Models like these work by **predicting**. From the picture, and the words they have written so far, they work out which words are likely to come next.
+So all of them make mistakes, above all where the writing is hard to see, and a wrong name, number or date can look quite right. Each makes
+different mistakes, and one that does better on some pages can do worse on others.
+
+There are two to choose from in Settings, Reading the text. This is how they did on 35 hard parts of typed, printed and handwritten pages, compared with a
+careful reading by eye, on a laptop (i5-1135G7):
+
+| | Words right | Words made up (after PageTurner left out the guesses) | Time for each part: processor (3 threads), graphics chip |
+| --- | --- | --- | --- |
+| **GLM-OCR** (used unless you choose) | about 88% | 39 | 7 s, 3 s |
+| **Qwen3-VL 2B** | about 85% | 55 | 12 s, 7 to 10 s |
+
+GLM-OCR sometimes leaves out handwriting beside print, without a sign of it. This is a small test, so your own experience may be different. Try both
+on a few pages you know (choose the other one, then More, **Read the text again**) and keep the one that suits them.
+
 ## Better models
 
 PageTurner is made to run on an ordinary laptop, without the internet and without sending your photos anywhere. So its models are light ones:
-RapidOCR for reading, Qwen3-VL 2B for the deep read, small ones for names, outlines and translation. **There are models that read much better**,
+RapidOCR for reading, GLM-OCR or Qwen3-VL 2B for the deep read, small ones for names, outlines and translation. **There are models that read much better**,
 above all handwriting: larger ones for a computer with a strong graphics card, and online services. It may be possible to connect one. There is
 no setting for it (other than DeepL for translation), so it takes some programming:
 
-- **The deep read** is the easiest to change. `deep_read.py` talks to llama.cpp over the common "chat completions" interface. A larger model
-  in llama.cpp's format needs its two files named in `FILES`; another program or service with that interface needs its address in `Server.read`,
+- **The deep read** is the easiest to change. `deep_read.py` talks to llama.cpp over the common "chat completions" interface. Another model
+  in llama.cpp's format needs an entry in `MODELS` (and in `deep_install.py`, to be downloaded), and is then in Settings too; another program or service with that interface needs its address in `Server.read`,
   and usually a key. Raise `VERSION` afterwards, so that pages read earlier are offered again. What is left out as made up goes by how sure the
-  model was of each word, which not every service tells, and was tuned on the present model: test it on pages you know.
+  model was of each word, which not every service tells, and was tuned on the present models: test it on pages you know.
 - **The fast reader** is `ocr.py`. Another one must give each line's text, its place on the page and how sure it was.
 
 An online service gets a copy of your pages, may keep it, and usually costs money for each page. Check first that the archive's rules,

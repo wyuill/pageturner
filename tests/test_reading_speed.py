@@ -132,7 +132,7 @@ def test_reading_stops_when_the_model_is_stuck():
 # ---------------------------------------------------------------- memory and time estimates
 def test_the_model_is_put_away_when_idle_and_comes_back(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(dr.DeepReader, "REST", 0.1)
-    got, cfg = [], {"base_dir": str(tmp_path), "deep_read_threads": 2, "deep_read_speeds": {"1": 3.0, "2": 2.0}}
+    got, cfg = [], {"base_dir": str(tmp_path), "deep_read_threads": 2, "deep_read_speeds": {"glm:1": 3.0, "glm:2": 2.0}}
     r = dr.DeepReader(cfg, lambda *a: got.append(a), server_cls=FakeServer)
     try:
         assert r.speed == 2.0                                    # as learnt last time
@@ -142,12 +142,12 @@ def test_the_model_is_put_away_when_idle_and_comes_back(engine, tmp_path, monkey
         before = FakeServer.started
         r.submit("P", 1, engine, poor_page())
         assert wait_for(lambda: len(got) == 2) and FakeServer.started == before + 1
-        assert cfg["deep_read_speeds"] == {"1": 3.0, "2": round(r.speed, 2)} and r.speed < 2.0
+        assert cfg["deep_read_speeds"] == {"glm:1": 3.0, "glm:2": round(r.speed, 2)} and r.speed < 2.0
         cfg["deep_read_threads"] = 1                             # the setting is changed: used, and timed, from the next page
         r.submit("P", 1, engine, poor_page())
         assert wait_for(lambda: len(got) == 3) and FakeServer.started == before + 2
-        assert r.using == "1" and cfg["deep_read_speeds"]["2"] == round(cfg["deep_read_speeds"]["2"], 2) and cfg["deep_read_speeds"]["1"] < 3.0
-        assert dr.measured(cfg).startswith("1 thread: about ") and "; 2 threads: about " in dr.measured(cfg)
+        assert r.using == "glm:1" and cfg["deep_read_speeds"]["glm:1"] < 3.0
+        assert dr.measured(cfg).startswith("GLM-OCR: 1 thread about ") and ", 2 threads about " in dr.measured(cfg)
     finally:
         r.stop()
 
@@ -185,17 +185,60 @@ def test_the_graphics_chip_is_used_if_chosen_and_the_processor_if_it_fails(engin
         assert wait_for(lambda: got) and len(got[0][2]["chunks"]) == 2
         assert Chip.used == (["chip", "processor"] if fail else ["chip"])
         assert r.restarts == 0 and not r.broken and len(said) == bool(fail)
-        assert ("graphics" in cfg["deep_read_speeds"]) == (not fail)
+        assert ("glm:graphics" in cfg["deep_read_speeds"]) == (not fail)
     finally:
         r.stop()
 
 
 def test_without_the_download_the_processor_is_used(tmp_path):
     cfg = {"deep_read_dir": str(tmp_path), "deep_read_graphics": True, "deep_read_threads": 3}
-    assert dr.setup_for(cfg) == "3"
+    assert dr.setup_for(cfg) == "glm:3"
     (tmp_path / "llama-graphics").mkdir()
-    (tmp_path / "llama-graphics" / dr.FILES["server"][1]).write_text("")
-    assert dr.setup_for(cfg) == "graphics" and dr.setup_for({**cfg, "deep_read_graphics": False}) == "3"
+    (tmp_path / "llama-graphics" / dr.SERVER[1]).write_text("")
+    assert dr.setup_for(cfg) == "glm:graphics" and dr.setup_for({**cfg, "deep_read_graphics": False}) == "glm:3"
+
+
+def have(folder, model):
+    for sub, name in (dr.SERVER, *dr.MODELS[model]["files"].values()):
+        (folder / sub).mkdir(exist_ok=True)
+        (folder / sub / name).write_text("")
+
+
+def test_the_other_model_reads_until_the_chosen_one_is_there(tmp_path):
+    cfg = {"deep_read_dir": str(tmp_path)}
+    assert dr.engine_paths(cfg) is None and dr.model_for(cfg) == "glm"
+    have(tmp_path, "qwen")
+    assert dr.model_for(cfg) == "qwen" and dr.engine_paths(cfg)["model"].name.startswith("Qwen")
+    have(tmp_path, "glm")
+    assert dr.model_for(cfg) == "glm" and dr.model_for({**cfg, "deep_read_model": "qwen"}) == "qwen"
+    assert dr.model_for({**cfg, "deep_read_model": "gone"}) == "glm"
+
+
+def test_the_time_of_a_new_model_is_worked_out_from_the_other():
+    cfg = {"deep_read_speeds": {"3": 0.6, "graphics": 0.4, "rubbish": 1, "other:3": 1}}          # as saved when there was one model
+    assert dr.learnt(cfg) == {"qwen:3": 0.6, "qwen:graphics": 0.4}
+    assert dr.expected(cfg, "glm:3") == pytest.approx(0.3) and dr.expected(cfg, "qwen:3") == 0.6
+    assert dr.expected(cfg, "glm:4") == 0.5 and dr.expected({}, "qwen:2") == 1
+
+
+def test_the_model_can_be_changed_while_reading(engine, tmp_path, monkeypatch):
+    used = []
+
+    class Told(FakeServer):
+        def __init__(self, paths, threads, log_path=None):
+            super().__init__(paths, threads, log_path)
+            used.append(paths["prompt"])
+    monkeypatch.setattr(dr, "model_for", dr.chosen_model)
+    got, cfg = [], {"base_dir": str(tmp_path)}
+    r = dr.DeepReader(cfg, lambda *a: got.append(a), server_cls=Told)
+    try:
+        for i, m in enumerate(("glm", "qwen")):
+            cfg["deep_read_model"] = m
+            r.submit("P", 1, engine, poor_page())
+            assert wait_for(lambda: len(got) == i + 1)
+        assert [g[2]["engine"] for g in got] == ["glm-ocr", "qwen3-vl-2b"] and used == [dr.MODELS[m]["prompt"] for m in ("glm", "qwen")]
+    finally:
+        r.stop()
 
 
 @pytest.mark.parametrize("chip, whole", [(True, True), (False, True), (True, False)])
@@ -206,7 +249,7 @@ def test_the_graphics_download_is_checked_before_it_is_used(tmp_path, monkeypatc
     import language_models as lm
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as z:
-        z.writestr(dr.FILES["server"][1], "program")
+        z.writestr(dr.SERVER[1], "program")
     data = data.getvalue()
 
     class Reply(io.BytesIO):

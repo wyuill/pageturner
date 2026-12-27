@@ -151,11 +151,18 @@ is read again, but not when the page is cropped again or retaken.</p>
 nothing is lost; pages that were missed are picked up automatically.</p>
 <p><b>&#9670; Deep read.</b> The fast reader is good with print but poor with handwriting and with entries written on forms.
 So the parts it struggled with (the {redt} and faint outlines) are read again by a second, slower reader that is much better
-at handwriting (a small AI model, Qwen3-VL, that runs on this computer &mdash; nothing is sent anywhere). It works in the
+at handwriting (a small AI model that runs on this computer; <a href='#readers'>there are two to choose from</a> &mdash; nothing is sent anywhere). It works in the
 background only while the fast reader has nothing to do, at the lowest priority and with a capped share of the computer
 (Settings, Reading the text), so it falls behind during a long session and catches up when you pause or stop.
 The same settings show how fast it has been on this computer, and can let it <b>use the graphics chip</b> (a 31 MB download the first
-time), which is often faster but, in a small test, made up more on hard areas.</p>
+time), which is often about twice as fast.</p>
+<p><a name='readers'></a><b>Which deep reader?</b> These readers work by <b>predicting</b>. From the picture, and the words they have written so far, they work out which words are
+likely to come next. So all of them make mistakes, above all where the writing is hard to see, and a wrong name, number or date can look quite right. Each makes different
+mistakes, and how well one does depends on the handwriting, the paper and the photo. On 35 hard parts of pages we compared by eye, <b>GLM-OCR</b> (used unless you choose
+another) got slightly more words right than <b>Qwen3-VL 2B</b>, made up about a third fewer, and was about twice as fast; but it sometimes left out handwriting beside print, without a sign of it.
+That is a small test, and <b>your own pages may give a different answer</b>. To try the other one, choose it in Settings, Reading the text, download it, and
+then read a few pages you know again (More, <i>Read the text again</i>, with the deep read on). Pages read before keep their text until they are read again. Hover over the
+deep read's sign under a page to see which reader it was.</p>
 <p><b>Changing piece.</b> The open piece always goes first. When you switch, pages still waiting from the last piece stay in the
 queue behind it, and when the open piece has nothing left the deep read carries on with other pieces, the most recently
 photographed first. It can find word-list terms there too; the pop-up names the piece. Turn this off in Settings if you would

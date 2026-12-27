@@ -184,12 +184,15 @@ def test_only_one_at_a_time(tmp_path):
 def test_the_deep_reader_can_be_downloaded_from_settings(window, monkeypatch):
     app, ctl, win = window
     import deep_install
-    from deep_read import FILES
+    import deep_read as dr
     from ui.settings_dialog import SettingsDialog
 
-    def install(cfg, progress):
+    asked = []
+
+    def install(cfg, progress, model):
+        asked.append(model)
         progress("Downloading", 1, 2)
-        for sub, name in FILES.values():
+        for sub, name in (dr.SERVER, *dr.MODELS[model]["files"].values()):
             f = Path(cfg["deep_read_dir"]) / sub / name
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(b"x")
@@ -197,13 +200,24 @@ def test_the_deep_reader_can_be_downloaded_from_settings(window, monkeypatch):
     capture = win.workspace("Capture")
     assert not capture.deep_switch.isEnabled()
     d = SettingsDialog(ctl, win)
+    assert not d.get_deep.isHidden() and "1.4 GB" in d.get_deep.text()
     d.get_deep.click()
     end = time.time() + 5
     while ctl.installing and time.time() < end:
         ctl._pump()
         time.sleep(.01)
     app.processEvents()
-    assert not ctl.installing and capture.deep_installed and capture.deep_switch.isEnabled()
+    assert not ctl.installing and capture.deep_installed and capture.deep_switch.isEnabled() and asked == ["glm"]
+    d = SettingsDialog(ctl, win)
+    assert d.get_deep.isHidden()
+    d.deep_model.setCurrentIndex(d.deep_model.findData("qwen"))                  # the other one: fetched when the choice is saved
+    assert not d.get_deep.isHidden() and "2.3 GB" in d.get_deep.text()
+    d._save()
+    end = time.time() + 5
+    while ctl.installing and time.time() < end:
+        ctl._pump()
+        time.sleep(.01)
+    assert asked == ["glm", "qwen"] and dr.model_for(ctl.cfg) == "qwen"
 
 
 def test_settings_survive_being_held(cfg, monkeypatch):

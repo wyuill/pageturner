@@ -56,14 +56,15 @@ DEFAULTS = {
     "ocr_engine": "rapidocr",      # "rapidocr" (tested) or "windows" (needs: pip install winocr)
     "ocr_max_side": 1800,          # OCR image size in pixels (longest side): smaller is faster, larger reads small print better
     "ocr_rot180_conf": 0.75,       # if upright OCR confidence is below this, test rotating 180 degrees
-    "deep_read": True,             # read the hard parts again in the background with Qwen3-VL 2B (see deep_read.py)
+    "deep_read": True,             # read the hard parts again in the background (see deep_read.py)
+    "deep_read_model": "glm",      # what it reads with: "glm" (GLM-OCR) or "qwen" (Qwen3-VL 2B), see deep_read.MODELS
     "deep_read_other": True,       # when the open piece is done, carry on with other pieces
     "deep_leave_out": True,        # leave out what the deep read seems to have made up (see deep_read.guesses)
     "deep_read_graphics": False,   # deep read on the graphics chip (needs a download, see Settings)
     "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
     "redo_threads": 0,             # the same for cropping and reading many pages again (0 = three eighths of them)
     "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again
-    "deep_read_dir": "",           # where llama/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)
+    "deep_read_dir": "",           # where llama/, glm/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)
     "find_names": True,            # find people, places, organisations and dates in the background (see name_index.py)
     "names_place_level": "town",   # Network and Search: how near two places must be to count as one (see places.LEVELS)
     "names_date_size": "month",    # Network: how near two dates must be ("day", "week", "month", "quarter", "year")
