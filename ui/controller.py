@@ -34,6 +34,7 @@ from ui.control.changing import Changing
 from ui.control.noting import Noting
 from ui.control.words import Words
 from ui.control.downloads import Downloads
+from ui.control.finding import Finding
 from ui.two_pages import TwoPages
 from ui.up_to_date import UpToDate
 
@@ -41,7 +42,7 @@ from ui.up_to_date import UpToDate
 SETTLE = 20          # seconds after starting before the slow background work begins: the deep read's model takes 2 GB to load
 
 
-class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Words, Downloads, TwoPages, UpToDate, QObject):
+class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Finding, Words, Downloads, TwoPages, UpToDate, QObject):
     live = Signal(QImage, dict)          # picture + overlay info (quad, cut, covered, confident)
     motion = Signal(float)
     bar = Signal(str, str)               # engine state key, text
@@ -64,6 +65,7 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Words
     deep_queue = Signal(int, str)        # deep read: areas waiting, state ("" = fine, else why it is not running)
     deep_found = Signal(str, object, list)  # prefix, page, word-list terms the deep read found that the fast reader missed
     notes_changed = Signal(object)       # a page's notes, tags or pins, or the items (0 = several pages)
+    findings_changed = Signal(str)       # a subject or its findings (its id)
     highlight_changed = Signal(str)      # "all" / "matches" / "none"
     words_changed = Signal()             # the piece's own highlighted words
     numbers_changing = Signal()          # a page is about to get another number: save what has been typed for a page
@@ -142,6 +144,10 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Words
         self._item_starts = {}            # other pieces: (item starts, pages) -> which page each item starts on
         self.notes_waiting = {}           # (save folder, piece, page id) -> (page, changes): notes that could not be saved yet
         self._notes_retry = QTimer(self, singleShot=True, interval=3000, timeout=self.save_waiting_notes)
+        self._findings_start()
+        self._copy_timer = QTimer(self, singleShot=True, interval=15000, timeout=self.write_copies)
+        for s in (self.pages_reset, self.pages_changed, self.page_removed, self.numbers_changing):
+            s.connect(lambda *_: self._page_by_id.clear())
         self._notes_csv = QTimer(self, singleShot=True, interval=1500, timeout=self.write_notes_csv)
 
     # ------------------------------------------------------------------ lifecycle
@@ -248,6 +254,7 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Words
         if self._notes_csv.isActive():
             self._notes_csv.stop()
             self.write_notes_csv()
+        self.write_copies()
         self.hub.flush()
 
     # ------------------------------------------------------------------ book
@@ -495,8 +502,9 @@ class Controller(Pages, Reading, DeepReading, Capturing, Changing, Noting, Words
                 self.ev.put({"type": "export_done", "error": str(e)})
         threading.Thread(target=go, daemon=True).start()
 
-    def open_folder(self):
-        d = Path(self.cfg["base_dir"]) / self.eng.prefix if self.eng.prefix else Path(self.cfg["base_dir"])
+    def open_folder(self, folder=None):
+        """The open piece's folder, or another."""
+        d = Path(folder or (Path(self.cfg["base_dir"]) / self.eng.prefix if self.eng.prefix else self.cfg["base_dir"]))
         d.mkdir(parents=True, exist_ok=True)
         if hasattr(os, "startfile"):
             os.startfile(str(d))

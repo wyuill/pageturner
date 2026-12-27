@@ -1,24 +1,10 @@
 """What you type is never lost: a notes file held by another program, and keys pressed in the lists of Analysis."""
 
-import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
 import own_files
 from test_names_ui import open_tab
-
-
-@pytest.fixture
-def held(monkeypatch):
-    """held["on"] = True: the notes file cannot be written, as while OneDrive is copying it."""
-    state, real = {"on": False}, own_files.replace_file
-
-    def replace(a, b):
-        if state["on"]:
-            raise PermissionError("held by another program")
-        real(a, b)
-    monkeypatch.setattr(own_files, "replace_file", replace)
-    return state
 
 
 def test_delete_in_analysis_never_discards_a_page(window):
@@ -77,7 +63,7 @@ def test_notes_that_cannot_be_read_are_not_shown_as_none(window, monkeypatch):
     ctl.select(2)
     own_files._cache.clear()
     with monkeypatch.context() as m:
-        m.setattr(own_files.OwnFiles, "_read", staticmethod(lambda p: (_ for _ in ()).throw(PermissionError("in use"))))
+        m.setattr(own_files.OwnFiles, "_read", staticmethod(lambda p, tries=4: (_ for _ in ()).throw(PermissionError("in use"))))
         ctl.select(1)
         assert panel.body.isHidden() and "cannot be read" in panel.off.text()
         assert ctl.add_pin(1, 0.5, 0.5) is None

@@ -215,9 +215,10 @@ class ReviewWorkspace(Workspace):
         tl.addWidget(self.find)
         self.notes = NotesPanel(ctl, self.view)
         self.page.after_draw = self.notes._draw
-        tl.addWidget(text_and_notes(self.text, self.notes, (self.text.edit_button("Correct"), self.text.copy_button("Copy text"), small_button(
-            "cite", "Cite", "Copy a citation for this page, or the pages selected above, ready to paste (Ctrl+Shift+C)",
-            main.copy_citation))), 1)
+        tl.addWidget(text_and_notes(self.text, self.notes, (self.text.edit_button("Correct"), self.text.copy_button(), small_button(
+            "cite", "", "Copy a citation for this page, or the pages selected above, ready to paste (Ctrl+Shift+C)",
+            main.copy_citation), small_button("findings", "Add to findings", "Write down what you found on this page, about a person, a place or anything else.<br>"
+                                              "Select words in the text first to quote them.", self._add_finding))), 1)
         right.addWidget(gw)
         right.addWidget(tw)
         right.setSizes([420, 300])
@@ -245,6 +246,10 @@ class ReviewWorkspace(Workspace):
         self._filters()
         self._show(self.ctl.sel)
         self._fit_tools()
+
+    def _add_finding(self):
+        if self.ctl.page(self.ctl.sel):
+            self.main.add_finding((self.ctl.eng.prefix, self.ctl.sel), self.text.selected_word())
 
     def _save_typed(self):
         """A page is about to get another number."""

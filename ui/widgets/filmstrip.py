@@ -337,7 +337,7 @@ class Filmstrip(QListView):
         pages = self.selected_pages()
         if not pages:
             return
-        tags = self.ctl.notes.all_tags()
+        tags = self.ctl.all_tags()
         text, ok = QInputDialog.getItem(self, "Tag pages", f"Tag for {len(pages)} page(s):", tags, 0, True)
         if ok and text.strip():
             self.ctl.tag_pages(pages, split_tags(text))

@@ -29,7 +29,7 @@ p, li {{ font-size: 12.5pt; line-height: 140%; }}
 <a href='#bar'>The buttons under the pictures</a> &middot; <a href='#colours'>Colours and warnings</a> &middot;
 <a href='#text'>Reading the text</a> &middot; <a href='#correct'>Correcting the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
 <a href='#find'>Find and highlight</a> &middot; <a href='#items'>Items and covers</a> &middot; <a href='#loose'>Loose sheets and cropping</a> &middot; <a href='#two'>Two pages in one photo</a> &middot;
-<a href='#update'>Bringing pages up to date</a> &middot; <a href='#analysis'>Analysis</a> &middot;
+<a href='#update'>Bringing pages up to date</a> &middot; <a href='#analysis'>Analysis</a> &middot; <a href='#findings'>Findings</a> &middot;
 <a href='#lists'>Word list and file list</a> &middot; <a href='#phonebanner'>Phone banner</a> &middot; <a href='#keys'>Keys</a> &middot; <a href='#touch'>Tablets and touch screens</a> &middot;
 <a href='#files'>Where things are saved</a> &middot; <a href='#limits'>What to be careful about</a> &middot; <a href='#leaving'>Before you leave</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
 
@@ -201,7 +201,8 @@ status, a tag for every check, and the word-list terms found; click a term to go
 photo as taken. The filters above the pages show only pages to retake, to check, or with matches; below them you can show
 one tag or one item. <b>Ctrl</b> or <b>Shift</b> + click selects several pages, to <b>Keep</b> or <b>Tag</b> them together. To discard a page,
 right-click it, or press Delete.</p>
-<p><b>Copy text</b> and <b>Cite</b>, above the page text here and in the big page viewer, copy the page's text and a reference for it.</p>
+<p>Above the page text here and in the big page viewer are buttons to copy the page's text, copy a reference for it, and <b>Add to findings</b>
+(see <a href='#findings'>Findings</a>).</p>
 <p><b>Image</b> shows sliders for <b>Brightness</b> and <b>Contrast</b>, and a <b>Clean background</b> switch that turns
 yellowed, stained or shadowed paper white so the writing stands out. The page changes as you move them; a moment after you stop,
 the text is read again with the new settings (watch the % read). They are also used in the PDF. The photo file itself is never
@@ -302,8 +303,10 @@ the ones you want to see.</td></tr>
 together, and your tags. Click one to see every mention.</td></tr>
 <tr><td><b>Network</b></td><td>Which names join which documents, as a picture.</td></tr>
 <tr><td><b>Translation</b></td><td>A page's text beside its English translation.</td></tr>
+<tr><td><b>Findings</b></td><td>What you have found out: a write-up and a table of findings for each person, place, period or anything else. See
+<a href='#findings'>Findings</a>.</td></tr>
 </table>
-<p>Every page in these lists has <b>Copy text</b>, <b>Tag&hellip;</b> and <b>Cite</b> under it.</p>
+<p>Every page in these lists has <b>Copy text</b>, <b>Tag&hellip;</b>, <b>Cite</b> and <b>Add to findings&hellip;</b> under it.</p>
 <p>Click a page picture or name to open it big, with its text beside it. Use <b>Previous</b> / <b>Next</b> (or &larr; &rarr;) to move
 through the list, and <b>Open in Review</b> to fix it.</p>
 
@@ -345,6 +348,23 @@ key in Settings, Entities and translation. DeepL is a website with a free allowa
 text of that page is sent to them</b>, and with a free key they may keep it. Nothing is sent unless you press that button, and photos never are.
 Misread words give odd translations, so check anything you rely on. If you then correct the page's text, the sentences you did not touch keep their translation; the others
 say <i>changed since</i>, and translating again does (or sends) only those.</p>
+
+<a name='findings'></a><h2>Findings</h2>
+<p>The last tab of Analysis is for what you find out, from these pages or from anywhere else. <b>Find in findings</b> looks through all of it. Each <b>subject</b> is a person, place, organisation,
+period, tag or anything you like. Press <b>New subject</b>, or right-click a name in Entities and choose <b>Write up findings on this</b>.</p>
+<ul>
+<li><b>Write-up:</b> what you know, in your own words. Click it to edit; you can use <a href='#notes'>Markdown</a>. It saves by itself.</li>
+<li><b>Findings:</b> a table with the date, what you found, where it is from, and tags. It is in date order, so it is a timeline too. Type dates as you like: a
+day, a month, a year or &ldquo;about 1910&rdquo;. One with no year PageTurner can make out goes at the end. Double-click a finding to change it. Click its source to
+see the page, or a tag for the other pages and subjects that have it.</li>
+<li><b>Not used yet:</b> once the subject is linked to a name found on the pages, or to a tag, this lists the pages that mention it and are not in your findings.
+Press <b>Leave out</b> for one that does not matter. Names are found automatically and some are missed, so an empty list does not mean there is nothing more.</li>
+</ul>
+<p><b>Adding a finding.</b> Press <b>Add to findings</b> beside a page's text, or under a page in any list in Analysis. Select words in the text first to quote them. The
+reference is filled in, and the date if there is one: check it against the photo, which you can still open while the window is there. For a book, or a
+file that is not in PageTurner, press <b>Add finding</b> in the tab and type the source.</p>
+<p>The <b>&middot;&middot;&middot;</b> button saves the table for Excel, opens the folder with the copies to read, or deletes the subject. A copy (<b>.md</b>) opens
+in Word, Obsidian or any text editor. It is replaced when you change something, so make your changes in PageTurner.</p>
 
 <a name='lists'></a><h2>Word list and file list</h2>
 <p>In Settings, Word list and file list: <b>Save blank lists to fill in</b>, fill them in, then choose them there with <b>Browse</b>.</p>
@@ -393,6 +413,7 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 
 <a name='keys'></a><h2>Keys</h2>
 <table>
+<tr><td colspan='2'>Those for a page or the camera work in Capture and Review, not in Analysis.</td></tr>
 <tr><td><b>Space</b></td><td>Take a photo now / resume</td></tr>
 <tr><td><b>P</b></td><td>Pause or resume</td></tr>
 <tr><td><b>R</b></td><td>Retake the selected page (again to cancel)</td></tr>
@@ -407,7 +428,7 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 <tr><td><b>Ctrl+E</b></td><td>Export PDF</td></tr>
 <tr><td><b>Ctrl+S</b>, <b>Esc</b></td><td>While correcting the text: save, or leave it as it was</td></tr>
 <tr><td><b>Tab</b></td><td>To the next button or box; a yellow edge shows where you are</td></tr>
-<tr><td><b>Ctrl+Shift+C</b></td><td>Copy a citation for the page (or the pages selected in Review), like the <b>Cite</b> buttons, e.g. &ldquo;TNA, ABC 12/345,
+<tr><td><b>Ctrl+Shift+C</b></td><td>Copy a citation for the page (or the pages selected in Review), like <b>Cite</b> under a page in Analysis, e.g. &ldquo;TNA, ABC 12/345,
 War Diary, images 4&ndash;6&rdquo;. Type the reference with its slash (WO 170/692) once, or load a file list, so
 it is quoted properly. The numbers are PageTurner's image numbers, not folio numbers on the documents. Set the
 archive name and layout in Settings.</td></tr>
@@ -436,6 +457,8 @@ archive name and layout in Settings.</td></tr>
 <tr><td><b>_names</b></td><td>the names found on each page, and your corrections to them (corrections are also copied to the backup)</td></tr>
 <tr><td><b>_translations</b></td><td>the translations you have made</td></tr>
 <tr><td><b>capture_log.csv</b></td><td>a line for every photo taken</td></tr>
+<tr><td><b>_findings</b></td><td>your findings, one file for each subject, and a copy of each to read in any program (<b>.md</b>). The files, not the copies, are also in the backup.
+<b>_earlier</b> inside it has each as it was before the last 10 days you changed it, and <b>_deleted</b> the subjects you deleted</td></tr>
 <tr><td><b>_notes</b>, <b>notes.csv</b></td><td>your notes, tags, pins, items and corrections to the text (also copied to the backup). <b>_earlier</b> inside it has the file as it was before each of the last 10 days you changed it</td></tr>
 </table>
 <p>In the lists that open in Excel, <b>ocr_pages.csv</b> also says which terms only the deep read found, and how many lines you have corrected.</p>

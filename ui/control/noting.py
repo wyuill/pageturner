@@ -53,12 +53,15 @@ class Noting:
         return ok
 
     def save_waiting_notes(self):
-        """Try again to save what could not be saved. True if nothing is left."""
+        """Try again to save what could not be saved, notes and findings. True if nothing is left."""
+        for (base, sid), fields in list(self.findings_waiting.items()):
+            if base == self.cfg["base_dir"] and self.set_subject(sid, **fields):
+                self._log("Your findings are saved now.", "ok")
         for (base, prefix, uid), (n, changes) in list(self.notes_waiting.items()):
             if base == self.cfg["base_dir"] and self._save_note(prefix, uid, n, **changes) and not self.notes_waiting:
                 self._log("Your notes are saved now.", "ok")
                 self._notes_saved(0)
-        return not self.notes_waiting
+        return not any(k[0] == self.cfg["base_dir"] for k in [*self.notes_waiting, *self.findings_waiting])
 
     def has_notes(self, n):
         e = self.entry(n)

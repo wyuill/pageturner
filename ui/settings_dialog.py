@@ -498,6 +498,7 @@ class SettingsDialog(QDialog):
         if base != c.get("base_dir") and self.ctl.eng.busy():
             QMessageBox.warning(self, "Settings", "Photos are still being saved. Wait a moment before choosing another folder for the pages.")
             return
+        self.ctl.numbers_changing.emit()                       # what is still being typed is for the folder it was typed in
         if base != c.get("base_dir") and not self.ctl.save_waiting_notes():
             QMessageBox.warning(self, "Settings", "Your last notes are still being saved. Wait a moment before choosing another folder for the pages.")
             return
@@ -556,6 +557,8 @@ class SettingsDialog(QDialog):
                 except PhoneError:
                     pass
             threading.Thread(target=refresh, daemon=True).start()
+        if base != old_base:
+            self.ctl.findings_changed.emit("")
         if base != old_base and self.ctl.eng.prefix:
             self.ctl.eng.set_prefix(self.ctl.cfg.get("last_prefix", self.ctl.eng.prefix))
         if export:

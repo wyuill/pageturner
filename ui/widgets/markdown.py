@@ -1,5 +1,7 @@
 """Showing what you type as Markdown (see mdtext.py): a box that is formatted until you click it to edit, and lists and tables whose cells
 are formatted."""
+import re
+
 from PySide6.QtCore import QEvent, QSize, Qt, QUrl
 from PySide6.QtGui import QAbstractTextDocumentLayout, QDesktopServices, QPalette, QTextCharFormat, QTextCursor, QTextDocument, QTextFormat
 from PySide6.QtWidgets import QApplication, QPlainTextEdit, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTextBrowser
@@ -22,6 +24,22 @@ def set_markdown(doc, text, only_words=False):
             cur.select(QTextCursor.SelectionType.BlockUnderCursor)
             cur.mergeCharFormat(fmt)
         block = block.next()
+
+
+def same_place(shown, at, typed):
+    """Where in the text as typed the place `at` of the formatted text is: the same letters come next. They come in the same order in both, but
+    for the marks of Markdown, the numbers of lists and the addresses of links."""
+    a, b = ([i for i, c in enumerate(t) if c.isalnum()] for t in (shown, typed))
+    k = sum(i < at for i in a)
+    if k >= len(a) or not b:
+        return len(typed)
+    nexts, every = "".join(shown[i] for i in a[k:k + 24]), "".join(typed[i] for i in b)
+    for n in (24, 8):
+        found = [m.start() for m in re.finditer(f"(?={re.escape(nexts[:n])})", every)]
+        if found:
+            i = b[min(found, key=lambda f: abs(f / len(b) - k / len(a)))]
+            return min(i + 1 if at > a[k] else i, len(typed))
+    return b[min(len(b) - 1, k * len(b) // len(a))]
 
 
 class _View(QTextBrowser):
@@ -70,10 +88,8 @@ class MarkdownBox(QStackedWidget):
         self.setCurrentWidget(self.edit)
         self.edit.setFocus()
         if clicked is not None:
-            text, block = self.edit.toPlainText(), clicked.block().text().split(mdtext.LINE)[0].strip(mdtext.GAP + " ")
-            at = text.find(block[:25]) if block else -1
             cur = self.edit.textCursor()
-            cur.setPosition(min(at + min(clicked.positionInBlock(), len(block)), len(text)) if at >= 0 else len(text))
+            cur.setPosition(same_place(self.view.toPlainText(), clicked.position(), self.edit.toPlainText()))
             self.edit.setTextCursor(cur)
             self.edit.ensureCursorVisible()
 

@@ -168,7 +168,7 @@ def main():
     left = at.x() - 24
     notes = next(QRect(b.mapTo(win, b.tabRect(i).topLeft()), b.tabRect(i).size()) for b in rev.findChildren(QTabBar) if b.isVisible()
                  for i in range(b.count()) if b.tabText(i).strip().startswith("Notes"))
-    save("app-4-text.png", win, [(rev.find.q, "end"), (named(rev, "Correct"), "top"), (notes, "top"), (named(rev, "Cite"), "top")],
+    save("app-4-text.png", win, [(rev.find.q, "end"), (named(rev, "Correct"), "top"), (notes, "top"), (named(rev, "Copy a citation"), "top"), (named(rev, "Add to findings"), "top")],
          QRect(left, at.y() - 20, SIZE[0] - left, SIZE[1] - at.y() + 20))
 
     win.show_workspace(2)
@@ -180,6 +180,27 @@ def main():
     marks = [(QRect(tabs.mapTo(win, tabs.tabRect(i).topLeft()), tabs.tabRect(i).size()), "top") for i in (1, 3, 4, 5)]
     save("app-6-lists.png", win, marks)
 
+    from types import SimpleNamespace
+    prefix = ctl.eng.prefix
+    ctl.names.names = [n for n in (SimpleNamespace(kind="person", label="Captain Rowe", id="rowe", forms={"Rowe": 1}, place=None, date=None,
+                                                   mentions=[(prefix, k, "ocr", 0, 0, 1, "") for k in (1, 3, 5)]),)]
+    ctl.names.ready = True
+    sid = ctl.new_subject("Captain Rowe", "person", {"kind": "person", "label": "Captain Rowe", "keys": []})
+    ctl.new_subject("The harbour at Bari", "place")
+    ctl.new_subject("Spring 1945", "period")
+    ctl.save_finding(sid, {"date": "10 March 1945", "text": "Arrived in Bari from Naples and took over the **stores at the harbour**.", "source": ctl.as_source(prefix, 1),
+                           "tags": ["Bari"]})
+    ctl.save_finding(sid, {"date": "about 1911", "text": "Born in Hull, *according to his niece*.", "source": {"cite": "Letter from the family, 2024"}})
+    ctl.save_finding(sid, {"date": "2 April 1945", "text": "Asks for two more drivers.", "source": ctl.as_source(prefix, 3), "tags": ["transport"]})
+    win.show_subject(sid)
+    settle()
+    fin = ana.findings
+    inner = fin.views.tabBar()
+
+    def tab_at(bar, i):
+        return QRect(bar.mapTo(win, bar.tabRect(i).topLeft()), bar.tabRect(i).size())
+    save("app-7-findings.png", win, [(tab_at(tabs, ana.tabs.indexOf(fin)), "top"), (tab_at(inner, 0), "top"), (tab_at(inner, 1), "top"), (tab_at(inner, 2), "top")])
+
     s = SettingsDialog(ctl, win)
     s.base.setText("C:/Pages")
     s.resize(940, 520)
@@ -188,7 +209,7 @@ def main():
     nav = [QRect(s.nav.viewport().mapTo(s, s.nav.visualItemRect(s.nav.item(i)).topLeft()), s.nav.visualItemRect(s.nav.item(i)).size())
            for i in range(s.nav.count())]
     words = [s.nav.item(i).text() for i in range(s.nav.count())]
-    save("app-7-settings.png", s, [(s.q, "end"), (s.backup, "left"), (nav[words.index("Reading the text")], "end"),
+    save("app-8-settings.png", s, [(s.q, "end"), (s.backup, "left"), (nav[words.index("Reading the text")], "end"),
                                    (nav[words.index("Word list and file list")].translated(50, 0), "end")])
     os._exit(0)
 

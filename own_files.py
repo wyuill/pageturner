@@ -14,6 +14,7 @@ EARLIER = 10                    # days on which a file was changed for which it 
 _lock = threading.RLock()
 _cache = {}                     # path -> ((mtime_ns, size), document)
 _blocked = set()                # files that could not be read: never written over
+_held = set()                   # files that could not be written: tried just once each time until they can be, as each try holds up the window
 
 
 def new_id():
@@ -48,7 +49,7 @@ class OwnFiles:
                 _blocked.discard(p)
                 return hit[1]
             try:
-                d = json.loads(self._read(p))
+                d = json.loads(self._read(p, 1 if p in _blocked else 4))
                 if not isinstance(d, dict):
                     raise ValueError("not one of these files")
             except OSError as e:            # e.g. held by a cloud-sync program for a moment: the file is fine
@@ -77,12 +78,12 @@ class OwnFiles:
             return p not in _blocked or p in _cache
 
     @staticmethod
-    def _read(p):
-        for attempt in range(4):
+    def _read(p, tries=4):
+        for attempt in range(tries):
             try:
                 return p.read_text(encoding="utf-8")
             except OSError:
-                if attempt == 3:
+                if attempt == tries - 1:
                     raise
                 time.sleep(0.1)
 
@@ -102,7 +103,12 @@ class OwnFiles:
             self._keep_earlier(p)
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-            replace_file(tmp, p)
+            try:
+                replace_file(tmp, p, 1 if p in _held else 6)
+            except OSError:
+                _held.add(p)
+                raise
+            _held.discard(p)
             _cache.pop(p, None)
             self._said.pop(p, None)
             self._backup(p, what)

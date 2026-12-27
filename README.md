@@ -19,6 +19,8 @@ pages mention the names, numbers or units you are looking for.
   handwriting and filled-in forms again in the background. You can correct the text of any page.
 - **Helps you find things.** Search with similar spellings or by meaning (*Apulia* also finds Bari), a list of every date, the people, places
   and organisations named, a picture of how they join your documents, and translation into English.
+- **Keeps what you find out.** A write-up and a table of findings, in date order and linked to their pages, for each person, place or period you are
+  researching. It also lists the pages about them that you have not used yet.
 - **Keeps your work together.** Notes (in Markdown), tags, numbered pins, items with bookmarks, and citations ready to paste.
 - **Checks before you leave** that every photo is saved and backed up, and nothing is missing or still to retake.
 - **Exports** a PDF of the piece, and lists of the text and matches that open in Excel.
@@ -137,7 +139,8 @@ The documents in the pictures are made up.
 1. **Find** a word in this piece. The … button beside it chooses similar spellings or exact, and the piece or just this page.
 2. **Correct** the text where it was read wrongly. Search and lists then use your version.
 3. **Notes**: write about the page, and add tags to find it by.
-4. **Cite** copies a reference to this page, ready to paste.
+4. The quotation mark copies a reference to this page, ready to paste.
+5. **Add to findings**: write down what you found here about a person, a place or anything else.
 
 ### Analysis: Search everything that has been read
 
@@ -158,9 +161,18 @@ The documents in the pictures are made up.
 3. **Network**: which documents those names join, as a picture.
 4. **Translation**: French and German pages beside their English.
 
+### Analysis: Keep what you find out
+
+![Keep what you find out](assets/guide/app-7-findings.png)
+
+1. **Findings** has a page for each person, place, period or anything else you are researching.
+2. Write up what you know, with headings, lists and **bold** if you like.
+3. Each finding has its date and source. They are in date order, so this is a timeline too. Click a source to see the page.
+4. Link it to a name found on the pages, or a tag, to see which pages about it you have not used yet.
+
 ### Settings: Settings worth knowing about
 
-![Settings worth knowing about](assets/guide/app-7-settings.png)
+![Settings worth knowing about](assets/guide/app-8-settings.png)
 
 1. Not sure where a setting is? Type a word here.
 2. **Backup copy in**: a second copy of every page, for example on a USB stick.
@@ -351,6 +363,7 @@ Photos go to the save folder (default
 | `_waiting\` | notes of photos that are still only on the phone (gone once they are saved) |
 | `_replaced\`, `_redetect_undo\` | pages as they were before a retake or before they were cropped again |
 | `_export\` | the PDF and its summary |
+| `_findings\` | your findings, one file for each subject, with a copy of each to read in any program (`.md`); in the save folder too |
 | `_notes\`, `notes.csv` | notes, tags, pins, items and corrections to the text (in the save folder, not the piece's folder) |
 | `_ocr\`, `ocr_pages.csv`, `matches.csv` | the text read from each page, and every word-list match (`_ocr\_matches.json` only makes starting faster and can be deleted) |
 | `_deep\` | the deep read of each page's hard parts |
@@ -387,6 +400,7 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 | `textfix.py` | your corrections to the text: laid over what was read, and found again when a page is read again |
 | `backup.py`, `leaving_check.py` | what belongs in the backup and copying it; the "before you leave" check |
 | `applog.py` | the log of errors |
+| `findings.py` | your findings on a person, place or period: write-ups, the table, their copies to read and for Excel |
 | `mdtext.py` | which parts of what you type are Markdown, so that nothing else is changed or left out |
 | `own_files.py` | keeping the files of your own work safe: held files, earlier copies, the backup |
 | `dates.py` | finding dates on pages for the date index |

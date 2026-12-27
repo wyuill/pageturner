@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter
                                QLabel, QMainWindow, QMessageBox, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
+from findings import KINDS
 from pages import half, ranges
 from settings import VERSION, save_cfg
 from ui import icons, theme
@@ -37,6 +38,7 @@ class MainWindow(QMainWindow):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)          # so the window itself can take focus from text boxes
         self.thumbs = ThumbCache(self)
         self.page_dlg = None
+        self.finding_dlg, self.last_subject = None, None       # last_subject: the one last written about
         self.closing = False                                     # close as soon as the photos on their way are saved
         root = QWidget()
         root.setObjectName("root")
@@ -181,6 +183,58 @@ class MainWindow(QMainWindow):
         if self.page_dlg is None:
             self.page_dlg = PageDialog(self.ctl, self)
         self.page_dlg.open(keys, index, focus=focus, follow=follow, extra=extra)
+
+    # ------------------------------------------------------------ findings
+    def findings_dialog(self):
+        if self.finding_dlg is None:
+            from ui.finding_dialog import FindingDialog
+            self.finding_dlg = FindingDialog(self.ctl, self)
+        return self.finding_dlg
+
+    def add_finding(self, key, words="", sid=None):
+        """Write down something found on a page. words: what to quote from it."""
+        words = " ".join(words.split())
+        words = words if len(words) <= 600 else ""
+        sid = sid or self.last_subject or self.workspace("Analysis").findings.sid or self.ctl.findings.latest()
+        self.findings_dialog().add(sid, {"date": self.ctl.date_for(*key, words), "text": f"\u201c{words}\u201d" if words else "",
+                                                              "source": self.ctl.as_source(*key)})
+
+    def show_subject(self, sid, view=1):
+        analysis = self.workspace("Analysis")
+        self.show_workspace(2)
+        analysis.tabs.setCurrentWidget(analysis.findings)
+        analysis.findings.q.clear()
+        analysis.findings.show_subject(sid, view)
+        analysis.findings.mark_dirty()
+
+    def show_tag(self, tag):
+        """The pages with a tag, one after another."""
+        pages = self.ctl.pages_tagged(tag)
+        if pages:
+            self.open_page(pages, 0)
+        else:
+            self.toast.show_message(f"No page has the tag \u201c{tag}\u201d")
+
+    def write_about(self, name):
+        """The findings on a name: those there are, or a new subject linked to it."""
+        ctl = self.ctl
+        sid = next((s for s, d in ctl.subjects() if d["link"] and name.id in (n.id for n in ctl.linked_names(d["link"]))), None)
+        if sid is None:
+            there = ctl.subject(ctl.findings.find(name.label))
+            called = name.label if not there or not there["link"] else f"{name.label} ({KINDS.get(name.kind, 'other').lower()})"     # that one is about something else
+            sid = ctl.new_subject(called, name.kind, ctl.link_to(name))
+            if sid and not ctl.subject(sid)["link"]:             # there was one called this, not linked to anything yet
+                ctl.set_subject(sid, link=ctl.link_to(name))
+        if sid:
+            self.show_subject(sid, 0)
+
+    def show_name(self, kind, label):
+        """Show a name or a tag in Entities."""
+        analysis = self.workspace("Analysis")
+        self.show_workspace(2)
+        analysis.tabs.setCurrentWidget(analysis.names)
+        if not analysis.names.show_name(kind, label):
+            self.toast.show_message(f"No page was found that mentions {label}")
 
     def open_review(self, crop=False):
         self.show_workspace(1)
@@ -364,9 +418,10 @@ class MainWindow(QMainWindow):
             ask_item(self.ctl, self.ctl.sel, self)
 
     def _delete(self):
-        """Delete removes the selected pin when you are working with pins, otherwise discards the page. In Analysis no page is chosen, so
-        it does nothing there."""
+        """Delete removes the selected pin when you are working with pins, otherwise discards the page. In Analysis no page is chosen: there
+        it is only for the list of findings."""
         if self.current == 2:
+            self.workspace("Analysis").delete_key()
             return
         if self.current == 1:
             review = self.workspace("Review")
@@ -383,7 +438,10 @@ class MainWindow(QMainWindow):
     def _shortcuts(self):
         ctl = self.ctl
 
-        def key(seq, fn, typing_ok=False):
+        def key(seq, fn, typing_ok=False, page=False):
+            """page: it does something to the page chosen in Capture and Review, which cannot be seen in Analysis: there it does nothing."""
+            if page:
+                fn = (lambda act: lambda: act() if self.current != 2 else None)(fn)
             sc = QShortcut(QKeySequence(seq), self)
             sc.setContext(Qt.ShortcutContext.WindowShortcut)
             sc.setAutoRepeat(seq in ("Left", "Right"))            # Space or Del held a moment too long must not do it again
@@ -397,18 +455,18 @@ class MainWindow(QMainWindow):
                 ctl.primary()
             else:
                 ctl.take_photo()
-        key("Space", space)
-        key("P", lambda: ctl.toggle_pause() if ctl.eng.running else ctl.start_capture())
+        key("Space", space, page=True)
+        key("P", lambda: ctl.toggle_pause() if ctl.eng.running else ctl.start_capture(), page=True)
         key("R", lambda: (ctl.eng.cancel_retake(), ctl._emit_step(force=True)) if ctl.eng.retake and not ctl.problem
-            else ctl.retake(ctl.problem or ctl.sel))
-        key("K", lambda: ctl.keep(ctl.problem or ctl.sel))
+            else ctl.retake(ctl.problem or ctl.sel), page=True)
+        key("K", lambda: ctl.keep(ctl.problem or ctl.sel), page=True)
         key("Delete", self._delete)
-        key("N", lambda: ctl.next_issue())
-        key("Left", lambda: ctl.step_page(-1))
-        key("Right", lambda: ctl.step_page(1))
+        key("N", lambda: ctl.next_issue(), page=True)
+        key("Left", lambda: ctl.step_page(-1), page=True)
+        key("Right", lambda: ctl.step_page(1), page=True)
         key("Ctrl+F", self._find, typing_ok=True)
         key("H", ctl.cycle_highlight)
-        key("I", self._start_item)
+        key("I", self._start_item, page=True)
         key("Ctrl+Shift+C", self.copy_citation, typing_ok=True)
         key("Ctrl+E", ctl.export, typing_ok=True)
         key("F1", self.quick_start, typing_ok=True)
@@ -464,12 +522,16 @@ class MainWindow(QMainWindow):
                 return
         self.closing = False
         self.workspace("Review").notes.flush()          # anything typed in the last moment
+        self.workspace("Analysis").findings.flush()
         for w in (self.workspace("Review"), self.workspace("Capture"), self.page_dlg):
             if w:
                 w.text.flush()
         if self.page_dlg:
             self.page_dlg.notes.flush()
         if not self.ctl.save_waiting_notes() and not self._ask_notes():
+            e.ignore()
+            return
+        if self.finding_dlg and self.finding_dlg.isVisible() and not self.finding_dlg.close():       # last: it may drop what is typed there
             e.ignore()
             return
         self.ctl.cfg["window_geometry"] = bytes(self.saveGeometry().toBase64()).decode()

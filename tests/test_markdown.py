@@ -43,6 +43,13 @@ SAME = [                                                  # shown just as typed,
     "Total | 5 | 6",
     "```",
     "1) a\n3) b",
+    "* = wounded\n+ = killed\n- = missing",
+    "Pte Smith(*), Pte Jones(*) and *.* or _?_ (_) ** x",
+    "> 100 men killed\n>5 officers",
+    "+ 2 officers, 30 OR",
+    "# 4 Commando landed",
+    "Name\n_____\nRank ____",
+    "see https://example.com/a_b_c*d and _",
 ]
 
 
@@ -50,6 +57,24 @@ SAME = [                                                  # shown just as typed,
 @pytest.mark.parametrize("only_words", [False, True])
 def test_what_only_looks_like_markdown_is_left_alone(text, only_words):
     assert shown(text, only_words) == [t.rstrip() for t in text.split("\n")]
+
+
+def test_bold_and_italics_in_all_the_usual_places():
+    text = "**Smith** (*perhaps*) \u201c*him*\u201d, _so_; ***both*** and **bold with *it* in**. *[link](https://x.y/a_b)* **5 June**"
+    assert shown(text) == ["Smith (perhaps) \u201chim\u201d, so; both and bold with it in. link 5 June"] == shown(text, True)
+    assert shown("## 1944\n> said *he*") == ["1944", "said he"]
+
+
+def test_a_click_puts_the_cursor_where_it_was():
+    from ui.widgets.markdown import same_place
+    typed = "\n\n".join(f"**Para {i}** same words, *then* [link](https://example.com/{i}) end" for i in range(40))
+    views = "\n".join(f"Para {i} same words, then link end" for i in range(40))
+    for i in (0, 3, 27):
+        at = same_place(views, views.index(f"Para {i} "), typed)
+        assert typed[at:].startswith(f"Para {i}**")
+        at = same_place(views, views.index(f"Para {i} ") + len(f"Para {i} same wo"), typed)
+        assert typed[at:].startswith("rds, *then*") and typed[:at].count("\n\n") == i
+    assert same_place("abc", 3, "**abc**") == 7 and same_place("", 0, "") == 0
 
 
 def test_a_line_of_dashes_makes_no_heading_and_hides_nothing():
@@ -102,13 +127,13 @@ def _html(text):
 def test_no_words_or_figures_ever_go_missing():
     """Notes made up of the bits that trip Markdown up: every word and figure is still there, in order, and so is every line."""
     rnd = random.Random(7)
-    bits = ["Smith", "1944", "12.", "1.", "2.", "3)", "4/5/44", "-", "--", "---", "+", "=", "===", "#", "##", "#5", "|", ">", "5*6", "a_b_c", "(?)", "[1]:",
+    bits = ["Smith", "1944", "12.", "1.", "2.", "3)", "4/5/44", "-", "--", "---", "+", "*", "_", "**", "(*)", "____", "=", "===", "#", "##", "#5", "|", ">", "5*6", "a_b_c", "(?)", "[1]:",
             "[y]", "]", "[", "(", ")", "\\", "C:\\x", "&amp;", "~", ":", ";", "!", "?", "  ", "    ", "\t", "\n", "\n", "\n", "\n\n", "Bari", "\u00a3", "<b>", "</i>"]
     for _ in range(1500):
         text = "".join(rnd.choice(bits) + rnd.choice(["", " ", " "]) for _k in range(rnd.randint(1, 14)))
         for only_words in (False, True):
             got = " ".join(shown(text, only_words))
-            assert re.findall(r"\w+", got) == re.findall(r"\w+", text), (text, mdtext.prepare(text), got)
+            assert re.findall(r"[^\W_]+", got) == re.findall(r"[^\W_]+", text), (text, mdtext.prepare(text), got)
 
 
 def open_notes(panel):

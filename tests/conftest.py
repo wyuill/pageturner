@@ -34,6 +34,20 @@ def cfg(tmp_path):
     return c
 
 
+@pytest.fixture
+def held(monkeypatch):
+    """held["on"] = True: the notes file cannot be written, as while OneDrive is copying it."""
+    import own_files
+    state, real = {"on": False}, own_files.replace_file
+
+    def replace(a, b, tries=6):
+        if state["on"]:
+            raise PermissionError("held by another program")
+        real(a, b, tries)
+    monkeypatch.setattr(own_files, "replace_file", replace)
+    return state
+
+
 # ---------------------------------------------------------------- the real window, offscreen
 _edges = {}
 

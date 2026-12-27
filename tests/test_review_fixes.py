@@ -98,7 +98,7 @@ def test_notes_that_cannot_be_read_are_never_written_over(cfg, monkeypatch):
     import own_files
     own_files._cache.clear()
     with monkeypatch.context() as m:
-        m.setattr(NotesStore, "_read", staticmethod(lambda p: (_ for _ in ()).throw(PermissionError("in use"))))
+        m.setattr(NotesStore, "_read", staticmethod(lambda p, tries=4: (_ for _ in ()).throw(PermissionError("in use"))))
         s.update("P", "b", 2, note="new")
     assert s.path("P").read_bytes() == before and any("NOT saved" in t for t in said)
     assert s.entry("P", "a")["note"] == "precious"

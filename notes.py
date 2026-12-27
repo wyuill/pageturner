@@ -31,7 +31,8 @@ def page_uid(base, prefix, n, create=True):
 
 
 def _blank():
-    return {"version": 1, "pages": {}, "text": {}, "items": [], "words": [], "settings": {}, "rejected_covers": [], "discarded": {}}
+    return {"version": 1, "pages": {}, "text": {}, "items": [], "words": [], "settings": {}, "rejected_covers": [], "discarded": {},
+            "joined": {}}               # {id of a page that became part of another: the id of that one}
 
 
 def clean_tags(tags):
@@ -198,6 +199,7 @@ class NotesStore(OwnFiles):
         if uid in items and into in items:               # two items cannot start on one page: keep the title of the second
             self.update(prefix, into, n, note="\n\n".join(t for t in (self.entry(prefix, into)["note"], f"Item: {items[uid]}") if t))
         with self.edit(prefix) as d:
+            d["joined"][uid] = into                      # findings that have it as their source go by this
             d["pages"].pop(uid, None)
             text = d["text"].pop(uid, None) or {}
             if text:

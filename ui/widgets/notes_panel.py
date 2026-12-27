@@ -156,7 +156,7 @@ class NotesPanel(QWidget):
                 if now != text:                          # the same text put in again would lose Ctrl+Z
                     (box.setPlainText if box is self.note else box.setText)(text)
         self.completer.setModel(None)
-        self.completer.setModel(QStringListModel(self.ctl.notes.all_tags(), self.completer))
+        self.completer.setModel(QStringListModel(self.ctl.all_tags(), self.completer))
         current = self._current_pin()
         self.pins.clear()
         for k, p in enumerate(e["pins"], 1):

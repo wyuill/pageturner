@@ -44,9 +44,10 @@ def own_work(base, prefix):
 
 
 def shared_work(base):
-    """What you have added that is about every piece: names you corrected or combined."""
-    f = Path(base) / "_names" / "_corrections.json"
-    return [f] if f.exists() else []
+    """What you have added that is about every piece: names you corrected or combined, and your findings (not the copies of
+    them to read, which are made again whenever they are needed)."""
+    f, found = Path(base) / "_names" / "_corrections.json", Path(base) / "_findings"
+    return ([f] if f.exists() else []) + sorted(found.glob("*.json"))
 
 
 def wanted(base, backup, prefix):

@@ -8,24 +8,31 @@ import re
 LINE = "\u2028"                                          # a new line within a paragraph, for places where Qt would start a new list item
 GAP = "\u00a0"
 _FENCE = re.compile(r"\s{0,3}(```+|~~~+)")
-_RULE = re.compile(r"\s*([-_*])\1{2,}\s*$")
+_RULE = re.compile(r"\s*([-*])\1{2,}\s*$")            # not ____, which is a blank to be filled in
+_BLANK = re.compile(r"\s*_+\s*$")
+_MARKS = re.compile(r"\\.|\*+|(?<!\w)_+|_+(?!\w)")        # what could start or end bold or italics
 _UNDERLINE = re.compile(r"\s*(-{1,2}|=+)\s*$")           # under a line of text these would make a heading of it
 _TICK = re.compile(r"\[[ xX]\] ")
-_HEADING = re.compile(r"\s{0,3}#{1,6}\s+\S")
-_ITEM = re.compile(r"(\s*)(?:([-+*])|(\d{1,9})([.)]))(\s+)(\S.*)$")
+_HEADING = re.compile(r"\s{0,3}(#\s+(?!\d)|#{2,6}\s+)\S")    # "# 4 Commando" is number 4
+_QUOTE = re.compile(r"\s*>(?!\s*[\d=])")                  # "> 100 men" is more than
+_ITEM = re.compile(r"(\s*)(?:([-*])(?!\s+=)|(\d{1,9})([.)]))(\s+)(\S.*)$")      # "+ 2 officers" is a sum, "* = wounded" a key
 _FIGURE_NEXT = re.compile(r"\d+\s*[./)]")                # "1. 4. 44" is a date, not the first of a list
 _TABLE_LINE = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$|\s*\|\s*:?-+:?\s*\|\s*$")
-_CODE = re.compile(r"(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+_CODE = re.compile(r"(`+)(?!`)(.+?)(?<!`)\1(?!`)|https?://[^\s<>()\[\]\"\u201d]+")      # and web addresses, left as they are
+_KEPT = re.compile("[\ue000-\uf8ff]")
 ESCAPABLE = "*_#[]()~`>+-.!|"
 
 
 def _words(text):
     """The text within a line, with what is not Markdown marked to be shown as typed."""
-    out, at = [], 0
-    for m in _CODE.finditer(text):
-        out += [_safe(text[at:m.start()]), m.group()]
-        at = m.end()
-    return "".join(out) + _safe(text[at:])
+    kept = []                                            # code and web addresses: a letter no one types stands in for each meanwhile
+
+    def keep(m):
+        kept.append(m.group())
+        return chr(0xE000 + len(kept) - 1)
+    if _KEPT.search(text):
+        return _safe(text)
+    return _KEPT.sub(lambda m: kept[ord(m.group()) - 0xE000], _safe(_CODE.sub(keep, text)))
 
 
 def _safe(t):
@@ -34,12 +41,33 @@ def _safe(t):
         before, after = t[i - 1:i], t[i + 1:i + 2]
         return "\\" if after and after in ESCAPABLE and not re.match(r"[\w:\\]", before) else "\\\\"
     t = re.sub(r"\\", slash, t)
-    t = re.sub(r"(?<=\w)\*(?=\w)", r"\\*", t)            # 5*6*7
+    t = _emphasis(t)
     t = re.sub(r"(?<![~\\])~(?!~)", r"\\~", t)           # ~1944; only ~~ strikes out
     t = re.sub(r"&(?=#?\w+;)", r"\\&", t)
     t = re.sub(r"!(?=\[)", r"\\!", t)                    # no pictures: nothing is fetched because of what a note says
     # brackets are only for links: "[1]: WO 169" would be left out altogether, and "[sic](?)" would lose its question mark
-    return re.sub(r"(?<!\\)\[(?![^\[\]]*\]\((https?://|mailto:))", r"\\[", t, flags=re.I)
+    return re.sub(r"(?<!\\)\[(?![^\[\]]*\]\((mailto:|[\ue000-\uf8ff]))", r"\\[", t, flags=re.I)
+
+
+def _emphasis(t):
+    """Mark every * and _ that is not one of a pair round some words: "5*6", "Smith(*)", "*.*", "Jones*"."""
+    marks, pairs, waiting = [m for m in _MARKS.finditer(t) if m[0][0] != "\\"], set(), []
+    for m in marks:
+        before, after = t[m.start() - 1:m.start()], t[m.end():m.end() + 1]
+        if len(m[0]) > 3:
+            continue
+        ends = before and not before.isspace() and not re.match(r"\w", after)
+        begin = next((k for k in range(len(waiting) - 1, -1, -1) if waiting[k][0] == m[0]), None) if ends else None
+        if begin is not None and re.search(r"[^\W_]", t[waiting[begin].end():m.start()]):
+            pairs |= {waiting[begin].start(), m.start()}
+            del waiting[begin:]
+        elif after and not after.isspace() and not re.match(r"\w", before) and re.match(r"[^\W_]|[\"'\u2018\u201c(\[\u00a3*_\\\ue000-\uf8ff]", after):
+            waiting.append(m)
+    out, at = [], 0
+    for m in marks:
+        out += [t[at:m.start()], m[0] if m.start() in pairs else "".join("\\" + c for c in m[0])]
+        at = m.end()
+    return "".join(out) + t[at:]
 
 
 def _indent(line):
@@ -96,7 +124,7 @@ def prepare(text):
             out += [re.sub(r"(\s)(#+)$", r"\1\\\2", _words(line.strip())), ""]
             in_list, runs = False, {}
             continue
-        if line.lstrip().startswith(">"):
+        if _QUOTE.match(line):
             if out and out[-1].strip() and not out[-1].startswith(">"):
                 out.append("")
             quoted = line.lstrip()[1:].strip()
@@ -138,7 +166,7 @@ def inline(text):
         t = _words(line.rstrip())
         lead = len(t) - len(t.lstrip())
         gap, t = GAP * len(t[:lead].expandtabs(4)), t[lead:]
-        if _RULE.match(t) or _UNDERLINE.match(t) or _TABLE_LINE.match(t):
+        if _RULE.match(t) or _BLANK.match(t) or _UNDERLINE.match(t) or _TABLE_LINE.match(t):
             t = re.sub(r"([-_*=|])", r"\\\1", t.replace("\\", ""))
         elif re.match(r"([-+*]|#{1,6})(\s|$)|>|```|~~~", t):
             t = "\\" + t

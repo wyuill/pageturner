@@ -1,7 +1,7 @@
 """Analysis: tools that work on the text of the pages that have been read.
 
 Tabs: Search (and every date, in order) · Matches (every word-list match in its sentence) · Full text · Entities and Network
-(names_tabs.py) · Translation (translation_tab.py). Every list shows a thumbnail beside each page; click it (or the page name) to open the
+(names_tabs.py) · Translation (translation_tab.py) · Findings (findings_tab.py). Every list shows a thumbnail beside each page; click it (or the page name) to open the
 page big with its text, and move to the pages before and after. Under each row: copy its text, tag its page, cite it.
 
 To add a tool: write a QWidget with an optional refresh() and add it in AnalysisWorkspace.__init__."""
@@ -153,7 +153,7 @@ class _Tab(QWidget):
         self.list.open_link.connect(self._open)
         self.lay.addWidget(self.list, 1)
         self.keys, self.links, self.extra = [], [], {}
-        self.texts = {}                      # link number -> a function giving the text to copy
+        self.texts, self.quotes = {}, {}     # link number -> a function giving the text to copy, and the words to quote
         self.dirty, self.again = True, False
 
     def mark_dirty(self):
@@ -179,12 +179,14 @@ class _Tab(QWidget):
 
     # ------------------------------------------------------------ rows
     def start_rows(self):
-        self.keys, self.links, self.extra, self.texts = [], [], {}, {}
+        self.keys, self.links, self.extra, self.texts, self.quotes = [], [], {}, {}, {}
 
-    def add_link(self, key, focus=-1, text=None):
-        """A new row for a page: its link number. text() gives what "Copy text" copies."""
+    def add_link(self, key, focus=-1, text=None, quote=None):
+        """A new row for a page: its link number. text() gives what "Copy text" copies. quote() gives the words of the page itself that a
+        finding could quote: nothing for a row that is about a tag, a note of yours or a whole page."""
         i = len(self.links)
         self.links.append((key, focus))
+        self.quotes[i] = quote or (lambda: "")
         self.texts[i] = text or (lambda: plain_text(pg) if (pg := self.ctl.hub.get(*key)) else "")
         return i
 
@@ -194,9 +196,13 @@ class _Tab(QWidget):
         tags = "".join(f" <span style='background:{theme.PANEL2}'>&nbsp;{html.escape(t)}&nbsp;</span>" for t in self.ctl.tags_of(*key))
         style = f"style='text-decoration:none; color:{theme.GOLD}'"
         acts = " &nbsp;&nbsp; ".join(f"<a href='{k}:{i}' {style}>{label}</a>" for k, label in
-                                     (("copy", "Copy text"), ("tag", "Tag\u2026"), ("cite", "Cite")))
+                                     (("copy", "Copy text"), ("tag", "Tag\u2026"), ("cite", "Cite"), ("find", "Add to findings\u2026"), *self.row_links()))
         return row(self.list.thumb(self.ctl.page_ref(*key), f"open:{i}"),
                    f"{content}<div style='font-size:11pt; margin-top:5px'>{acts}{' &nbsp;&nbsp; ' + tags if tags else ''}</div>")
+
+    def row_links(self):
+        """More to do with a page than every list has: [(what _open is given, words)]."""
+        return ()
 
     def _open(self, link):
         what, _, i = link.partition(":")
@@ -210,6 +216,8 @@ class _Tab(QWidget):
         elif what == "cite":
             text = self.ctl.citation_for([key[1]], key[0])
             self._copy(text, f"Copied: {text}")
+        elif what == "find":
+            self.main.add_finding(key, self.quotes[int(i)](), getattr(self, "sid", None))
         elif what == "tag":
             self.tag_menu(key).exec(QCursor.pos())
 
@@ -223,7 +231,7 @@ class _Tab(QWidget):
         m = QMenu(self)
         m.addAction("New tag\u2026", lambda: self._new_tag(key))
         m.addSeparator()
-        for t in self.ctl.notes.all_tags():
+        for t in self.ctl.all_tags():
             a = m.addAction(t)
             a.setCheckable(True)
             on = t.lower() in (x.lower() for x in have)
@@ -417,7 +425,8 @@ class SearchTab(_Tab):
                 self.extra[key] = []
             lines = self.lines_of[key]
             self.extra[key].append({"box": span_box(lines[line], a, b), "strength": "SEARCH"})
-            i = self.add_link(key, text=lambda lines=lines, line=line, a=a, b=b: "".join(sentence_context(lines, line, a, b)))
+            says = partial(self._said, lines, line, a, b)
+            i = self.add_link(key, text=says, quote=says)
             out.append(partial(self._date_row, i, d, lines, line, a, b, assumed))
         if not self.found:
             said = f"{SEARCHES} No dates have been found on them yet."
@@ -428,6 +437,10 @@ class SearchTab(_Tab):
                 " A date without a year is listed only if the page gives one year; check them against the photo."
         self.info.setText(said)
         self.list.show_rows(out, keep=self.again)
+
+    @staticmethod
+    def _said(lines, line, a, b):
+        return "".join(sentence_context(lines, line, a, b))
 
     def _date_row(self, i, d, lines, line, a, b, assumed):
         prefix, n = self.links[i][0]
@@ -473,7 +486,7 @@ class SearchTab(_Tab):
             self.keys.append(key)
             self.extra[key] = [b for b in r["boxes"] if any(b["box"])]        # notes have no place on the photo
             line = r["line"]
-            i = self.add_link(key, text=lambda line=line: line)
+            i = self.add_link(key, text=lambda line=line: line, quote=None if r["source"] in ADDED or r["source"] == "tag" else lambda line=line: line)
             k = line.lower().find(q.lower())
             text = mark(line, k, k + len(q)) if k >= 0 else html.escape(line)
             tag = "" if r["tag"] == "exact" else f" <span style='color:{theme.MUTED}'>({'mentions' if r.get('meant') else 'similar'}: {html.escape(r['tag'])})</span>"
@@ -571,7 +584,7 @@ class MatchesTab(_Tab):
             self.keys.append(key)
             for hi, h in hits:
                 total += 1
-                out.append(partial(self._match_row, self.add_link(key, hi, partial(self._sentence, pg, h)), pg, h))
+                out.append(partial(self._match_row, self.add_link(key, hi, *[partial(self._sentence, pg, h)] * 2), pg, h))
         self.info.setText((f"{total} match{'es' if total != 1 else ''} on {npages} page{'s' if npages != 1 else ''}."
                            if total else "No matches yet.") + " Click a page to see it with its text; the match is outlined."
                           + ("" if ctl.hub.is_loaded("") else " Still loading the text saved earlier\u2026"))
@@ -691,20 +704,24 @@ class AnalysisWorkspace(Workspace):
         self.tabs.addTab(self.search, icons.icon("search", checked_color=theme.TEXT), "Search")
         self.tabs.addTab(self.matches, icons.icon("star", checked_color=theme.TEXT), "Matches")
         self.tabs.addTab(self.full, icons.icon("text", checked_color=theme.TEXT), "Full text")
-        from ui.workspaces.names_tabs import NamesTab, NetworkTab       # here, as they build on _Tab above
+        from ui.workspaces.findings_tab import FindingsTab              # here, as they build on _Tab above
+        from ui.workspaces.names_tabs import NamesTab, NetworkTab
         from ui.workspaces.translation_tab import TranslationTab
         self.names = NamesTab(ctl, main)
         self.network = NetworkTab(ctl, main)
         self.translation = TranslationTab(ctl, main)
+        self.findings = FindingsTab(ctl, main)
         self.tabs.addTab(self.names, icons.icon("lines", checked_color=theme.TEXT), "Entities")
         self.tabs.addTab(self.network, icons.icon("network", checked_color=theme.TEXT), "Network")
         self.tabs.addTab(self.translation, icons.icon("sync", checked_color=theme.TEXT), "Translation")
+        self.tabs.addTab(self.findings, icons.icon("findings", checked_color=theme.TEXT), "Findings")
         for tab, tip in ((self.search, "Find words in the text of the pages, and every date written on them, in order"),
                          (self.matches, "Every word-list match, in the sentence it was found in"),
                          (self.full, "All the text of this piece, page by page"),
                          (self.names, "People, places, organisations and dates found on the pages, with their different spellings together, and your tags"),
                          (self.network, "Which names join which documents, as a picture"),
-                         (self.translation, "A page's text beside its English translation")):
+                         (self.translation, "A page's text beside its English translation"),
+                         (self.findings, "What you have found out about a person, a place, a period or anything else, with its sources")):
             self.tabs.setTabToolTip(self.tabs.indexOf(tab), tip)
         root.addWidget(self.tabs)
         self._dirty = QTimer(self, singleShot=True, interval=800, timeout=self._refresh_lists)
@@ -722,6 +739,10 @@ class AnalysisWorkspace(Workspace):
     def activated(self):
         if self.tabs.currentWidget() is self.search:
             self.search.focus_box()
+
+    def delete_key(self):
+        if self.tabs.currentWidget() is self.findings:
+            self.findings.delete_key()
 
     def find(self):
         self.tabs.setCurrentWidget(self.search)

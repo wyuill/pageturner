@@ -49,7 +49,7 @@ def mention_rows(tab, name, only=None):
         pg = ctl.hub.get(*key) or {"ocr": {"lines": []}}     # a page can be tagged before it is read
         if only and not only(*key):
             continue
-        body, plain = [], []
+        body, plain, quotes = [], [], []
         for _p, _n, where, li, a, b, text in mentions:
             if where == "tag":
                 plain.append(text)
@@ -62,10 +62,11 @@ def mention_rows(tab, name, only=None):
             before, match, after = sentence_context(lines, li, a, b)
             deep = f" <span style='color:{theme.MUTED}'>(\u25c6 deep read: check the photo)</span>" if where == "deep" and not lines[li].get("edited") else ""
             plain.append(before + match + after)
+            quotes.append((before + match + after).strip())
             body.append(f"{html.escape(before)}<b>{html.escape(match)}</b>{html.escape(after)}{deep}")
         if body:
             tab.keys.append(key)
-            i = tab.add_link(key, text=lambda plain=plain: "\n".join(plain))
+            i = tab.add_link(key, text=lambda plain=plain: "\n".join(plain), quote=lambda quotes=quotes: " \u2026 ".join(dict.fromkeys(quotes)))
             out.append(partial(tab.page_row, i, f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(ctl, key[0])}Page {key[1]}</b></a>"
                                "<br>" + "<br>".join(body)))
     tab.list.show_rows(out, keep=tab.again)
@@ -133,6 +134,8 @@ class _NamesBase(_Tab):
             return
         keys = entities.form_keys(name, fixes)
         m = QMenu(self)
+        m.addAction("Write up findings on this\u2026", lambda: self.main.write_about(name))
+        m.addSeparator()
         m.addAction("Combine with another\u2026", lambda: self.join([name]))
         for kind, word in (("person", "a person"), ("place", "a place"), ("org", "an organisation")):
             if kind != name.kind:
@@ -376,6 +379,19 @@ class NamesTab(_NamesBase):
         self.all.toggled.connect(lambda _b: self.refresh())
         self.doubtful.toggled.connect(lambda _b: self.refresh())
         self.table.itemSelectionChanged.connect(self._pick)
+
+    def show_name(self, kind, label):
+        """List just this name, and where it is."""
+        self.kind.setCurrentIndex(max(0, self.kind.findData(kind)))
+        self.all.setChecked(True)
+        self.q.setText(label)
+        self.refresh()
+        self._t.stop()
+        from places import fold
+        row = next((i for i, (n, _p) in enumerate(self.shown) if fold(n.label) == fold(label)), 0)
+        if self.shown:
+            self.table.selectRow(row)
+        return bool(self.shown)
 
     def _wanted(self):
         """[(name, {(piece, page): mentions})] to list."""
