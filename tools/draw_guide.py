@@ -173,10 +173,11 @@ def main():
 
     win.show_workspace(2)
     ana.search.q.setText("Smith")
-    save("app-5-search.png", win, [(ana.search.q, "end"), (ana.search.fuzzy, "top"), (ana.search.all, "top"), (ana.search.meaning, "left")])
-    ana.tabs.setCurrentWidget(ana.dates)
+    save("app-5-search.png", win, [(ana.search.q, "end"), (ana.search.fuzzy, "top"), (ana.search.all, "top"), (ana.search.meaning, "top"),
+                                     (ana.search.how, "top")])
+    ana.tabs.setCurrentWidget(ana.matches)
     tabs = ana.tabs.tabBar()
-    marks = [(QRect(tabs.mapTo(win, tabs.tabRect(i).topLeft()), tabs.tabRect(i).size()), "top") for i in (1, 3, 4, 6)]
+    marks = [(QRect(tabs.mapTo(win, tabs.tabRect(i).topLeft()), tabs.tabRect(i).size()), "top") for i in (1, 3, 4, 5)]
     save("app-6-lists.png", win, marks)
 
     s = SettingsDialog(ctl, win)

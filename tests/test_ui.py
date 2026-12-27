@@ -170,10 +170,11 @@ def test_dates_tab_lists_and_opens(window):
     ctl.hub.add("BOOK", 1, photo, {"lines": [{"text": "Moved on 6 June 1944.", "box": [0.1, 0.1, 0.9, 0.2], "conf": 0.9}]})
     win.show_workspace(2)
     analysis = win.workspace("Analysis")
-    analysis.tabs.setCurrentWidget(analysis.dates)
-    analysis.dates.refresh()
-    assert "6 June 1944" in analysis.dates.list.toPlainText() and analysis.dates.keys == [("BOOK", 1)]
-    analysis.dates._open("open:0")
+    analysis.search.q.clear()                       # no word: every date, in order
+    analysis.tabs.setCurrentWidget(analysis.search)
+    analysis.search.refresh()
+    assert "6 June 1944" in analysis.search.list.toPlainText() and analysis.search.keys == [("BOOK", 1)]
+    analysis.search._open("open:0")
     assert win.page_dlg.isVisible() and win.page_dlg.keys == [("BOOK", 1)]
     win.page_dlg.close()
 

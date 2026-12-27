@@ -147,14 +147,15 @@ The documents in the pictures are made up.
 2. Also find similar spellings, such as Smith and Smyth.
 3. Search every piece you have photographed, not just this one.
 4. Search by meaning: *Apulia* also finds Bari, and *March 1945* also finds 12.3.45.
+5. Choose a year, or before, after and between two dates. Leave the word out to see every date, in order.
 
 ### Analysis: See what is in the piece
 
 ![See what is in the piece](assets/guide/app-6-lists.png)
 
 1. **Matches**: every word on your word list, in its sentence.
-2. **Dates**: every date on the pages, in order. Choose a year, or before, after and between.
-3. **Entities**: the people, places and organisations named. **Network** shows which documents they join.
+2. **Entities**: the people, places and organisations named, however they are spelled.
+3. **Network**: which documents those names join, as a picture.
 4. **Translation**: French and German pages beside their English.
 
 ### Settings: Settings worth knowing about

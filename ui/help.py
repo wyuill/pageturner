@@ -284,15 +284,16 @@ words are yours and not on the page.
 <b>Apulia</b> also finds Bari, <b>March 1945</b> also finds 12.3.45, <b>Leghorn</b> also finds Livorno. The two sliders widen it:
 with <i>Places</i> at Region, <b>Bari</b> finds everywhere in Apulia; with <i>Dates</i> at <i>within a month</i>, <b>12 March 1945</b> finds
 9 February to 12 April.</td></tr>
+<tr><td><b>Search</b>: dates</td><td>With no word typed, Search lists every date written on the pages, in date order. Beside the box, change <b>Any date</b> to a year, or
+<i>On</i>, <i>Before</i>, <i>On or before</i>, <i>After</i>, <i>On or after</i>, <i>Between</i> or <i>Around</i>, and type a day, a month or a year (6 June 1944,
+6/6/44, June 1944, 1944). Type a word as well to find it only on pages with a date in that time.
+A month or year counts as all of it, <i>Between</i> includes both ends, and either end can be left empty. A page that says only
+&ldquo;June 1944&rdquo; may or may not be before 6 June: tick <b>Include uncertain</b> to count those too.
+Day before month. A date without a year (12 Mar) is counted
+only where the page gives exactly one year elsewhere, and is marked as assumed; so a date missing here may still be in the diary. Read errors happen, so check against the photo.</td></tr>
 <tr><td><b>Matches</b></td><td>Every word-list match, shown in the sentence it was found in, with a picture of the page. Press <b>All terms</b> to tick just
 the ones you want to see.</td></tr>
 <tr><td><b>Full text</b></td><td>All the text of the piece, page by page. <i>Save as text file</i> writes it to one file.</td></tr>
-<tr><td><b>Dates</b></td><td>Every date written on the pages, in date order. Under <b>Show</b> choose a year, or <i>On</i>, <i>Before</i>,
-<i>On or before</i>, <i>After</i>, <i>On or after</i>, <i>Between</i> or <i>Around</i>, and type a day, a month or a year (6 June 1944, 6/6/44, June 1944, 1944).
-A month or year counts as all of it, <i>Between</i> includes both ends, and either end can be left empty. A page that says only
-&ldquo;June 1944&rdquo; may or may not be before 6 June: tick <b>Include uncertain</b> to see those too.
-Day before month. A date without a year (12 Mar) is listed
-only where the page gives exactly one year elsewhere, and is marked as assumed; so a date missing here may still be in the diary. Read errors happen, so check against the photo.</td></tr>
 <tr><td><b>Entities</b></td><td>The people, places, organisations and dates found on the pages, with their different spellings put
 together, and your tags. Click one to see every mention.</td></tr>
 <tr><td><b>Network</b></td><td>Which names join which documents, as a picture.</td></tr>

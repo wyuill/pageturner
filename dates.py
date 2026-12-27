@@ -70,7 +70,7 @@ def find_dates(text):
 _FIGURE = re.compile(r"\d")                              # most lines have no figure in them, so no date
 
 
-@lru_cache(maxsize=1 << 15)                              # the same lines are looked at each time the Dates tab is shown
+@lru_cache(maxsize=1 << 17)                              # the same lines are looked at each time the dates are listed
 def _find_dates(text):
     text = _DASH_BETWEEN_DATES.sub(lambda m: " " * len(m.group()), text)     # "1.4.44-30.4.44" and "31 Dec 44/1 Jan 45" are two dates
     out, taken = [], []
@@ -136,8 +136,8 @@ def parse(text):
     return (*span(key), label(key)) if key else None
 
 
-# the ways to choose dates in the Dates tab
-FILTERS = (("all", "All dates"), ("year", "In the year"), ("on", "On"), ("before", "Before"), ("until", "On or before"), ("after", "After"),
+# the ways to choose dates in the Search tab
+FILTERS = (("all", "Any date"), ("year", "In the year"), ("on", "On"), ("before", "Before"), ("until", "On or before"), ("after", "After"),
            ("from", "On or after"), ("between", "Between"), ("around", "Around"))
 EVER = (1, date.max.toordinal())
 

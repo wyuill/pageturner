@@ -1,4 +1,4 @@
-"""Combining names that are the same thing, words that mean the same, and the filters of the Dates tab."""
+"""Combining names that are the same thing, words that mean the same, and choosing dates in the Search tab."""
 from datetime import date
 
 import pytest
@@ -96,11 +96,11 @@ def test_ways_to_choose_dates():
     assert dates.might((1944, 6, 0), *dates.window("before", sixth)) and not dates.might((1944, 6, 0), *june[:2])
 
 
-def test_dates_tab_filters(window):
+def test_every_date_in_order_when_no_word_is_typed(window):
     app, ctl, win = window
     for n, text in {1: "3 May 1944 and 6 June 1944", 2: "June 1944", 3: "20 June 1944 and 2 January 1945"}.items():
         ctl.hub.add("BOOK", n, ctl.pages[n]["path"], page(text)["ocr"])
-    tab = open_tab(win, "dates")
+    tab = open_tab(win, "search")
 
     def shown(how, one="", two=""):
         tab.how.setCurrentIndex(tab.how.findData(how))
@@ -127,6 +127,35 @@ def test_dates_tab_filters(window):
     assert len(tab.links) == 1
     tab.refresh()                                                    # pages read meanwhile: the choice stays
     assert tab.year.currentData() == 1945 and len(tab.links) == 1
+
+
+def test_a_word_and_a_time_together(window):
+    app, ctl, win = window
+    for n, text in {1: "Smith, 3 May 1944 and 6 June 1944", 2: "Smith, June 1944", 3: "Smith, no day given", 4: "Jones, 6 June 1944"}.items():
+        ctl.hub.add("BOOK", n, ctl.pages[n]["path"] if n in ctl.pages else ctl.pages[1]["path"], page(text)["ocr"])
+    tab = open_tab(win, "search")
+    tab.meaning.setChecked(False)
+
+    def shown(q, how, one=""):
+        tab.q.setText(q)
+        tab.how.setCurrentIndex(tab.how.findData(how))
+        tab.one.setText(one)
+        tab._show()
+        return [n for _p, n in tab.keys]
+    assert shown("Smith", "all") == [1, 2, 3] and "with a date" not in tab.info.text()
+    assert shown("Smith", "on", "June 1944") == [1, 2] and "found in 3 pages with a date in this time" in tab.info.text()
+    assert "6 June 1944" in tab.list.toPlainText()
+    assert shown("Smith", "on") == [1, 2, 3]                         # nothing typed for the date yet: nothing left out
+    assert shown("Smith", "before", "6 June 1944") == [1] and "1 more page gives only a month" in tab.info.text()
+    tab.maybe.setChecked(True)
+    assert tab.keys == [("BOOK", 1), ("BOOK", 2)] and "more page" not in tab.info.text()
+    tab.maybe.setChecked(False)
+    assert shown("Smith", "on", "junk") == [] and "junk" in tab.info.text()
+    assert shown("", "on", "junk") == [] and shown("", "on", "6 June 1944") == [1, 4]
+    # a page read meanwhile is counted once the lists are told of it, whether or not a word is typed
+    ctl.hub.add("BOOK", 3, ctl.pages[3]["path"], page("Smith, 6 June 1944")["ocr"])
+    tab.mark_dirty()
+    assert [n for _p, n in tab.keys] == [1, 3, 4] and shown("Smith", "on", "6 June 1944") == [1, 3]
 
 
 def test_join_names_in_the_window(window, monkeypatch):
