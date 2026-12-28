@@ -370,7 +370,7 @@ tagged count as mentions. The tag on the page is not changed.</p>
 <b>Include deep-read only</b>.</p>
 <h3>Network</h3>
 <p>White pages are documents. Each kind of name has its own colour and shape: people are circles, places diamonds, organisations
-squares, dates triangles, your tags luggage labels. Your tags are shown first, then the names mentioned most. A <b>bigger</b> shape is mentioned more often, and a <b>thicker</b> line means more mentions in that
+squares, dates triangles, your tags luggage labels. All your tags are shown, then the names mentioned most. A <b>bigger</b> shape is mentioned more often, and a <b>thicker</b> line means more mentions in that
 document. Click a shape to see what it joins and every mention of it. Scroll to zoom, drag to move.</p>
 <ul>
 <li><b>Places</b> and <b>Dates</b> sliders: how near two must be to count as the same. At <i>Region</i>, Bari and Brindisi are
@@ -380,7 +380,7 @@ to within a week, a month, 3 months and a year. This is the time between them, n
 1944 and 5 January 1945 go together, and no group covers more than a month. The dates it covers are its name.</li>
 <li><b>By</b>: what counts as one document: pieces, the items you marked in Review, or single pages.</li>
 <li><b>Joined to each other</b>: a thicker line means more pages with both names on them.</li>
-<li><b>Only names in 2 or more documents</b>: untick it to see names that join nothing.</li>
+<li><b>Only names in 2 or more documents</b>: untick it to see names that join nothing. Your tags always show, even in one document.</li>
 </ul>
 <h3>Translation</h3>
 <p>Translate a page where you read it, in the <b>Translation</b> tab beside its text in Review, or here with the two languages side by side. In Settings, Entities and
