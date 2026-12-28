@@ -554,13 +554,13 @@ class NetworkTab(_NamesBase):
         self.many.setValue(5)
         self.many.setFixedWidth(110)
         self.many.setAccessibleName("How many names to show")
-        self.many.setToolTip("How many names to show: your tags, then the most mentioned")
+        self.many.setToolTip("How many names to show: all your tags, then the most mentioned")
         self.many.valueChanged.connect(lambda _v: self._soon())
         second.addWidget(self.many_l)
         second.addWidget(self.many)
         self.shared = QCheckBox("Only names in 2 or more documents")
         self.shared.setChecked(True)
-        self.shared.setToolTip("Names that join documents together. Untick to show every name.")
+        self.shared.setToolTip("Names that join documents together, and all your tags. Untick to show every name.")
         self.doubtful = QCheckBox("Include deep-read only")
         self.doubtful.setToolTip(DOUBTFUL_TIP)
         for w in (self.shared, self.doubtful):
@@ -652,6 +652,8 @@ class NetworkTab(_NamesBase):
         else:
             said += " Bigger = mentioned more often; thicker line = " + ("more pages with both." if together else "mentioned more often there.") \
                 + " Click a shape to see where it is; right-click to correct it."
+            if self.shared.isChecked() and all(v["documents"] < 2 for v in nodes.values()):      # only tags
+                said += " No name is in two or more of these documents yet. Untick \u201cOnly names in 2 or more documents\u201d to see them all."
         self.info.setText(" ".join(x for x in (self.progress(), said) if x))
         self._picked(self.view.chosen)
 

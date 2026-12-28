@@ -238,8 +238,11 @@ def test_tags_are_entities_until_combined():
     nodes, links = E.network(E.regroup(names), lambda p, n: (p, p))
     assert nodes[board.id]["documents"] == 2 and links[(board.id, "doc:A")] == 3        # and so in the network
     assert len(E.related("docks", names)[1]) == 4
-    nodes, _links = E.network(names, lambda p, n: (p, p), top=1, shared_only=False)          # few mentions, but yours
-    assert [v["label"] for v in nodes.values() if v["kind"] != "document"] == ["docks to check"]
+    for shared in (True, False):                                     # tags show however few their mentions or documents
+        nodes, _links = E.network(names, lambda p, n: (p, p), top=1, shared_only=shared)
+        assert [v["label"] for v in nodes.values() if v["kind"] != "document"] == ["Harbour Board", "docks to check"]
+    nodes, _links = E.network(names, lambda p, n: (p, p) if p == "B" else None)
+    assert [v["label"] for v in nodes.values() if v["kind"] != "document"] == ["Harbour Board"]      # not tags on pages left out
 
 
 def test_tags_in_the_window_and_what_a_search_found(window):
@@ -263,9 +266,8 @@ def test_tags_in_the_window_and_what_a_search_found(window):
     assert tab.keys == [("BOOK", 3)] and "Your tag" in tab.list.toPlainText()
 
     net = open_tab(win, "network")
-    net.shared.setChecked(False)
     net.refresh()
-    assert "tag:harbour" in net.view.items_
+    assert net.shared.isChecked() and "tag:harbour" in net.view.items_ and "Untick" in net.info.text()
     net._picked("tag:harbour")
     assert net.keys == [("BOOK", 3)]
     net.kinds["tag"].setChecked(False)

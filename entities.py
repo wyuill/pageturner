@@ -589,18 +589,23 @@ def network(names, document_of, top=60, shared_only=True, together=False):
     document_of: a function (piece, page) -> (document id, label) or None to leave the page out. Returns (nodes, links): nodes
     {id: {"kind", "label", "count", "documents"}} and links {(id, id): count}. Normally names are linked to the documents they are
     in, and the count is the number of mentions there; with together=True names are linked to each other, and the count
-    is the number of pages both are on. shared_only: only names in two or more documents. top: how many names, the most mentioned first, after your tags."""
-    chosen = []
+    is the number of pages both are on. shared_only: only names in two or more documents. top: how many names, the most mentioned first.
+    Your tags, and names you combined one with, are always there: neither shared_only nor top leaves them out."""
+    yours, others = [], []
     for n in names:
-        docs = Counter()
+        docs, tagged = Counter(), False
         for m in n.mentions:
             d = document_of(m[0], m[1])
             if d:
                 docs[d] += 1
-        if docs and (len(docs) > 1 or not shared_only):
-            chosen.append((n, docs))
-    chosen.sort(key=lambda c: (c[0].kind != "tag", -sum(c[1].values()), c[0].label.lower()))     # your tags always have a place
-    chosen = chosen[:top]
+                tagged = tagged or m[2] == "tag"
+        if tagged:
+            yours.append((n, docs))
+        elif docs and (len(docs) > 1 or not shared_only):
+            others.append((n, docs))
+    for group in (yours, others):
+        group.sort(key=lambda c: (-sum(c[1].values()), c[0].label.lower()))
+    chosen = yours + others[:max(0, top - len(yours))]
     nodes = {n.id: {"kind": n.kind, "label": n.label, "count": sum(d.values()), "documents": len(d)} for n, d in chosen}
     links = Counter()
     if together:
