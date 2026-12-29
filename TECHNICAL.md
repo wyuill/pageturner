@@ -25,11 +25,11 @@ RapidOCR for reading, GLM-OCR or Qwen3-VL 2B for the deep read, small ones for n
 above all handwriting: larger ones for a computer with a strong graphics card, and online services. It may be possible to connect one. There is
 no setting for it (other than DeepL for translation), so it takes some programming:
 
-- **The deep read** is the easiest to change. `deep_read.py` talks to llama.cpp over the common "chat completions" interface. Another model
-  in llama.cpp's format needs an entry in `MODELS` (and in `deep_install.py`, to be downloaded), and is then in Settings too; another program or service with that interface needs its address in `Server.read`,
+- **The deep read** is the easiest to change. `pageturner/deep_read.py` talks to llama.cpp over the common "chat completions" interface. Another model
+  in llama.cpp's format needs an entry in `MODELS` (and in `pageturner/deep_install.py`, to be downloaded), and is then in Settings too; another program or service with that interface needs its address in `Server.read`,
   and usually a key. Raise `VERSION` afterwards, so that pages read earlier are offered again. What is left out as made up goes by how sure the
   model was of each word, which not every service tells, and was tuned on the present models: test it on pages you know.
-- **The fast reader** is `ocr.py`. Another one must give each line's text, its place on the page and how sure it was.
+- **The fast reader** is `pageturner/ocr.py`. Another one must give each line's text, its place on the page and how sure it was.
 
 An online service gets a copy of your pages, may keep it, and usually costs money for each page. Check first that the archive's rules,
 copyright and data protection allow it. A better model still makes mistakes, so go on checking against the photo.
@@ -43,7 +43,7 @@ everything beyond that edge. Thin tracing paper on a wooden desk can still be fo
 always kept. "Cut off" (red) needs the page to actually touch the photo's edge along a good part of a side, and "hand over
 the page" needs skin colour reaching in from the frame. A page merely near the edge or with a ragged outline is amber.
 
-Once a page has been read, `sheets.py` can crop it down to one sheet. SlimSAM, a small outlining model (40 MB, turned on in
+Once a page has been read, `pageturner/sheets.py` can crop it down to one sheet. SlimSAM, a small outlining model (40 MB, turned on in
 Settings), outlines every sheet in the photo; the page is the smallest one with real paper edges that holds at least 90% of the letters
 read. The whole file is kept if no sheet does, or if there is another sheet below it or one with strong writing of its own. This runs in the
 text reader's low-priority process. `page_detect.slope` then works out how much the lines slope, from where the reader found them, and the
@@ -52,10 +52,10 @@ page is flattened so that they are level. The page is read again afterwards.
 `page_detect.two_pages` tells whether a photo of one page holds two: there must be a clear edge along nearly the whole length about the
 middle, and print on both sides of it. `find_fold` finds that edge, and is also where photos of two pages are cut (or, if there is none, at
 the shadow in the fold). The halves of page 3 are
-called `3_1` and `3_2` (`pages.Half`), so that no other page changes its number. `rename_page.py` renames all of a page's files or none, and
+called `3_1` and `3_2` (`pages.Half`), so that no other page changes its number. `pageturner/rename_page.py` renames all of a page's files or none, and
 finishes at the next start if it was cut short.
 
-When pages come out differently, raise `VERSION` in `page_detect.py`; for the deep read, the one in `deep_read.py`. The fast reader goes by the
+When pages come out differently, raise `VERSION` in `pageturner/page_detect.py`; for the deep read, the one in `pageturner/deep_read.py`. The fast reader goes by the
 version of the `rapidocr` package. **Crop and read again**, in the settings menu, then offers the older pages.
 
 To judge a change to the detector, mark a folder of photos once, then compare scores:
@@ -70,7 +70,7 @@ rem change the detector, then:
 
 Settings are read from three places, each one overriding the one before:
 
-1. the built-in defaults (in `settings.py`)
+1. the built-in defaults (in `pageturner/settings.py`)
 2. **`config.json`**: shared starting settings, kept in the repository. A new copy of PageTurner starts from these.
 3. **`capture_config.json`**: your own settings, saved as you change them. It is not committed.
 
@@ -95,38 +95,40 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 
 ## Project layout
 
+The modules are in the `pageturner` folder; `app.py`, `tools`, `tests` and `assets` are at the top.
+
 | File | Purpose |
 | --- | --- |
 | `app.py` | entry point |
-| `engine.py` | capture loop: watches the live view and takes and saves photos |
-| `waiting.py` | photos taken but not saved yet, so that none is forgotten |
-| `leftovers.py` | removes old copies of processed pages |
-| `phone.py`, `phone_banner.py` | phone control over adb, and the optional status banner on the phone (Tasker) |
-| `page_detect.py`, `adjust.py`, `image_checks.py` | finding page edges, flattening, and photo quality checks |
-| `ocr.py`, `deep_read.py` | the fast reader and the background deep reader |
-| `wordlist.py`, `search.py`, `results.py` | word-list matching, search, and stored results |
-| `notes.py`, `geometry.py` | notes, tags, pins and items; mapping pins between the original photo and the page |
-| `covers.py` | suggesting which pages start a new item |
-| `textfix.py` | your corrections to the text: laid over what was read, and found again when a page is read again |
-| `backup.py`, `leaving_check.py` | what belongs in the backup and copying it; the "before you leave" check |
-| `applog.py` | the log of errors |
-| `findings.py` | your findings on a person, place or period: write-ups, the table, their copies to read and for Excel |
-| `mdtext.py` | which parts of what you type are Markdown, so that nothing else is changed or left out |
-| `own_files.py` | keeping the files of your own work safe: held files, earlier copies, the backup |
-| `dates.py` | finding dates on pages for the date index |
-| `when.py`, `where.py` | the date and place of a finding, rough or exact, for the table, timeline and map |
-| `ner.py`, `places.py`, `entities.py`, `name_index.py` | finding names, where places are, putting spellings together and the network, and doing it in the background |
-| `translate.py`, `secret.py` | translation on this computer or by DeepL, and keeping the DeepL key encrypted |
-| `sheets.py` | which one sheet of an open file is the page |
-| `rename_page.py` | giving a page another number: 3 becomes 3_1 when its photo is split |
-| `deep_install.py` | downloading the deep reader |
-| `language_models.py` | what the name finder, translation and `sheets.py` need, and downloading it |
-| `citation.py` | the reference copied for the pages you are looking at |
-| `export_pdf.py` | PDF export |
-| `settings.py` | default settings and the app version |
-| `ui/` | the Qt (PySide6) interface |
-| `ui/controller.py`, `ui/control/` | joins the engine and the window. The controller is one object in parts: pages, what is left to review in other pieces, reading, deep read, capturing, changing, notes, words, downloads |
-| `ui/guide.py` | the two illustrated guides, also used for this page |
+| `pageturner/engine.py` | capture loop: watches the live view and takes and saves photos |
+| `pageturner/waiting.py` | photos taken but not saved yet, so that none is forgotten |
+| `pageturner/leftovers.py` | removes old copies of processed pages |
+| `pageturner/phone.py`, `pageturner/phone_banner.py` | phone control over adb, and the optional status banner on the phone (Tasker) |
+| `pageturner/page_detect.py`, `pageturner/adjust.py`, `pageturner/image_checks.py` | finding page edges, flattening, and photo quality checks |
+| `pageturner/ocr.py`, `pageturner/deep_read.py` | the fast reader and the background deep reader |
+| `pageturner/wordlist.py`, `pageturner/search.py`, `pageturner/results.py` | word-list matching, search, and stored results |
+| `pageturner/notes.py`, `pageturner/geometry.py` | notes, tags, pins and items; mapping pins between the original photo and the page |
+| `pageturner/covers.py` | suggesting which pages start a new item |
+| `pageturner/textfix.py` | your corrections to the text: laid over what was read, and found again when a page is read again |
+| `pageturner/backup.py`, `pageturner/leaving_check.py` | what belongs in the backup and copying it; the "before you leave" check |
+| `pageturner/applog.py` | the log of errors |
+| `pageturner/findings.py` | your findings on a person, place or period: write-ups, the table, their copies to read and for Excel |
+| `pageturner/mdtext.py` | which parts of what you type are Markdown, so that nothing else is changed or left out |
+| `pageturner/own_files.py` | keeping the files of your own work safe: held files, earlier copies, the backup |
+| `pageturner/dates.py` | finding dates on pages for the date index |
+| `pageturner/when.py`, `pageturner/where.py` | the date and place of a finding, rough or exact, for the table, timeline and map |
+| `pageturner/ner.py`, `pageturner/places.py`, `pageturner/entities.py`, `pageturner/name_index.py` | finding names, where places are, putting spellings together and the network, and doing it in the background |
+| `pageturner/translate.py`, `pageturner/secret.py` | translation on this computer or by DeepL, and keeping the DeepL key encrypted |
+| `pageturner/sheets.py` | which one sheet of an open file is the page |
+| `pageturner/rename_page.py` | giving a page another number: 3 becomes 3_1 when its photo is split |
+| `pageturner/deep_install.py` | downloading the deep reader |
+| `pageturner/language_models.py` | what the name finder, translation and `sheets.py` need, and downloading it |
+| `pageturner/citation.py` | the reference copied for the pages you are looking at |
+| `pageturner/export_pdf.py` | PDF export |
+| `pageturner/settings.py` | default settings and the app version |
+| `pageturner/ui/` | the Qt (PySide6) interface |
+| `pageturner/ui/controller.py`, `pageturner/ui/control/` | joins the engine and the window. The controller is one object in parts: pages, what is left to review in other pieces, reading, deep read, capturing, changing, notes, words, downloads |
+| `pageturner/ui/guide.py` | the two illustrated guides, also used for this page |
 | `tools/` | deep-reader and language-model installers, page-detection scoring and corner marking, and the pictures of the app guide (`draw_guide.py`) |
 | `tests/` | pytest tests |
 

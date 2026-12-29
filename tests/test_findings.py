@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-import backup
-import findings
-import own_files
+from pageturner import backup
+from pageturner import findings
+from pageturner import own_files
 from test_names import page
 from test_names_ui import open_tab
 
@@ -156,7 +156,7 @@ def test_a_tag_can_be_a_subject_without_finding_names(window):
     assert tab.keys == [("BOOK", 2)]
     tab._open("find:0")
     assert win.finding_dlg.text.toPlainText() == ""                          # the tag is yours: it is not on the page to be quoted
-    from ui.workspaces.findings_tab import LinkDialog
+    from pageturner.ui.workspaces.findings_tab import LinkDialog
     assert [n.label for n in LinkDialog(ctl, "illness").names] == ["Illness"]
 
 

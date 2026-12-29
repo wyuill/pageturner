@@ -1,7 +1,7 @@
 from conftest import ROOT
 
-import search
-import wordlist
+from pageturner import search
+from pageturner import wordlist
 
 
 def lines(*texts):
@@ -35,7 +35,7 @@ def test_search_exact_fuzzy_sound():
 
 
 def test_text_coverage_counts_only_text_areas():
-    from ocr import text_coverage
+    from pageturner.ocr import text_coverage
     read = ([0.1, 0.1, 0.5, 0.15], 0.95, "Dear Sir")
     unread = ([0.1, 0.2, 0.5, 0.25], 0.3, "x~:")
     doodle = ([0.6, 0.6, 0.9, 0.9], 0.9, "*")          # a drawing read as a symbol: not text, not counted
@@ -47,7 +47,7 @@ def test_text_coverage_counts_only_text_areas():
 
 
 def test_sentence_context_finds_the_whole_sentence():
-    from search import sentence_context
+    from pageturner.search import sentence_context
     lines = [{"text": "He went home. Then John", "box": [0, 0, 1, 0.02]},
              {"text": "Smith arrived at the farm. Later", "box": [0, 0.025, 1, 0.045]}]
     assert sentence_context(lines, 1, 0, 5) == ("Then John ", "Smith", " arrived at the farm.")

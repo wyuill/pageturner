@@ -1,6 +1,6 @@
 import numpy as np
 
-from image_checks import imread, imwrite
+from pageturner.image_checks import imread, imwrite
 
 
 def test_images_save_and_load_in_folders_with_accents(tmp_path):
@@ -22,7 +22,7 @@ def test_missing_or_bad_files_give_none(tmp_path):
 
 
 def test_adb_is_found_in_an_unzipped_download(tmp_path, monkeypatch):
-    import phone
+    from pageturner import phone
     exe = tmp_path / "Downloads" / "platform-tools-latest-windows" / "platform-tools" / "adb.exe"
     exe.parent.mkdir(parents=True)
     exe.write_bytes(b"")

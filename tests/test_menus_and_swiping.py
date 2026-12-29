@@ -84,8 +84,8 @@ def test_searching_in_capture(window):
 def test_the_lists_can_be_added_from_where_they_are_used(window, monkeypatch):
     app, ctl, win = window
     from PySide6.QtWidgets import QMenu
-    from ui import main_window
-    from ui.settings_dialog import LISTS, SettingsDialog
+    from pageturner.ui import main_window
+    from pageturner.ui.settings_dialog import LISTS, SettingsDialog
     asked = []
     monkeypatch.setattr(main_window, "SettingsDialog", lambda _c, _w, at: type("S", (), {"exec": lambda _s: asked.append(at)})())
     cap = win.workspace("Capture")
@@ -136,7 +136,7 @@ def test_the_getting_started_card_fills_its_panel(window):
 
 
 def test_the_logo_while_it_opens(window):
-    from ui.splash import Splash
+    from pageturner.ui.splash import Splash
     app, _ctl, _win = window
     splash, t = Splash(), time.time()
     splash.show()
@@ -160,7 +160,7 @@ def test_the_guides_are_links_and_do_not_open_by_themselves(window, monkeypatch)
     import app as start
     _app, _ctl, win = window
     asked = []
-    monkeypatch.setattr("ui.main_window.Guide", lambda which, _parent: type("G", (), {"exec": lambda _s: asked.append(which)})())
+    monkeypatch.setattr("pageturner.ui.main_window.Guide", lambda which, _parent: type("G", (), {"exec": lambda _s: asked.append(which)})())
     links = next(l for l in win.workspace("Capture").check.findChildren(QLabel) if "href" in l.text())
     for which in ("photos", "app"):
         links.linkActivated.emit(which)
@@ -171,7 +171,7 @@ def test_the_guides_are_links_and_do_not_open_by_themselves(window, monkeypatch)
 # ---------------------------------------------------------------- a finger
 @pytest.fixture
 def finger(window):
-    from ui.touch_scroll import TouchScroll
+    from pageturner.ui.touch_scroll import TouchScroll
     app, ctl, win = window
     touch = TouchScroll(app)
     for area in win.findChildren(QAbstractScrollArea):       # they were shown before it was there
@@ -200,7 +200,7 @@ def finger(window):
 
 def test_a_swipe_scrolls_and_presses_nothing(finger):
     _app, ctl, win, at, wait = finger
-    from ui.settings_dialog import SettingsDialog
+    from pageturner.ui.settings_dialog import SettingsDialog
     s = SettingsDialog(ctl, win)
     s.show()
     s.activateWindow()

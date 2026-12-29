@@ -5,12 +5,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import geometry
-import page_detect as pd
-import rename_page
-from image_checks import imread
-from notes import page_uid
-from pages import Half, file_no, half, load_meta, meta_path, numbers, page_no, page_path, ranges, update_meta
+from pageturner import geometry
+from pageturner import page_detect as pd
+from pageturner import rename_page
+from pageturner.image_checks import imread
+from pageturner.notes import page_uid
+from pageturner.pages import Half, file_no, half, load_meta, meta_path, numbers, page_no, page_path, ranges, update_meta
 from test_engine import engine, make_photos, pages, shoot
 
 

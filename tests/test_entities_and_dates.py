@@ -3,8 +3,8 @@ from datetime import date
 
 import pytest
 
-import dates
-import entities as E
+from pageturner import dates
+from pageturner import entities as E
 from test_names import page
 from test_names_ui import listed, open_tab
 
@@ -159,7 +159,7 @@ def test_a_word_and_a_time_together(window):
 
 
 def test_join_names_in_the_window(window, monkeypatch):
-    from ui.workspaces import names_tabs
+    from pageturner.ui.workspaces import names_tabs
     app, ctl, win = window
     texts = {1: "Capt. J. Laibach", 2: "Capt. K. Harbour", 3: "Major L. Dockside"}
     for n, text in texts.items():
@@ -207,7 +207,7 @@ def test_join_names_in_the_window(window, monkeypatch):
 
 
 def test_join_window_offers_the_word_that_is_different(window):
-    from ui.workspaces.names_tabs import JoinDialog
+    from pageturner.ui.workspaces.names_tabs import JoinDialog
     app, ctl, win = window
     pages, found = of("Laibach Garrison", "Ljubljana Garrison", "Harbour Board")
     names = E.build(pages, found)

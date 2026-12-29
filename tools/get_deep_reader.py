@@ -13,8 +13,8 @@ import argparse, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from deep_install import get_llama, get_models  # noqa: E402
-from deep_read import MODELS, default_engine_dir  # noqa: E402
+from pageturner.deep_install import get_llama, get_models  # noqa: E402
+from pageturner.deep_read import MODELS, default_engine_dir  # noqa: E402
 
 _said = [""]
 

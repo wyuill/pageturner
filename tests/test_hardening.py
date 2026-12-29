@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-import backup
-import dates
-import deep_read as dr
-import leaving_check as lc
-import pages
-import search
+from pageturner import backup
+from pageturner import dates
+from pageturner import deep_read as dr
+from pageturner import leaving_check as lc
+from pageturner import pages
+from pageturner import search
 
 
 # ---------------------------------------------------------------- search
@@ -67,7 +67,7 @@ def test_a_record_in_use_is_waited_for_and_never_overwritten(tmp_path, monkeypat
 
 
 def test_a_page_whose_record_is_in_use_gets_no_new_identity(tmp_path, monkeypatch):
-    from notes import page_uid
+    from pageturner.notes import page_uid
     pages.save_meta(tmp_path, "P", 1, {"uid": "u1"})
     locked(monkeypatch, 99)
     assert page_uid(tmp_path, "P", 1, True) is None
@@ -88,8 +88,8 @@ def test_a_damaged_record_is_set_aside(tmp_path):
 def test_watching_goes_on_after_an_error(cfg, monkeypatch, caplog):
     import queue
 
-    from engine import Engine
-    from phone import FakePhone
+    from pageturner.engine import Engine
+    from pageturner.phone import FakePhone
     ev = queue.Queue()
     e, tries = Engine(cfg, FakePhone(cfg, []), ev), []
 
@@ -100,7 +100,7 @@ def test_watching_goes_on_after_an_error(cfg, monkeypatch, caplog):
             return
         raise RuntimeError("odd picture")
     monkeypatch.setattr(e, "_watch", watch)
-    monkeypatch.setattr("engine.time.sleep", lambda _s: None)
+    monkeypatch.setattr("pageturner.engine.time.sleep", lambda _s: None)
     e.loop()
     said = [x["text"] for x in ev.queue if x["type"] == "info"]
     assert len(tries) == 3 and len(said) == 1 and "odd picture" in said[0] and "odd picture" in caplog.text
@@ -121,8 +121,8 @@ def saved(cfg, tmp_path):
 def test_the_backup_has_your_own_work_and_agrees_with_the_leaving_check(cfg, saved):
     import queue
 
-    from engine import Engine
-    from phone import FakePhone
+    from pageturner.engine import Engine
+    from pageturner.phone import FakePhone
     base, bak = saved
     e = Engine(cfg, FakePhone(cfg, []), queue.Queue())
     assert len(lc.not_backed_up(base, bak)) == 5 and e.sync_backup() == (5, 0)
@@ -183,14 +183,14 @@ def test_small_writing_is_sent_big_enough_to_read():
 
 # ---------------------------------------------------------------- the PDF's summary
 def test_a_long_summary_is_not_cut_off_without_saying_so():
-    import export_pdf as ep
+    from pageturner import export_pdf as ep
     one = ep.render_cover(["P", ""] + ["Page 1 [HIT]: Smith"] * 10, "P")
     many = ep.render_cover(["P", ""] + [f"Page {i} [HIT]: Smith" for i in range(1000)], "P")
     assert len(one) == 1 and len(many) == ep.COVER_PAGES
 
 
 def test_the_summary_has_what_the_deep_read_found(tmp_path):
-    import export_pdf as ep
+    from pageturner import export_pdf as ep
     photo = tmp_path / "P_0001.jpg"
     photo.write_bytes(b"x")
     page = {"n": 1, "path": str(photo)}
@@ -206,7 +206,7 @@ def test_the_summary_has_what_the_deep_read_found(tmp_path):
 
 # ---------------------------------------------------------------- the log
 def test_errors_nobody_caught_are_in_the_log(tmp_path, monkeypatch):
-    import applog
+    from pageturner import applog
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(sys, "excepthook", lambda *_a: None)
     monkeypatch.setattr(threading, "excepthook", threading.excepthook)
@@ -254,7 +254,7 @@ class Reply:
 
 @pytest.fixture
 def getter(monkeypatch):
-    import deep_install as g
+    from pageturner import deep_install as g
     g.asked = []
 
     def serve(data, status=200):
@@ -287,7 +287,7 @@ def test_a_download_carries_on_where_it_stopped(getter, tmp_path):
 
 
 def test_the_other_models_are_checked_too(tmp_path, monkeypatch):
-    import language_models as lm
+    from pageturner import language_models as lm
     assert set(lm.SHA) == {f"{p}/{Path(f).name}" for p, (_r, _v, files) in lm.MODELS.items() for f in files}
     monkeypatch.setattr(lm.urllib.request, "urlopen", lambda *_a, **_k: Reply(b"abc"))
     with pytest.raises(OSError, match="not the one expected"):
@@ -301,7 +301,7 @@ def test_the_other_models_are_checked_too(tmp_path, monkeypatch):
 def test_file_list(tmp_path):
     import openpyxl
 
-    import file_list
+    from pageturner import file_list
     p, wb = tmp_path / "plan.xlsx", openpyxl.Workbook()
     ws = wb.active
     for row in (["Rank", "Reference", "Title"], [2, "ABC 2", "Second"], [1, "ABC 1", None], [None, None, "no reference"], [None, "ABC 3", ""]):
@@ -317,7 +317,7 @@ def test_file_list(tmp_path):
 
 
 def test_a_correction_only_asks_for_the_sentences_it_changed(cfg):
-    import translate as tr
+    from pageturner import translate as tr
     page = lambda *t: {"file": "P_0001.jpg", "ocr": {"lines": [{"text": x, "box": [0.1, 0.1 + 0.2 * i, 0.9, 0.12 + 0.2 * i], "conf": 1} for i, x in enumerate(t)]}}
     a, b = "Le bataillon est parti.", "Il est arrivé à Bari."
     pg = page(a, b)

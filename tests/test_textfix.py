@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-import textfix as tf
-from notes import NotesStore as Notes
-from results import Results, best_status, corrected
+from pageturner import textfix as tf
+from pageturner.notes import NotesStore as Notes
+from pageturner.results import Results, best_status, corrected
 
 
 def lines(*texts, y=0.1):
@@ -73,7 +73,7 @@ def test_lines_the_person_never_saw_are_not_removed():
 
 # ---------------------------------------------------------------- everything that uses the text
 def term(word, strength="HIT"):
-    from wordlist import word_term
+    from pageturner.wordlist import word_term
     return {**word_term(word), "strength": strength}
 
 

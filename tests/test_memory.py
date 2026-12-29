@@ -6,11 +6,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import cv2                                        # noqa: E402
 import pytest                                     # noqa: E402
 
-import engine as E                                # noqa: E402
-from image_checks import in_words, short_of_memory          # noqa: E402
-from pages import load_meta, page_path, update_meta         # noqa: E402
+from pageturner import engine as E                                # noqa: E402
+from pageturner.image_checks import in_words, short_of_memory          # noqa: E402
+from pageturner.pages import load_meta, page_path, update_meta         # noqa: E402
 from test_two_pages_ui import done, pieces, two             # noqa: E402,F401
-from ui.widgets.activity_log import ActivityLog             # noqa: E402
+from pageturner.ui.widgets.activity_log import ActivityLog             # noqa: E402
 
 
 def full():
@@ -58,7 +58,7 @@ def test_cropping_again_tries_again_when_there_is_no_memory(pieces, monkeypatch,
 
 
 def test_a_page_that_keeps_failing_is_named_and_offered_again(pieces, monkeypatch, quick):
-    from ui.up_to_date import UpToDateDialog
+    from pageturner.ui.up_to_date import UpToDateDialog
     app, ctl, win, base = pieces
     out = said(monkeypatch, ctl)
     before = page_path(base, "OTHER", 1).read_bytes()
@@ -142,7 +142,7 @@ def qtbot_free_app():
 
 CLOSING = """
 import sys, time
-import ocr
+from pageturner import ocr
 
 def busy(in_q, out_q):                      # a reader that is on a page
     time.sleep(60)
@@ -163,11 +163,11 @@ def test_closing_with_pages_still_waiting_really_ends(tmp_path):
     import sys
     from pathlib import Path
     (tmp_path / "closing.py").write_text(CLOSING)
-    subprocess.run([sys.executable, str(tmp_path / "closing.py")], timeout=40, check=True, env={**os.environ, "PYTHONPATH": str(Path(E.__file__).parent)})
+    subprocess.run([sys.executable, str(tmp_path / "closing.py")], timeout=40, check=True, env={**os.environ, "PYTHONPATH": str(Path(E.__file__).resolve().parents[1])})
 
 
 def test_the_model_makes_room(cfg):
-    import deep_read
+    from pageturner import deep_read
     d = deep_read.DeepReader(cfg, lambda *a: None, can_run=lambda: True)
     try:
         class Server:

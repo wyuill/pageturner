@@ -3,10 +3,10 @@ import time
 
 import pytest
 
-import language_models as lm
-import translate as tr
+from pageturner import language_models as lm
+from pageturner import translate as tr
 from test_editing_ui import lines
-from ui.control.translating import HERE
+from pageturner.ui.control.translating import HERE
 
 FRENCH = ["Le commandant de la division est dans la ville.", "Les troupes ont \u00e9t\u00e9 relev\u00e9es et nous ne sont pas avec elle."]
 ENGLISH = ["The enemy has been seen on the road to the north.", "It is not known if they will stay."]
@@ -136,7 +136,7 @@ def test_a_page_that_changed_meanwhile_is_not_saved_under_its_number(french):
 
 
 def test_the_setting(french, monkeypatch):
-    from ui.settings_dialog import SettingsDialog
+    from pageturner.ui.settings_dialog import SettingsDialog
     app, ctl, win, rev, made = french
     fetched = []
     monkeypatch.setattr(ctl, "install_models", fetched.append)

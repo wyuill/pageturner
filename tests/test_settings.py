@@ -1,7 +1,7 @@
 """Settings: built-in defaults, then the shared config.json, then your own settings; exporting the shareable part."""
 import json
 
-import settings
+from pageturner import settings
 
 
 def test_your_settings_go_over_the_shared_ones_over_the_defaults():

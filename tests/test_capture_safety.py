@@ -8,14 +8,14 @@ import cv2
 import numpy as np
 import pytest
 
-import engine as engine_module
-import leaving_check
-import settings
-import waiting
-from pages import load_meta, numbers
-from phone import Phone, PhoneError
+from pageturner import engine as engine_module
+from pageturner import leaving_check
+from pageturner import settings
+from pageturner import waiting
+from pageturner.pages import load_meta, numbers
+from pageturner.phone import Phone, PhoneError
 from test_engine import engine, make_photos, pages, shoot
-from waiting import Shot
+from pageturner.waiting import Shot
 
 
 @pytest.fixture(autouse=True)
@@ -318,7 +318,7 @@ def adb(cfg, monkeypatch):
             raise a
         return a
     monkeypatch.setattr(ph, "adb", ask)
-    monkeypatch.setattr("phone.time.sleep", lambda _s: None)
+    monkeypatch.setattr("pageturner.phone.time.sleep", lambda _s: None)
     return ph
 
 
@@ -376,7 +376,7 @@ def test_a_piece_keeps_the_spelling_of_its_folder(eng):
 
 
 def test_a_note_of_a_photo_is_read_back_as_it_was(cfg):
-    from pages import half
+    from pageturner.pages import half
     a = Shot("P", half(3, 1), "IMG.jpg", True, (half(3, 2), half(3, 1)), "tb", None, taken=5.0, error="offline")
     waiting.add(cfg["base_dir"], a)
     b, = waiting.of(cfg["base_dir"], "P")
@@ -395,7 +395,7 @@ def test_settings_that_cannot_be_saved_do_not_stop_anything(cfg, monkeypatch):
 
 
 def test_text_that_cannot_be_opened_is_said_and_its_deep_read_kept(cfg):
-    from results import Results
+    from pageturner.results import Results
     ocr = {"lines": [{"text": "hello", "box": [0, 0, .1, .1], "conf": .9}], "rv": 1}
     deep = {"chunks": [{"box": [0, 0, 1, 1]}], "lines": [{"text": "a long line of writing", "box": [0, .5, .5, .6], "chunk": 0}], "seconds": 1}
     folder = Path(cfg["base_dir"]) / "P"

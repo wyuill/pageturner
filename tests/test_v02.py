@@ -4,15 +4,15 @@ import csv
 import numpy as np
 import pytest
 
-import covers
-import geometry
-import page_detect as pd
-import search
-from engine import piece_rules
-from notes import NotesStore, clean_tags, page_uid
-from pages import load_meta
+from pageturner import covers
+from pageturner import geometry
+from pageturner import page_detect as pd
+from pageturner import search
+from pageturner.engine import piece_rules
+from pageturner.notes import NotesStore, clean_tags, page_uid
+from pageturner.pages import load_meta
 from test_engine import engine, make_photos, pages, shoot
-from wordlist import append_term, word_term
+from pageturner.wordlist import append_term, word_term
 
 
 def test_notes_round_trip_and_backup(cfg, tmp_path):
@@ -204,7 +204,7 @@ def test_pdf_gets_bookmarks_and_a_notes_page(tmp_path):
     pikepdf = pytest.importorskip("pikepdf")
     from PIL import Image
 
-    from export_pdf import build_pdf
+    from pageturner.export_pdf import build_pdf
     photo = tmp_path / "p.jpg"
     Image.new("RGB", (600, 800), "white").save(photo)
     out = tmp_path / "out"

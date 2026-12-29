@@ -4,10 +4,10 @@ import re
 
 import pytest
 
-import dates
-import entities as E
-import places
-from ner import soften
+from pageturner import dates
+from pageturner import entities as E
+from pageturner import places
+from pageturner.ner import soften
 
 COUNTRIES = ["#comment", *("\t".join([cc, "", "", "", name, "", "", "", cont]) for cc, name, cont in (
     ("IT", "Italy", "EU"), ("HR", "Croatia", "EU"), ("AT", "Austria", "EU"), ("GB", "United Kingdom", "EU"), ("TR", "Turkey", "AS"),
@@ -205,7 +205,7 @@ class Hub:
 
 
 def test_index_searches_each_page_once_and_again_when_its_text_changes(cfg, monkeypatch):
-    from name_index import NameIndex
+    from pageturner.name_index import NameIndex
     looked = []
     real = E.page_mentions
     monkeypatch.setattr(E, "page_mentions", lambda pg, *a: looked.append(pg["ocr"]["lines"][0]["text"]) or real(pg, *a))
@@ -222,7 +222,7 @@ def test_index_searches_each_page_once_and_again_when_its_text_changes(cfg, monk
 
 
 def test_index_keeps_going_when_a_file_is_held(cfg, monkeypatch):
-    from name_index import NameIndex
+    from pageturner.name_index import NameIndex
     said = []
 
     def held(*_a):
@@ -234,7 +234,7 @@ def test_index_keeps_going_when_a_file_is_held(cfg, monkeypatch):
 
 
 def test_replace_file_waits_for_a_sync_program(tmp_path, monkeypatch):
-    import pages
+    from pageturner import pages
     real, tries = pages.os.replace, []
 
     def busy(a, b):
@@ -270,7 +270,7 @@ def test_corrections_that_cannot_be_read_are_never_written_over(cfg):
 
 def test_the_picture_has_room_for_every_shape_and_label():
     pytest.importorskip("PySide6")
-    from ui.widgets.network_view import layout
+    from pageturner.ui.widgets.network_view import layout
     ids = [f"n{i}" for i in range(40)]
     links = {(ids[i], ids[j]): 1 + i % 5 for i in range(3) for j in range(3, 40)}
     size, wide, tall = 15, 90, 16

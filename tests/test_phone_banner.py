@@ -1,7 +1,7 @@
 import shlex
 import time
 
-import phone_banner as pb
+from pageturner import phone_banner as pb
 
 
 def test_colours_and_text_are_made_safe_for_the_phone():

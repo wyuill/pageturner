@@ -3,10 +3,10 @@ import cv2
 import numpy as np
 import pytest
 
-import geometry
-import page_detect as pd
-import sheets
-from pages import load_meta, update_meta
+from pageturner import geometry
+from pageturner import page_detect as pd
+from pageturner import sheets
+from pageturner.pages import load_meta, update_meta
 from test_engine import engine, make_photos, pages, shoot
 
 W, H = 768, 1024
@@ -132,7 +132,7 @@ def test_straightened_lines_are_level_and_places_still_match():
 
 @pytest.mark.parametrize("rot", ["none", "cw", "ccw", "180"])
 def test_the_reader_notes_the_slope_on_the_page_as_saved(rot):
-    import ocr
+    from pageturner import ocr
     w, h = 800, 1000
     lines = sloping(4)
     raw = []

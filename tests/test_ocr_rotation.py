@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-import ocr
+from pageturner import ocr
 
 TURN = {"none": None, "cw": cv2.ROTATE_90_CLOCKWISE, "180": cv2.ROTATE_180, "ccw": cv2.ROTATE_90_COUNTERCLOCKWISE}
 

@@ -3,7 +3,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-import own_files
+from pageturner import own_files
 from test_names_ui import open_tab
 
 
@@ -84,7 +84,7 @@ def test_undo_still_works_after_a_note_has_saved_itself(window):
 
 
 def test_the_file_is_kept_as_it_was_before_each_day(cfg):
-    from notes import NotesStore
+    from pageturner.notes import NotesStore
     s = NotesStore(cfg)
     s.update("P [1]", "a", 1, note="long write-up")
     folder = s.path("P [1]").parent / "_earlier"

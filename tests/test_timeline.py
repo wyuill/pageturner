@@ -5,11 +5,11 @@ import time
 
 import pytest
 
-import deep_read
-import findings
-import places
-import when
-import where
+from pageturner import deep_read
+from pageturner import findings
+from pageturner import places
+from pageturner import when
+from pageturner import where
 from test_findings import row
 
 
@@ -152,7 +152,7 @@ def test_time_can_be_narrowed_and_played(window, spots):
 
 def test_swiping_reaches_what_was_built_before_it_started(window):
     from PySide6.QtWidgets import QAbstractItemView
-    from ui.touch_scroll import TouchScroll
+    from pageturner.ui.touch_scroll import TouchScroll
     qapp, ctl, w = window
     table = w.workspace("Analysis").findings.table
     table.ensurePolished()

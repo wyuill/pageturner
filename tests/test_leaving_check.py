@@ -1,7 +1,7 @@
 """The "before you leave" check: backup really identical, and what is still unresolved."""
 import shutil
 
-import leaving_check as lc
+from pageturner import leaving_check as lc
 
 
 def piece(tmp_path):

@@ -6,8 +6,8 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-import deep_read as dr
-from pages import load_meta
+from pageturner import deep_read as dr
+from pageturner.pages import load_meta
 from test_deep_read import FakeServer, poor_page, wait_for
 from test_editing_ui import deep, lines
 from test_picking import drag

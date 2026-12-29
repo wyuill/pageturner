@@ -1,6 +1,6 @@
 """Citations for the pages being looked at."""
-from citation import cite
-from pages import half, ranges
+from pageturner.citation import cite
+from pageturner.pages import half, ranges
 
 
 def test_ranges():

@@ -8,9 +8,9 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QCloseEvent, QKeyEvent, QShortcut
 from PySide6.QtWidgets import QAbstractButton, QApplication
 
-import settings
-from pages import numbers
-from phone import PhoneError
+from pageturner import settings
+from pageturner.pages import numbers
+from pageturner.phone import PhoneError
 
 
 def work(app, ctl):
@@ -26,7 +26,7 @@ def offline(*_a):
 
 @pytest.fixture(autouse=True)
 def _no_waiting(monkeypatch):
-    monkeypatch.setattr("engine.time.sleep", lambda _s: None)
+    monkeypatch.setattr("pageturner.engine.time.sleep", lambda _s: None)
 
 
 def test_a_photo_left_on_the_phone_is_red_and_can_be_copied_again(window, monkeypatch):
@@ -72,7 +72,7 @@ def test_a_page_that_never_arrived_can_be_discarded_and_brought_back(window, mon
 
 def pictures_read(win):
     """Wait for the previews: a picture that is being read can't be moved (see the test of that below)."""
-    from ui.widgets import photos
+    from pageturner.ui.widgets import photos
     for pool in (win.thumbs.pool, photos.photos().pool):
         pool.waitForDone()
 
@@ -119,7 +119,7 @@ def test_closing_waits_for_photos_on_their_way(window):
 
 
 def test_photos_are_added_in_the_order_people_expect():
-    from ui.main_window import in_order
+    from pageturner.ui.main_window import in_order
     assert sorted(["b10.jpg", "B2.jpg", "a.jpg", "b1.jpg"], key=in_order) == ["a.jpg", "b1.jpg", "B2.jpg", "b10.jpg"]
 
 
@@ -133,7 +133,7 @@ def test_every_button_has_a_name_for_screen_readers(window):
 @pytest.mark.parametrize("which", ["photos", "app"])
 def test_the_guides_go_through_their_steps(window, which):
     _app, _ctl, win = window
-    from ui.guide import GUIDES, Guide
+    from pageturner.ui.guide import GUIDES, Guide
     steps = GUIDES[which][1]
     g = Guide(which, win)
     seen = []
@@ -152,8 +152,8 @@ def test_the_guides_go_through_their_steps(window, which):
 
 
 def test_the_user_guide_has_the_same_guides():
-    from ui import theme
-    from ui.guide import GUIDES, markdown
+    from pageturner.ui import theme
+    from pageturner.ui.guide import GUIDES, markdown
     guide = (theme.ASSETS.parent / "GUIDE.md").read_text(encoding="utf-8")
     assert markdown("app") in guide and markdown("photos") in guide
     pictures = {f.name for f in (theme.ASSETS / "guide").iterdir()}
@@ -162,7 +162,7 @@ def test_the_user_guide_has_the_same_guides():
 
 def test_the_font_comes_with_it(window):
     from PySide6.QtGui import QFontInfo
-    from ui import theme
+    from pageturner.ui import theme
     app, *_ = window
     before = app.font()
     try:
@@ -183,9 +183,9 @@ def test_only_one_at_a_time(tmp_path):
 
 def test_the_deep_reader_can_be_downloaded_from_settings(window, monkeypatch):
     app, ctl, win = window
-    import deep_install
-    import deep_read as dr
-    from ui.settings_dialog import SettingsDialog
+    from pageturner import deep_install
+    from pageturner import deep_read as dr
+    from pageturner.ui.settings_dialog import SettingsDialog
 
     asked = []
 
@@ -227,7 +227,7 @@ def test_settings_survive_being_held(cfg, monkeypatch):
 
 def test_a_page_whose_picture_is_in_use_is_not_half_discarded(window, monkeypatch):
     """OneDrive or a picture viewer has the file open."""
-    import pages
+    from pageturner import pages
     _app, ctl, win = window
     said = []
     ctl.log.connect(lambda text, _level: said.append(text))
