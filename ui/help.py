@@ -201,7 +201,7 @@ to read. Until then their old text stays, with the plainly impossible lines left
 
 <p><a name='models'></a><b>Better models.</b> PageTurner is made to run on an ordinary laptop, without the internet and without sending your photos anywhere, so the models
 it reads with are light ones. Others read much better, above all handwriting: larger ones for a computer with a strong graphics card, and online services. It may be
-possible to connect one. There is no setting for that, so it takes some programming; the README file that comes with PageTurner says where to start. An online service gets
+possible to connect one. There is no setting for that, so it takes some programming; the TECHNICAL.md file that comes with PageTurner says where to start. An online service gets
 a copy of your pages, so check first that the archive's rules allow it.</p>
 
 <a name='correct'></a><h2>Correcting the text</h2>

@@ -201,9 +201,10 @@ def main():
     ctl.new_subject("The harbour at Bari", "place")
     ctl.new_subject("Spring 1945", "period")
     ctl.save_finding(sid, {"date": "10 March 1945", "text": "Arrived in Bari from Naples and took over the **stores at the harbour**.", "source": ctl.as_source(prefix, 1),
-                           "tags": ["Bari"]})
-    ctl.save_finding(sid, {"date": "about 1911", "text": "Born in Hull, *according to his niece*.", "source": {"cite": "Letter from the family, 2024"}})
-    ctl.save_finding(sid, {"date": "2 April 1945", "text": "Asks for two more drivers.", "source": ctl.as_source(prefix, 3), "tags": ["transport"]})
+                           "place": "Bari", "tags": ["Bari"]})
+    ctl.save_finding(sid, {"date": "about 1911", "text": "Born in Hull, *according to his niece*.", "place": "Hull", "source": {"cite": "Letter from the family, 2024"}})
+    ctl.save_finding(sid, {"date": "2 April 1945", "text": "Asks for two more drivers.", "source": ctl.as_source(prefix, 3), "place": "near Taranto",
+                           "tags": ["transport"]})
     win.show_subject(sid)
     settle()
     fin = ana.findings
@@ -211,7 +212,26 @@ def main():
 
     def tab_at(bar, i):
         return QRect(bar.mapTo(win, bar.tabRect(i).topLeft()), bar.tabRect(i).size())
-    save("app-7-findings.png", win, [(tab_at(tabs, ana.tabs.indexOf(fin)), "top"), (tab_at(inner, 0), "top"), (tab_at(inner, 1), "top"), (tab_at(inner, 2), "top")])
+    save("app-7-findings.png", win, [(tab_at(tabs, ana.tabs.indexOf(fin)), "top"), *[(tab_at(inner, i).translated(8, 14), "top") for i in range(3)]])
+
+    # more places and dates for the map and timeline, in southern Italy
+    harbour = next(i for i, d in ctl.subjects() if d["name"] == "The harbour at Bari")
+    for day, what, place, n, tag in (("14 March 1945", "Lists of the stores brought to the harbour.", "Bari", 2, "stores"),
+                                     ("20 April 1945", "Mrs Smyth calls about a house.", "Lecce", 4, "Lecce"),
+                                     ("1 May 1945", "Stores handed over to Captain Rowe.", "Bari", 5, "stores")):
+        ctl.save_finding(harbour, {"date": day, "text": what, "place": place, "source": ctl.as_source(prefix, n), "tags": [tag]})
+    time_tab = ana.timeline
+    ana.tabs.setCurrentWidget(time_tab)
+    settle()
+    time_tab.subject.setCurrentIndex(0)
+    time_tab.subject.activated.emit(0)
+    # Hull would shrink southern Italy to a dot: look at 1945 only
+    time_tab.q.setText("1945")
+    time_tab.split.setSizes([270, 180])                      # most of the room for the map
+    settle()
+    time_tab.refresh(fit=True)
+    settle(20)
+    save("app-9-timeline.png", win, [(time_tab.subject, "end"), (time_tab.moment, "end"), (time_tab.map, "in"), (time_tab.time, "in")])
 
     s = SettingsDialog(ctl, win)
     s.base.setText("C:/Pages")
