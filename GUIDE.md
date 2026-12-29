@@ -185,7 +185,8 @@ there.** Check the photo before you quote, cite or rule anything out.
   page. Most of this is noticed and left out, not all of it. Correct or remove what is wrong.
 - **Matches and search** look in the text that was read, so a misread name can be missed.
 - **Photo checks and cropping.** Page edges, blur, glare, hands and unturned pages are judged by rules of thumb. A green
-  page can still have a fault, and a crop can be wrong. The whole photo is always kept.
+  page can still have a fault, and a crop can be wrong. The whole photo is always kept. If there is no text where a
+  page was cropped but there is some elsewhere on the photo, the whole photo is used; set the edges with **Crop** in Review.
 - **Two pages in one photo** are only noticed when there is print on both. In a trial 15 of 20 were, with no false alarms on 78 others.
 - **Splitting a page you have cited:** image 3 is then `3_1` and `3_2`, so say which of the two you meant. All other numbers stay right.
 - **Entities.** Some names are missed, some are wrong, and two people with the same name are put together. Unusual spellings

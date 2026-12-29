@@ -16,6 +16,7 @@ def adb_places():
     """Where adb.exe usually ends up: the Android SDK, an unzipped platform-tools download, next to the app."""
     home, local = Path.home(), Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     exact = [local / "Android" / "Sdk" / "platform-tools", Path("C:/platform-tools"), Path("C:/Android/platform-tools"),
+             local / "PageTurner" / "platform-tools",                  # phone_tool.py
              home / "platform-tools", Path(__file__).resolve().parents[1] / "platform-tools"]
     for p in exact:
         yield p / "adb.exe"
@@ -44,13 +45,15 @@ class Phone:
     def __init__(self, cfg):
         self.cfg = cfg
         self._adb, self._adb_for = None, None
+        self.no_adb = False                                    # it was looked for and is not there
 
     def adb_exe(self):
         setting = self.cfg.get("adb_path", "adb")
         if self._adb is None or self._adb_for != setting:      # look again if the setting was changed
             self._adb, self._adb_for = find_adb(setting), setting
+        self.no_adb = not self._adb
         if not self._adb:
-            raise PhoneError("adb not found: install Android platform-tools, or set where adb.exe is in Settings, Phone and camera")
+            raise PhoneError("adb not found: press Download under Ready to start?, or set where adb.exe is in Settings, Phone and camera")
         return self._adb
 
     def adb(self, *args, timeout=20):

@@ -1,12 +1,14 @@
 """Settings, shared constants and small helpers (config file, colours, file-name rules)."""
-import json, logging, os, re, threading
+import json, logging, os, re, sys, threading
 from pathlib import Path
 
 from pageturner.pages import numbers, replace_file
 
-VERSION = "0.2"
+VERSION = "0.3.0"
 APP_DIR = Path(__file__).resolve().parents[1]
-CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as you change them (not shared)
+# what PageTurner writes for itself. As a program (tools/build_exe.py) not in its own folder, which a new version replaces
+USER_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PageTurner" if getattr(sys, "frozen", False) else APP_DIR
+CFG_PATH = USER_DIR / "capture_config.json"     # your own settings, saved as you change them (not shared)
 SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",

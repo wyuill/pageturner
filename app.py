@@ -26,14 +26,19 @@ def main():
     ap.add_argument("--demo-images", default=str(Path(__file__).resolve().parent / ".examples"))
     ap.add_argument("--size", help="window size WxH (for testing layouts)")
     ap.add_argument("--screenshot", help="save a screenshot of the window to this file after a few seconds, then quit")
+    ap.add_argument("--check", metavar="FILE", help="see whether everything PageTurner needs is there, write the answer to this file, and quit")
     a = ap.parse_args()
+    if a.check:
+        from pageturner import selfcheck
+        sys.exit(selfcheck.main(a.check))
 
+    settings.USER_DIR.mkdir(parents=True, exist_ok=True)
     applog.start(settings.VERSION)
     if a.demo:                                    # never touch the real settings or save folder in demo mode
-        settings.CFG_PATH = settings.APP_DIR / "demo_config.json"
+        settings.CFG_PATH = settings.USER_DIR / "demo_config.json"
     cfg = settings.load_cfg()
     if a.demo:
-        cfg["base_dir"] = str(settings.APP_DIR / "demo_output")
+        cfg["base_dir"] = str(settings.USER_DIR / "demo_output")
         cfg["backup_dir"] = ""
         cfg["viewfinder_rect"] = None
         cfg["still_seconds"] = 0.6

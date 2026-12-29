@@ -4,6 +4,7 @@ import threading
 from pageturner import deep_install
 from pageturner import deep_read
 from pageturner import language_models
+from pageturner import phone_tool
 from pageturner import sheets
 from pageturner.settings import save_cfg
 
@@ -71,6 +72,29 @@ class Downloads:
                 if self.cfg.get("deep_read_graphics") and not deep_read.graphics_server(self.cfg):
                     self.install_graphics()                  # chosen at the same time: one download after the other
             self.ev.put({"type": "call", "fn": finished})
+        threading.Thread(target=go, daemon=True).start()
+
+    def install_phone_tool(self):
+        """Download adb from Google in the background, then look for the phone."""
+        if self.installing:
+            self._log("Another download is still going on. Try again when it has finished.", "check")
+            return
+        self.installing = True
+
+        def go():
+            error = ""
+            try:
+                phone_tool.install(lambda text, done, total: self._stop_download() or self.ev.put({"type": "busy", "text": text, "done": done, "total": total}))
+            except Exception as e:
+                error = str(e) or type(e).__name__
+
+            def finished():
+                self.installing = False
+                self.busy.emit("", 0, 0)
+                self._log(f"The phone tool is not installed yet: {error}" if error else "The phone tool is installed. Now connect the phone.", "check" if error else "ok")
+            self.ev.put({"type": "call", "fn": finished})
+            if not error:
+                self.eng.preflight()
         threading.Thread(target=go, daemon=True).start()
 
     def _stop_download(self):
