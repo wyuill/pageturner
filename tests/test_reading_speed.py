@@ -9,8 +9,8 @@ import cv2
 import numpy as np
 import pytest
 
-import deep_read as dr
-import ocr
+from pageturner import deep_read as dr
+from pageturner import ocr
 from test_deep_read import FakeServer, poor_page, wait_for
 
 
@@ -246,7 +246,7 @@ def test_the_graphics_download_is_checked_before_it_is_used(tmp_path, monkeypatc
     import hashlib
     import io
     import zipfile
-    import language_models as lm
+    from pageturner import language_models as lm
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as z:
         z.writestr(dr.SERVER[1], "program")

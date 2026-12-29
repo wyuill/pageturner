@@ -6,8 +6,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-import language_models as lm
-import translate as tr
+from pageturner import language_models as lm
+from pageturner import translate as tr
 
 
 @pytest.mark.parametrize("text, lang", [
@@ -81,7 +81,7 @@ def test_a_translation_is_kept_until_the_page_is_read_again(cfg):
 
 @pytest.mark.skipif(os.name != "nt", reason="uses Windows' own encryption")
 def test_the_key_is_encrypted_on_disk(tmp_path):
-    import secret
+    from pageturner import secret
     assert secret.load("deepl") == ""
     secret.save("deepl", "abc-123:fx")
     assert secret.load("deepl") == "abc-123:fx" and b"abc-123" not in secret._path("deepl").read_bytes()
@@ -119,5 +119,5 @@ def test_a_download_that_stops_short_leaves_nothing_behind(tmp_path, monkeypatch
 
 
 def test_agreeing_to_deepl_is_not_shared_with_other_copies():
-    import settings
+    from pageturner import settings
     assert "deepl_agreed" not in settings.shareable({**settings.DEFAULTS, "deepl_agreed": True})

@@ -116,7 +116,7 @@ def test_export_lists_items_and_writes_notes(window):
 
 def test_piece_dialog_saves_and_redetect_dialog_previews(window):
     app, ctl, win = window
-    from ui.piece_dialog import PieceDialog, RedetectDialog
+    from pageturner.ui.piece_dialog import PieceDialog, RedetectDialog
     d = PieceDialog(ctl, win)
     d.loose.setChecked(True)
     d.crop.setCurrentIndex(d.crop.findData("box"))
@@ -147,7 +147,7 @@ def test_delete_key_removes_the_pin_not_the_page_and_pin_text_is_kept_whole(wind
 
 def test_before_you_leave_repairs_the_backup(window, tmp_path):
     app, ctl, win = window
-    from ui.leaving_dialog import LeavingDialog
+    from pageturner.ui.leaving_dialog import LeavingDialog
 
     def wait(d):
         deadline = time.time() + 20
@@ -194,7 +194,7 @@ def test_copy_citation_for_one_or_several_pages(window):
 
 def test_citation_settings_are_saved(window):
     app, ctl, win = window
-    from ui.settings_dialog import SettingsDialog
+    from pageturner.ui.settings_dialog import SettingsDialog
     d = SettingsDialog(ctl, win)
     d.w["archive_name"].setText("IWM")
     d._save()

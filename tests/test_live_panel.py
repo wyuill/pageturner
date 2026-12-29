@@ -15,10 +15,10 @@ def app():
 
 
 def test_live_similarity_reaches_the_capture_panel(app, tmp_path):
-    import settings
-    from phone import FakePhone
-    from ui.controller import Controller
-    from ui.main_window import MainWindow
+    from pageturner import settings
+    from pageturner.phone import FakePhone
+    from pageturner.ui.controller import Controller
+    from pageturner.ui.main_window import MainWindow
     cfg = dict(settings.DEFAULTS) if hasattr(settings, "DEFAULTS") else settings.load_cfg()
     cfg.update(base_dir=str(tmp_path), backup_dir="", live_ocr=False, deep_read=False, auto_ocr=False, word_list="")
     ctl = Controller(cfg, FakePhone(cfg, []), demo=True)

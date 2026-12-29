@@ -2,8 +2,8 @@
 import os
 import shutil
 
-import leftovers
-from pages import update_meta
+from pageturner import leftovers
+from pageturner.pages import update_meta
 
 
 def old(path, when):

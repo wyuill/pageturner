@@ -1,6 +1,6 @@
 """Makes the pictures of the app guide (assets/guide/app-*.png) from the real window, with made-up documents. Run it again when a screen changes:
     python tools/draw_guide.py
-Nothing of yours is used: settings and pages go to a temporary folder. The numbers match the lines of APP in ui/guide.py."""
+Nothing of yours is used: settings and pages go to a temporary folder. The numbers match the lines of APP in pageturner/ui/guide.py."""
 import atexit
 import io
 import math
@@ -22,7 +22,7 @@ from PySide6.QtCore import QBuffer, QEvent, QPoint, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QPainter  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QTabBar  # noqa: E402
 
-import settings  # noqa: E402
+from pageturner import settings  # noqa: E402
 
 SIZE = (1240, 660)
 OUT = ROOT / "assets" / "guide"
@@ -59,14 +59,14 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="pageturner_guide_"))
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     settings.CFG_PATH, settings.SHARED_PATH = tmp / "config.json", tmp / "shared.json"
-    import engine
-    import ocr
-    import wordlist
-    from phone import FakePhone
-    from ui import theme
-    from ui.controller import Controller
-    from ui.main_window import MainWindow
-    from ui.settings_dialog import SettingsDialog
+    from pageturner import engine
+    from pageturner import ocr
+    from pageturner import wordlist
+    from pageturner.phone import FakePhone
+    from pageturner.ui import theme
+    from pageturner.ui.controller import Controller
+    from pageturner.ui.main_window import MainWindow
+    from pageturner.ui.settings_dialog import SettingsDialog
     ocr.OcrService.start = engine.Engine.start = lambda _self: None           # nothing goes on by itself
     app = QApplication([])
     app.setStyle("Fusion")

@@ -175,7 +175,7 @@ def test_one_event_that_fails_does_not_hold_up_the_rest(review, monkeypatch, cap
 
 
 def test_where_the_keyboard_is(review):
-    from ui.key_focus import KeyFocus
+    from pageturner.ui.key_focus import KeyFocus
     app, _ctl, _win, r = review
     by_key = [True]
     k = KeyFocus(app, lambda: by_key[0])
@@ -210,7 +210,7 @@ def test_nothing_is_cut_off_at_1366(review):
 
 
 def test_a_page_that_can_be_cropped_better_is_read_again_first(review, monkeypatch):
-    from pages import load_meta, update_meta
+    from pageturner.pages import load_meta, update_meta
     _app, ctl, _win, _r = review
     path, sent = ctl.pages[2]["path"], []
     update_meta(ctl.cfg["base_dir"], "BOOK", 2, tidy="wait")

@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
-import page_detect as pd
-from engine import Engine
-from image_checks import similarity
+from pageturner import page_detect as pd
+from pageturner.engine import Engine
+from pageturner.image_checks import similarity
 
 
 def scene(seed, dx=0, dy=0, light=1.0):

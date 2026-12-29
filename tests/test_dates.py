@@ -1,7 +1,7 @@
 """Dates found on pages, for the chronological index."""
 import pytest
 
-import dates
+from pageturner import dates
 
 
 @pytest.mark.parametrize("text,expected", [

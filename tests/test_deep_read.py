@@ -5,10 +5,10 @@ import time
 import numpy as np
 import pytest
 
-import deep_read as dr
-import results
-import wordlist
-from ocr import _unrotate
+from pageturner import deep_read as dr
+from pageturner import results
+from pageturner import wordlist
+from pageturner.ocr import _unrotate
 
 
 @pytest.mark.parametrize("rot", ["none", "cw", "ccw", "180"])
@@ -237,5 +237,5 @@ def test_the_hard_parts_of_all_pieces_are_counted_from_the_start(window, monkeyp
     assert "4 hard parts to go" in says()
     clock = iter(range(1000))
     ctl._parts_known.clear()
-    monkeypatch.setattr("ui.control.deep.time.time", lambda: next(clock))
+    monkeypatch.setattr("pageturner.ui.control.deep.time.time", lambda: next(clock))
     assert ctl.deep_elsewhere() is None and "counting the hard parts" in says()        # not a number that goes up

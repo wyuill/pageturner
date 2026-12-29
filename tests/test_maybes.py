@@ -1,8 +1,8 @@
 """Possible (MAYBE) matches: sent to the deep read, and accepted or removed in Review."""
-import deep_read as dr
-import results
-import wordlist
-from pages import update_meta
+from pageturner import deep_read as dr
+from pageturner import results
+from pageturner import wordlist
+from pageturner.pages import update_meta
 
 
 def line(y, conf, text="some words"):
@@ -82,7 +82,7 @@ def test_an_extra_deep_read_is_added_to_the_earlier_one(tmp_path):
 
 
 def test_possible_matches_only_the_deep_read_found_can_be_decided_too(tmp_path):
-    from ui.widgets.maybe_bar import deep_view, maybe_terms
+    from pageturner.ui.widgets.maybe_bar import deep_view, maybe_terms
     hub = hub_with(tmp_path, "Hartley,surname,HIT,no,,,\nEgypt,place,HIT,no,,,\n")
     ocr = {"rotation": "none", "rv": 2, "unread": [], "lines": [line(0.2, 0.5, "xx"), line(0.6, 0.95, "in Egypy")]}
     hub.add("P", 1, tmp_path / "P_0001.jpg", ocr)
@@ -97,8 +97,8 @@ def test_possible_matches_only_the_deep_read_found_can_be_decided_too(tmp_path):
 
 
 def test_a_possible_match_the_deep_read_finds_is_accepted(tmp_path):
-    from results import best_status
-    from ui.widgets.maybe_bar import maybe_terms
+    from pageturner.results import best_status
+    from pageturner.ui.widgets.maybe_bar import maybe_terms
     hub = hub_with(tmp_path, "Hartley,surname,HIT,no,,,\nEgypt,place,HIT,no,,,\n")
     ocr = {"rotation": "none", "rv": 2, "unread": [], "lines": [line(0.2, 0.95, "Mr Hartly"), line(0.6, 0.95, "in Egypy")]}
     pg = hub.add("P", 1, tmp_path / "P_0001.jpg", ocr)

@@ -10,11 +10,11 @@ import pytest                                     # noqa: E402
 from PySide6.QtCore import Qt                     # noqa: E402
 from PySide6.QtTest import QTest                  # noqa: E402
 
-import ocr                                        # noqa: E402
-import page_detect                                # noqa: E402
-from pages import half, load_meta, numbers, page_path, update_meta          # noqa: E402
+from pageturner import ocr                                        # noqa: E402
+from pageturner import page_detect                                # noqa: E402
+from pageturner.pages import half, load_meta, numbers, page_path, update_meta          # noqa: E402
 from test_editing_ui import lines, shown         # noqa: E402
-from ui.two_pages import second_first, shown_axis  # noqa: E402
+from pageturner.ui.two_pages import second_first, shown_axis  # noqa: E402
 
 TWO = {"axis": "lr", "at": .5}
 A, B = half(2, 1), half(2, 2)
@@ -38,7 +38,7 @@ def work(app, ctl):
 @pytest.fixture
 def two(review, monkeypatch):
     """Three pages that have been read; the second looks like two. There is room on the disk, however full this computer's is."""
-    monkeypatch.setattr("ui.up_to_date.shutil.disk_usage", lambda p: type("U", (), {"free": 10 ** 12}))
+    monkeypatch.setattr("pageturner.ui.up_to_date.shutil.disk_usage", lambda p: type("U", (), {"free": 10 ** 12}))
     app, ctl, win, r = review
     ctl.eng.counter, ctl.eng.last_saved = 4, 3
     ctl.pages[3].update(raw_codes=[])
@@ -109,7 +109,7 @@ def test_halves_in_the_window(two):
         app.processEvents()
         seen.append((ctl.sel, r.page.n))
     assert seen == [(A, A), (B, B), (3, 3)] and ctl.beside(B) == [3, A] and ctl.beside(1) == [A] and ctl.beside(3) == [B]
-    from ui.widgets.activity_log import ActivityLog
+    from pageturner.ui.widgets.activity_log import ActivityLog
     log, clicked = ActivityLog(), []
     log.page_clicked.connect(ctl.select)
     log.other_page_clicked.connect(lambda piece, n: clicked.append((piece, n)))
@@ -132,7 +132,7 @@ def test_halves_in_the_window(two):
 
 
 def test_the_text_is_still_right_after_a_restart(two):
-    from results import Results
+    from pageturner.results import Results
     app, ctl, win, r = two
     ctl.split_page(2)
     work(app, ctl)
@@ -225,7 +225,7 @@ def test_the_button_for_automatic_splitting(window):
 @pytest.mark.parametrize("rotation, axis, shown_as, swapped", [("none", "lr", "lr", False), ("180", "lr", "lr", True), ("cw", "lr", "tb", False),
                                                                ("ccw", "lr", "tb", True), ("cw", "tb", "lr", True), ("ccw", "tb", "lr", False)])
 def test_the_first_page_is_the_one_that_comes_first_as_shown(rotation, axis, shown_as, swapped):
-    from geometry import turn
+    from pageturner.geometry import turn
     assert shown_axis(axis, rotation) == shown_as and shown_axis(shown_as, rotation) == axis and second_first(axis, rotation) == swapped
     first, second = ((.25, .5), (.75, .5)) if axis == "lr" else ((.5, .25), (.5, .75))
     i = 0 if shown_as == "lr" else 1
@@ -234,7 +234,7 @@ def test_the_first_page_is_the_one_that_comes_first_as_shown(rotation, axis, sho
 
 def test_choosing_where_to_split(two):
     from PySide6.QtWidgets import QLabel
-    from ui.split_dialog import SplitDialog
+    from pageturner.ui.split_dialog import SplitDialog
     app, ctl, win, r = two
     ctl.pages[2].update(rotation="180", rotation_set=True)
     update_meta(ctl.cfg["base_dir"], "BOOK", 2, rotation="180", rotation_set=True)
@@ -260,7 +260,7 @@ def test_pages_read_before_are_looked_at_too(two, monkeypatch):
     class Now:
         def __init__(self, target, **_k):
             self.start = target
-    monkeypatch.setattr("ui.two_pages.threading.Thread", Now)
+    monkeypatch.setattr("pageturner.ui.two_pages.threading.Thread", Now)
     ctl.look_for_two()
     ctl._pump()
     assert ctl.pages[3]["two"] == TWO and ctl.suggested() == [1, 2, 3]
@@ -282,7 +282,7 @@ def test_what_an_older_version_did(two, monkeypatch):
     ctl.say_if_outdated()
     ctl.say_if_outdated()
     assert len(said) == 1 and "3 pages were cropped and 1 page was read" in said[0]
-    from ui.up_to_date import UpToDateDialog
+    from pageturner.ui.up_to_date import UpToDateDialog
     d = UpToDateDialog(ctl)
     assert not d.go.isEnabled() and "3 photos" in d.boxes["crop"].text() and d.undo.isHidden() and d.look.isEnabled()
     d.which.setCurrentIndex(1)                                            # only those done by an older version
@@ -336,7 +336,7 @@ def done(app, ctl):
 
 
 def test_cropping_every_piece_again(pieces, monkeypatch):
-    from ui.up_to_date import UpToDateDialog
+    from pageturner.ui.up_to_date import UpToDateDialog
     app, ctl, win, base = pieces
     sent, ctl.cfg["auto_ocr"] = [], True
     monkeypatch.setattr(ctl.svc, "submit", lambda prefix, n, *a, **k: sent.append((prefix, n)))
@@ -378,7 +378,7 @@ def test_cropping_every_piece_again(pieces, monkeypatch):
 
 @pytest.mark.parametrize("auto", [True, False])
 def test_deep_read_can_be_switched_on_where_pages_are_done_again(pieces, monkeypatch, auto):
-    from ui.up_to_date import UpToDateDialog
+    from pageturner.ui.up_to_date import UpToDateDialog
     app, ctl, win, base = pieces
     monkeypatch.setattr(ctl, "_deep_installed", lambda: True)
     asked = []
@@ -441,7 +441,7 @@ def test_reading_again_waits_its_turn_and_can_be_stopped(pieces, monkeypatch):
     answer(("BOOK", 2))
     assert sent[2:] == [("BOOK", 9, 0), ("BOOK", 3, 1)] and "2 of 4" in (win.redo_win.refresh() and win.redo_win.says.text())
     win.redo_win.hide()
-    monkeypatch.setattr("ui.main_window.UpToDateDialog.exec", lambda self: self._see())
+    monkeypatch.setattr("pageturner.ui.main_window.UpToDateDialog.exec", lambda self: self._see())
     win._again()                                                          # See progress, in the window the menu opens
     assert win.redo_win.isVisible() and win.work.can_stop()
     win.redo_win.stop.click()
@@ -529,14 +529,14 @@ def test_cropping_again_can_be_stopped_and_needs_room(pieces, monkeypatch):
     go_on.set()
     done(app, ctl)
     assert any("on 1 photo(s) of 4. You stopped it" in t for t in said) and load_meta(base, "OTHER", 1)["made"] == 1
-    monkeypatch.setattr("ui.up_to_date.shutil.disk_usage", lambda p: type("U", (), {"free": 10 ** 8}))
+    monkeypatch.setattr("pageturner.ui.up_to_date.shutil.disk_usage", lambda p: type("U", (), {"free": 10 ** 8}))
     ctl.bring_up_to_date(crop=crop)
     ctl._pump()
     assert not ctl.redetecting and any("Not started" in t for t in said) and numbers(base, "BOOK") == {1, 2, 3}
 
 
 def test_crops_made_by_hand_are_only_replaced_if_asked(pieces, monkeypatch):
-    from ui.up_to_date import UpToDateDialog
+    from pageturner.ui.up_to_date import UpToDateDialog
     app, ctl, win, base = pieces
     monkeypatch.setattr(ctl.svc, "submit", lambda *a, **k: None)
     img = cv2.imread(str(ctl.eng.original_of(1)))
@@ -578,8 +578,8 @@ def test_hand_made_crops_by_an_older_version(two, monkeypatch):
 
 
 def test_more_can_be_added_while_pages_are_read(pieces, monkeypatch):
-    from ui import main_window
-    from ui.up_to_date import UpToDateDialog
+    from pageturner.ui import main_window
+    from pageturner.ui.up_to_date import UpToDateDialog
     app, ctl, win, base = pieces
     sent = []
     monkeypatch.setattr(ctl.svc, "submit", lambda prefix, n, *a, **k: sent.append((prefix, n)))
@@ -626,7 +626,7 @@ def test_cropping_while_pages_are_read(pieces, monkeypatch):
 
 
 def test_the_counts_wait_for_the_saved_text(two):
-    from ui.up_to_date import UpToDateDialog
+    from pageturner.ui.up_to_date import UpToDateDialog
     app, ctl, win, r = two
     ctl.hub.loading = True
     d = UpToDateDialog(ctl)

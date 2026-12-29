@@ -18,8 +18,8 @@ def only_one(cfg_path):
 
 
 def main():
-    import applog
-    import settings
+    from pageturner import applog
+    from pageturner import settings
     ap = argparse.ArgumentParser(description=f"PageTurner {settings.VERSION}")
     ap.add_argument("--version", action="version", version=f"PageTurner {settings.VERSION}")
     ap.add_argument("--demo", action="store_true", help="run without a phone, using example photos")
@@ -51,7 +51,7 @@ def main():
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
-    from ui import theme
+    from pageturner.ui import theme
 
     app = QApplication(sys.argv)
     app.setApplicationName("PageTurner")
@@ -68,17 +68,17 @@ def main():
             app.setWindowIcon(QIcon(str(f)))
             break
     theme.apply_palette(app)
-    from ui.splash import Splash
+    from pageturner.ui.splash import Splash
     splash = Splash()                         # before the slow imports: the window takes a second or two
     splash.show()
     app.processEvents()
 
-    from phone import FakePhone, Phone
-    from ui.controller import Controller
-    from ui.key_focus import KeyFocus
-    from ui.main_window import MainWindow
-    from ui.touch_help import TouchTips
-    from ui.touch_scroll import TouchScroll
+    from pageturner.phone import FakePhone, Phone
+    from pageturner.ui.controller import Controller
+    from pageturner.ui.key_focus import KeyFocus
+    from pageturner.ui.main_window import MainWindow
+    from pageturner.ui.touch_help import TouchTips
+    from pageturner.ui.touch_scroll import TouchScroll
     if a.demo:
         imgs = sorted(Path(a.demo_images).glob("*.jpg"))
         phone = FakePhone(cfg, imgs)

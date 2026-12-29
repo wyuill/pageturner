@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 EXAMPLES = ROOT / ".examples"
 
-import secret  # noqa: E402
-import settings  # noqa: E402
+from pageturner import secret  # noqa: E402
+from pageturner import settings  # noqa: E402
 
 # Your own settings and keys are out of reach of all tests, also between two of them and in threads that are still finishing
 AWAY = Path(tempfile.mkdtemp(prefix="pageturner_tests_"))
@@ -50,7 +50,7 @@ def cfg(tmp_path):
 @pytest.fixture
 def held(monkeypatch):
     """held["on"] = True: the notes file cannot be written, as while OneDrive is copying it."""
-    import own_files
+    from pageturner import own_files
     state, real = {"on": False}, own_files.replace_file
 
     def replace(a, b, tries=6):
@@ -67,7 +67,7 @@ _edges = {}
 
 @pytest.fixture
 def window(cfg, tmp_path, monkeypatch):
-    import page_detect
+    from pageturner import page_detect
     find = page_detect.find_page
 
     def once(img, *a, **kw):
@@ -80,8 +80,8 @@ def window(cfg, tmp_path, monkeypatch):
     from test_engine import Phone2, make_photos
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from ui.controller import Controller
-    from ui.main_window import MainWindow
+    from pageturner.ui.controller import Controller
+    from pageturner.ui.main_window import MainWindow
     cfg.update(auto_ocr=False, live_ocr=False, deep_read=False)
     ctl = Controller(cfg, Phone2(cfg, make_photos(tmp_path)), demo=True)
     win = MainWindow(ctl)
@@ -103,7 +103,7 @@ def window(cfg, tmp_path, monkeypatch):
 
 @pytest.fixture
 def review(window):
-    from wordlist import word_term
+    from pageturner.wordlist import word_term
     from test_editing_ui import TEXT, lines
     app, ctl, win = window
     ctl.hub.terms = [word_term("Smith")]
@@ -118,7 +118,7 @@ def review(window):
 @pytest.fixture
 def engine(tmp_path, monkeypatch):
     """A page for the deep reader, which is taken to be installed."""
-    import deep_read as dr
+    from pageturner import deep_read as dr
     monkeypatch.setattr(dr, "engine_paths", lambda cfg: {"server": "x", "model": "y", "mmproj": "z"})
     img = np.full((400, 300, 3), 255, np.uint8)
     p = tmp_path / "P_0001.jpg"

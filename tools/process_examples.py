@@ -15,8 +15,8 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from image_checks import load_upright                             # noqa: E402
-from page_detect import advice, find_page, flatten, split_spread    # noqa: E402
+from pageturner.image_checks import load_upright                             # noqa: E402
+from pageturner.page_detect import advice, find_page, flatten, split_spread    # noqa: E402
 
 GOOD = 0.8          # overlap counted as "the page was found properly"
 

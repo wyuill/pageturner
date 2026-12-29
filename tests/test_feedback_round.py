@@ -6,10 +6,10 @@ import time
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 
-import results
+from pageturner import results
 from test_names import page
 from test_names_ui import fill, open_tab
-from wordlist import word_term
+from pageturner.wordlist import word_term
 
 TERMS = [word_term("Smith"), word_term("Corps")]
 
@@ -195,7 +195,7 @@ def test_crop_button_turns_the_crop_off_and_on(window):
     assert not bar.crop.isChecked()
     bar.crop.click()                                                      # ...come back
     finish()
-    from pages import load_meta
+    from pageturner.pages import load_meta
     m = load_meta(ctl.cfg["base_dir"], "BOOK", n)
     assert bar.crop.isChecked() and m["manual_quad"] and m["quad"] == corners
 
@@ -362,7 +362,7 @@ def test_names_rows_can_be_copied(window):
 # ---------------------------------------------------------------- settings and help
 def test_settings_can_be_searched(window):
     app, ctl, win = window
-    from ui.settings_dialog import SettingsDialog
+    from pageturner.ui.settings_dialog import SettingsDialog
     d = SettingsDialog(ctl, win)
     d.show()
     d.q.setText("citation layout")
@@ -381,7 +381,7 @@ def test_settings_can_be_searched(window):
 
 def test_help_can_be_searched(window):
     app, ctl, win = window
-    from ui.help_dialog import HelpDialog
+    from pageturner.ui.help_dialog import HelpDialog
     d = HelpDialog(win)
     d.show()
     d.q.setText("deep read")

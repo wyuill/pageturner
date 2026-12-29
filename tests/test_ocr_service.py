@@ -4,7 +4,7 @@ import threading
 import time
 from pathlib import Path
 
-import ocr
+from pageturner import ocr
 
 
 def fake_reader(in_q, out_q):

@@ -6,9 +6,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from engine import Engine
-from pages import load_meta
-from phone import FakePhone, Phone
+from pageturner.engine import Engine
+from pageturner.pages import load_meta
+from pageturner.phone import FakePhone, Phone
 from test_page_detect import desk, page_on
 
 
@@ -165,7 +165,7 @@ def test_pair_retake_splits_even_after_layout_changed(cfg, tmp_path):
 
 
 def test_recrop_keeps_rotation_and_book(cfg, tmp_path):
-    from pages import update_meta
+    from pageturner.pages import update_meta
     e, ev = engine(cfg, make_photos(tmp_path))
     shoot(e, 0)
     pages(ev)

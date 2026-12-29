@@ -4,11 +4,11 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QTextCursor
 from PySide6.QtTest import QTest
 
-from search import span_box
+from pageturner.search import span_box
 from test_editing_ui import TEXT, deep, lines
-from ui import theme
-from ui.widgets.image_view import rot_box
-from ui.widgets.text_panel import places
+from pageturner.ui import theme
+from pageturner.ui.widgets.image_view import rot_box
+from pageturner.ui.widgets.text_panel import places
 
 
 def pick(view):
@@ -173,7 +173,7 @@ def test_the_deep_read_is_selected_where_there_is_one(review):
 def test_the_deep_read_is_in_place_of_the_fast_read(review):
     from PySide6.QtCore import QEvent
     from PySide6.QtGui import QHelpEvent
-    from ui.widgets.text_panel import QToolTip, plain_text
+    from pageturner.ui.widgets.text_panel import QToolTip, plain_text
     app, ctl, win, r = review
     both_read(ctl, r)
     said = r.text.browser.toPlainText().replace("\xa0", " ").replace("  ", " ")                # there is room around a match
@@ -191,7 +191,7 @@ def test_the_deep_read_is_in_place_of_the_fast_read(review):
 
 
 def test_a_match_the_deep_read_missed_is_still_shown(review):
-    from ui.widgets.text_panel import plain_text
+    from pageturner.ui.widgets.text_panel import plain_text
     app, ctl, win, r = review
     fast = both_read(ctl, r)
     fast[1]["text"] = "Capt Smith to Bari"                                # Smith is on the word list
@@ -209,21 +209,21 @@ def test_a_match_the_deep_read_missed_is_still_shown(review):
 
 
 def test_the_page_in_order():
-    from deep_read import in_place
+    from pageturner.deep_read import in_place
     line = lambda y, x=.5: {"text": "words", "box": [x - .1, y, x + .1, y + .02]}
     ocr = {"rotation": "none", "lines": [line(.1), line(.3), line(.32), line(.6)]}
     deep = {"chunks": [{"band": [.2, .28, .8, .35]}, {"band": [.2, .45, .8, .5]}, {"band": [.2, .8, .8, .9]}, {"band": [.2, .59, .8, .65]}],
             "lines": [{"text": t, "box": [0, 0, 1, 1], "chunk": k} for t, k in (("a", 0), ("b", 0), ("c", 1), ("d", 2))]}
     assert in_place(ocr, deep) == [("ocr", [0]), ("deep", [0, 1]), ("under", [1, 2]), ("deep", [2]), ("ocr", [3]), ("deep", [3])]     # nothing was read in the last area
     assert in_place(ocr, None) == [("ocr", [0, 1, 2, 3])] and in_place({"lines": []}, None) == []
-    from ocr import _unrotate
+    from pageturner.ocr import _unrotate
     turned = {"rotation": "cw", "lines": [{**l, "box": list(_unrotate(*l["box"], "cw"))} for l in ocr["lines"]]}
     assert in_place(turned, deep) == in_place(ocr, deep)
 
 
 @pytest.mark.parametrize("sideways", [False, True])
 def test_which_lines_both_readers_read(sideways):
-    from search import place_of, same_lines
+    from pageturner.search import place_of, same_lines
     turn = (lambda b: [b[1], b[0], b[3], b[2]]) if sideways else list
     fast = [{"text": t, "box": turn(b)} for t, b in (("26 Jan", [.1, .22, .2, .24]), ("Two NCOs to BARl", [.25, .22, .5, .24]), ("7", [.1, .3, .12, .32]))]
     deep = [{"text": "26 Jan Two NCOs to BARI", "box": turn([.05, .2, .9, .3])}, {"text": "nothing like it", "box": turn([.05, .3, .9, .4])},

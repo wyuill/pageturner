@@ -17,9 +17,9 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtGui import QKeySequence, QShortcut                                        # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget  # noqa: E402
 
-from image_checks import load_upright                                                    # noqa: E402
-from page_detect import find_page                                                        # noqa: E402
-from ui.widgets.image_view import ImageView, load_image                                  # noqa: E402
+from pageturner.image_checks import load_upright                                                    # noqa: E402
+from pageturner.page_detect import find_page                                                        # noqa: E402
+from pageturner.ui.widgets.image_view import ImageView, load_image                                  # noqa: E402
 
 FLAGS = (("covered", "Hand or object over the page"), ("cut", "Part of the page is cut off"))
 

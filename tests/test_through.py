@@ -3,8 +3,8 @@ import cv2
 import numpy as np
 import pytest
 
-import ocr
-from ui.widgets.page_panel import page_checks
+from pageturner import ocr
+from pageturner.ui.widgets.page_panel import page_checks
 
 OPTS = {"max_side": 1800, "retry_below": 0, "force_rot": "none"}
 

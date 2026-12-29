@@ -3,9 +3,9 @@ import cv2
 import numpy as np
 import pytest
 
-import page_detect as pd
-from notes import NotesStore, page_uid
-from pages import load_meta, update_meta
+from pageturner import page_detect as pd
+from pageturner.notes import NotesStore, page_uid
+from pageturner.pages import load_meta, update_meta
 from test_engine import engine, make_photos, shoot
 
 
@@ -95,7 +95,7 @@ def test_notes_that_cannot_be_read_are_never_written_over(cfg, monkeypatch):
     s = NotesStore(cfg, on_error=said.append)
     s.update("P", "a", 1, note="precious")
     before = s.path("P").read_bytes()
-    import own_files
+    from pageturner import own_files
     own_files._cache.clear()
     with monkeypatch.context() as m:
         m.setattr(NotesStore, "_read", staticmethod(lambda p, tries=4: (_ for _ in ()).throw(PermissionError("in use"))))

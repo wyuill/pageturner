@@ -45,13 +45,13 @@ def test_names_tab_lists_corrects_undoes_and_saves(window, tmp_path):
     assert win.page_dlg.isVisible()
     win.page_dlg.close()
 
-    from ui.workspaces.names_tabs import CorrectionsDialog, write_csv
+    from pageturner.ui.workspaces.names_tabs import CorrectionsDialog, write_csv
     write_csv(tmp_path / "names.csv", tab._wanted())
     rows = list(csv.DictReader(open(tmp_path / "names.csv", encoding="utf-8-sig")))
     assert [(r["name"], r["page"]) for r in rows] == [("J. Smith", "1"), ("J. Smith", "2")]
 
     name = tab.shown[0][0]
-    from entities import form_key
+    from pageturner.entities import form_key
     tab.correct({form_key("person", f): "" for f in name.forms}, "removed")
     ctl.names.run_once()
     tab.refresh()
@@ -115,8 +115,8 @@ def test_search_by_meaning(window):
 
 def test_translation_is_sent_only_after_you_agree(window, monkeypatch):
     app, ctl, win = window
-    import secret
-    import translate as tr
+    from pageturner import secret
+    from pageturner import translate as tr
     from PySide6.QtWidgets import QMessageBox
     fill(ctl)
     ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], page("Il comando della divisione non è nella città ma le truppe sono con gli alleati.")["ocr"])
@@ -146,7 +146,7 @@ def test_download_button_reports_a_failure(window, monkeypatch):
     app, ctl, win = window
     import time
 
-    import language_models
+    from pageturner import language_models
 
     def fail(*_a):
         raise OSError("no internet")
@@ -163,8 +163,8 @@ def test_download_button_reports_a_failure(window, monkeypatch):
 
 def test_names_settings_and_key_are_saved(window):
     app, ctl, win = window
-    import secret
-    from ui.settings_dialog import SettingsDialog
+    from pageturner import secret
+    from pageturner.ui.settings_dialog import SettingsDialog
     d = SettingsDialog(ctl, win)
     d.deepl.setText("abc:fx")
     d.w["find_names"].setChecked(False)

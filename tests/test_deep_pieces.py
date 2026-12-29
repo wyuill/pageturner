@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-import deep_read as dr
+from pageturner import deep_read as dr
 from test_deep_read import FakeServer, poor_page, wait_for
 
 
@@ -29,8 +29,8 @@ def test_the_open_piece_goes_first_and_others_keep_their_place(engine, tmp_path)
 def test_controller_hands_over_other_pieces_only_when_idle(cfg, tmp_path, monkeypatch):
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from phone import FakePhone
-    from ui.controller import Controller
+    from pageturner.phone import FakePhone
+    from pageturner.ui.controller import Controller
     monkeypatch.setattr(dr, "engine_paths", lambda cfg: ("x", "y", "z"))
     ctl = Controller(cfg, FakePhone(cfg, []), demo=True)
     try:
@@ -78,9 +78,9 @@ def test_time_estimate_goes_by_area_size():
 def test_a_find_in_another_piece_opens_that_piece(cfg):
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from phone import FakePhone
-    from ui.controller import Controller
-    from ui.widgets.activity_log import ActivityLog
+    from pageturner.phone import FakePhone
+    from pageturner.ui.controller import Controller
+    from pageturner.ui.widgets.activity_log import ActivityLog
     ctl = Controller(cfg, FakePhone(cfg, []), demo=True)
     try:
         ctl.eng.prefix = "OPEN"

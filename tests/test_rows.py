@@ -16,7 +16,7 @@ def uneven(root, but=()):
 
 
 def test_buttons_beside_each_other_are_equally_tall(review):
-    from ui import theme
+    from pageturner.ui import theme
     app, ctl, win, rev = review
     before = app.styleSheet()
     app.setStyleSheet(theme.QSS)

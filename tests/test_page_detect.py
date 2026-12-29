@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 import pytest
 
-import page_detect as pd
+from pageturner import page_detect as pd
 from conftest import EXAMPLES
 
 

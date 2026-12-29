@@ -10,8 +10,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import language_models as lm                              # noqa: E402
-from settings import CFG_PATH, read_json                  # noqa: E402
+from pageturner import language_models as lm                              # noqa: E402
+from pageturner.settings import CFG_PATH, read_json                  # noqa: E402
 
 
 def main():

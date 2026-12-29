@@ -1,6 +1,6 @@
 import numpy as np
 
-import adjust as adj
+from pageturner import adjust as adj
 
 
 def page():

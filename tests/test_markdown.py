@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-import mdtext
+from pageturner import mdtext
 
 pytest.importorskip("PySide6.QtWidgets")
 
@@ -12,7 +12,7 @@ pytest.importorskip("PySide6.QtWidgets")
 def shown(text, only_words=False):
     """What is read on the screen, one string per line, with the number or bullet of a list."""
     from PySide6.QtGui import QTextDocument
-    from ui.widgets.markdown import set_markdown
+    from pageturner.ui.widgets.markdown import set_markdown
     d = QTextDocument()
     set_markdown(d, text, only_words)
     out, b = [], d.begin()
@@ -66,7 +66,7 @@ def test_bold_and_italics_in_all_the_usual_places():
 
 
 def test_a_click_puts_the_cursor_where_it_was():
-    from ui.widgets.markdown import same_place
+    from pageturner.ui.widgets.markdown import same_place
     typed = "\n\n".join(f"**Para {i}** same words, *then* [link](https://example.com/{i}) end" for i in range(40))
     views = "\n".join(f"Para {i} same words, then link end" for i in range(40))
     for i in (0, 3, 27):
@@ -79,7 +79,7 @@ def test_a_click_puts_the_cursor_where_it_was():
 
 def test_a_line_of_dashes_makes_no_heading_and_hides_nothing():
     from PySide6.QtGui import QTextDocument
-    from ui.widgets.markdown import set_markdown
+    from pageturner.ui.widgets.markdown import set_markdown
     d = QTextDocument()
     set_markdown(d, "---\nCapt Smith\n-----\nborn 1910\n===")
     assert [t for t in d.toPlainText().split("\n") if t.strip()] == ["Capt Smith", "born 1910", "==="]
@@ -101,7 +101,7 @@ def test_lists_keep_their_numbers_and_lines():
 
 def test_markdown_is_formatted():
     from PySide6.QtGui import QTextDocument
-    from ui.widgets.markdown import set_markdown
+    from pageturner.ui.widgets.markdown import set_markdown
     d = QTextDocument()
     set_markdown(d, "# Career\nJoined **1939**, *perhaps* [here](https://example.com)\n\n| When | Where |\n|---|---|\n| 1944 | Bari |\nafter\n> quoted\nnot quoted")
     h = d.toHtml()
@@ -118,7 +118,7 @@ def test_a_picture_in_a_note_is_never_fetched():
 
 def _html(text):
     from PySide6.QtGui import QTextDocument
-    from ui.widgets.markdown import set_markdown
+    from pageturner.ui.widgets.markdown import set_markdown
     d = QTextDocument()
     set_markdown(d, text)
     return d.toHtml()
@@ -177,7 +177,7 @@ def test_a_note_is_formatted_until_it_is_clicked(window):
 def test_dragging_over_a_note_selects_and_does_not_edit(window):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
-    from ui.widgets.markdown import MarkdownBox
+    from pageturner.ui.widgets.markdown import MarkdownBox
     app, _ctl, _win = window
     box = MarkdownBox()
     box.resize(300, 200)
@@ -212,7 +212,7 @@ def test_pins_are_formatted_and_as_high_as_their_text(window):
 
 
 def test_a_long_note_is_shown_from_its_top(window):
-    from ui.widgets.markdown import MarkdownBox
+    from pageturner.ui.widgets.markdown import MarkdownBox
     app, _ctl, _win = window
     box = MarkdownBox()
     box.resize(300, 80)
@@ -266,7 +266,7 @@ def test_the_buttons_above_a_box():
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
-    from ui.widgets.markdown import MarkdownBox
+    from pageturner.ui.widgets.markdown import MarkdownBox
     app = QApplication.instance() or QApplication([])
     w, box = QWidget(), MarkdownBox()
     lay = QVBoxLayout(w)
