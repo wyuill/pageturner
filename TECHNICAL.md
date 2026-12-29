@@ -2,6 +2,41 @@
 
 For developers. See also the [README](README.md) and the [user guide](GUIDE.md).
 
+## Installing from the source
+
+For developers, and for computers that won't run the program from the zip.
+
+1. On [the GitHub page](https://github.com/wyuill/pageturner), press **Code**, then **Download ZIP**, and extract it somewhere
+   you will keep it.
+2. Open the folder until you can see `app.py`. Click the address bar at the top of the window, type `cmd` and press Enter.
+3. Paste these lines one at a time, pressing Enter after each and waiting for it to finish:
+
+   ```bat
+   winget install -e --id Python.Python.3.13
+   py -3.13 -m venv .venv
+   .venv\Scripts\pip install -r requirements.txt
+   .venv\Scripts\python tools\make_shortcut.py
+   ```
+
+4. Start PageTurner from its icon on the desktop or in the Start menu.
+
+The first line installs Python 3.13; leave it out if you have it. If `py` is not recognised after it, close the black window and
+open it again as in step 2. Run the last line again if you move the folder.
+
+## Making the Windows program
+
+A tag makes GitHub build the zip and put it in a release (`.github/workflows/release.yml`). Raise `VERSION` in
+`pageturner/settings.py` first; the tag must be the same, for example `v0.3.0`. **Run workflow** on the Actions page builds it
+without a release. To build it here:
+
+```bat
+.venv\Scripts\pip install -r requirements-build.txt
+.venv\Scripts\python tools\build_exe.py
+```
+
+The program is tried before it is zipped (`app.py --check FILE`). It keeps its settings in `%LOCALAPPDATA%\PageTurner`. Google's
+terms do not allow passing on `adb`, so it is not in the zip: the app downloads it from Google (`pageturner/phone_tool.py`).
+
 ## Running from a terminal
 
 ```bat

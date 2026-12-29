@@ -9,3 +9,4 @@ demo_config.json*
 _thumbs/
 .pytest_cache/
 /.claude/
+/dist/

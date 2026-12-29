@@ -34,33 +34,32 @@ photo before you quote or rule anything out.
 
 ## Installing
 
-This takes a few steps, but you only do them once.
+You only do this once.
 
-1. **Install Python.** From [python.org](https://www.python.org/downloads/windows/), download the *Windows installer
-   (64-bit)* for Python 3.13 and run it, keeping the suggested choices.
-2. **Get PageTurner.** On [its GitHub page](https://github.com/wyuill/pageturner), press the green **Code** button, then
-   **Download ZIP**. Right-click the downloaded file, choose **Extract All**, and put the folder somewhere you will
-   keep it.
-3. **Set it up.** Open that folder until you can see `app.py`. Click the address bar at the top of the window, type
-   `cmd` and press Enter. In the black window, paste these lines one at a time, pressing Enter after each and waiting
-   for it to finish:
-
-   ```bat
-   py -3.13 -m venv .venv
-   .venv\Scripts\pip install -r requirements.txt
-   .venv\Scripts\python tools\make_shortcut.py
-   ```
-
-4. **Get the phone tool.** Download [Android platform tools](https://developer.android.com/tools/releases/platform-tools)
-   for Windows and **Extract All** in your Downloads folder. PageTurner finds it there.
-5. **Prepare the phone.** In Settings, open *About phone* and tap *Build number* seven times. Then, under
+1. **Download PageTurner.** On the [download page](https://github.com/wyuill/pageturner/releases/latest), choose the file
+   ending in `-windows.zip`.
+2. **Unzip it.** Right-click the file, choose **Extract All**, and put the folder somewhere you will keep it.
+3. **Start it.** Open the folder and double-click **PageTurner**. Windows may say that it protected your PC, because the
+   program is not signed: choose **More info**, then **Run anyway**. To find it easily next time, right-click its icon in
+   the taskbar and pin it.
+4. **Get the phone tool.** On the first screen, press **Download** beside *Phone tool*. It is a small program from Google
+   that lets PageTurner talk to the phone.
+5. **Prepare the phone.** In its Settings, open *About phone* and tap *Build number* seven times. Then, under
    *System → Developer options*, turn on **USB debugging**. (The names differ a little between phones.) When you plug it
    into the computer, allow the connection on the phone.
+
+For a new version, download and unzip it in the same way. Your photos and settings are kept.
+
+### If Windows won't let you run it
+
+Right-click the zip file you downloaded, choose **Properties**, tick **Unblock** and press **OK**. Then extract it again. If
+that doesn't help, you can [install it from the source](TECHNICAL.md#installing-from-the-source) instead: you paste four
+commands, and there is no program for Windows to block.
 
 ## Your first pages
 
 1. Plug in the phone, unlock it and open the camera app.
-2. Double-click the **PageTurner** icon on the desktop.
+2. Start **PageTurner**.
 3. Type a reference for what you are photographing (for example `ABC 12/345`) and press Enter.
 4. Press **Start capturing**. Turn a page, hold still, and turn again when the banner turns green.
 5. When you have finished, press **Export PDF**.

@@ -64,6 +64,18 @@ class Checklist(QFrame):
         lay.addWidget(lists)
         lay.addStretch()
 
+    def ask_for_tool(self, missing):
+        """The phone's line, while the program that talks to it is not there yet."""
+        _icon, text, btn = self.rows["phone"]
+        _key, label, tip = self.ITEMS[0]
+        if missing:
+            label, tip = "Phone tool (8 MB, from Google)", ("PageTurner talks to the phone with a small program from Google, called adb. By downloading it "
+                                                          "you accept Google's terms for the Android SDK: developer.android.com/studio/terms")
+        text.setText(label)
+        btn.setText("Download" if missing else "Fix")
+        for w in (text, btn):
+            w.setToolTip(tip)
+
     def set_state(self, key, ok):
         icon, text, btn = self.rows[key]
         if ok is None:
