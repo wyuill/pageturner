@@ -14,6 +14,10 @@ class TouchScroll(QObject):
         super().__init__(app)
         self.swiping = False             # this touch scrolls (or stops what is still rolling): it is not a tap
         app.installEventFilter(self)
+        # This starts once the window is built (see app.py), so what has been styled by then is added now: no more Polish comes for it.
+        for w in app.allWidgets():
+            if isinstance(w, QAbstractScrollArea) and w.testAttribute(Qt.WidgetAttribute.WA_WState_Polished):
+                self.add(w)
 
     def eventFilter(self, obj, e):
         t = e.type()
@@ -32,8 +36,9 @@ class TouchScroll(QObject):
 
     def add(self, area):
         """Pictures are dragged about in their own way, and so is the strip of pages (see Filmstrip): not those."""
-        if isinstance(area, QGraphicsView) or getattr(area, "own_drag", False):
+        if isinstance(area, QGraphicsView) or getattr(area, "own_drag", False) or area.property("swipes"):
             return
+        area.setProperty("swipes", True)
         if isinstance(area, QAbstractItemView):
             area.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)       # not a whole row at a time
         QScroller.grabGesture(area.viewport(), QScroller.ScrollerGestureType.TouchGesture)

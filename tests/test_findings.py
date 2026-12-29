@@ -50,7 +50,7 @@ def test_the_copy_to_read(store):
     store.save_row(a, row(1, "6 June 1944", "a | b\nc", source={"cite": "WO 1", "prefix": "P", "uid": "u"}))
     p = store.write_copy(a, lambda s: 7)
     text = p.read_text(encoding="utf-8")
-    assert p.name == "Alan- Martin-.md" and "| 6 June 1944 | a \\| b<br>c | WO 1 | P page 7 |" in text and "PageTurner made this copy" in text
+    assert p.name == "Alan- Martin-.md" and "| 6 June 1944 | a \\| b<br>c |  | WO 1 | P page 7 |" in text and "PageTurner made this copy" in text
     assert store.write_copy(b).stem.lower() != "con" and store.write_copy(c).name.lower() != p.name.lower()      # Windows takes them to be one
     store.write_copy(a)
     store.update(a, name="Someone else")
@@ -71,7 +71,7 @@ def test_the_list_for_excel(store, tmp_path):
     store.save_row(sid, row(1, "1944", "- ill", tags=["a", "b"], source={"cite": "WO 1", "prefix": "P", "uid": "u"}))
     findings.write_csv(tmp_path / "x.csv", store.get(sid), lambda s: 3)
     rows = list(csv.reader(open(tmp_path / "x.csv", encoding="utf-8-sig")))
-    assert rows == [findings.CSV_COLS, ["Alan", "1944", " - ill", "WO 1", "P", "3", "a; b"]]
+    assert rows == [findings.CSV_COLS, ["Alan", "1944", " - ill", "", "WO 1", "P", "3", "a; b"]]
 
 
 def test_findings_are_in_the_backup(cfg, tmp_path):
@@ -264,7 +264,7 @@ def test_a_source_follows_its_page(window):
     ctl._pump()
     assert ctl.page_of(source) is None and ctl.subject(sid)["findings"]
     tab.refresh()
-    assert tab.table.item(0, 2).data(0x100) is None
+    assert tab.table.item(0, 3).data(0x100) is None
 
 
 def test_the_write_up_is_kept_while_the_file_is_held(window, held):     
@@ -330,7 +330,7 @@ def test_changing_and_removing_a_finding(window):
     ctl.save_finding(sid, {"date": "1944", "text": "one", "source": {"cite": "see https://example.com/a."}, "tags": ["x"]})
     tab = open_tab(win, "findings")
     win.show_subject(sid)
-    assert tab.table.item(0, 2).data(0x100) == "https://example.com/a" and "x" in ctl.all_tags()
+    assert tab.table.item(0, 3).data(0x100) == "https://example.com/a" and "x" in ctl.all_tags()
     tab._change(0)
     d = win.finding_dlg
     assert not d.about.isEnabled()

@@ -1,7 +1,7 @@
 """Analysis: tools that work on the text of the pages that have been read.
 
 Tabs: Search (and every date, in order) · Matches (every word-list match in its sentence) · Full text · Entities and Network
-(names_tabs.py) · Translation (translation_tab.py) · Findings (findings_tab.py). Every list shows a thumbnail beside each page; click it (or the page name) to open the
+(names_tabs.py) · Translation (translation_tab.py) · Findings (findings_tab.py) · Timeline and map (timeline_tab.py). Every list shows a thumbnail beside each page; click it (or the page name) to open the
 page big with its text, and move to the pages before and after. Under each row: copy its text, tag its page, cite it.
 
 To add a tool: write a QWidget with an optional refresh() and add it in AnalysisWorkspace.__init__."""
@@ -706,6 +706,7 @@ class AnalysisWorkspace(Workspace):
         self.tabs.addTab(self.matches, icons.icon("star", checked_color=theme.TEXT), "Matches")
         self.tabs.addTab(self.full, icons.icon("text", checked_color=theme.TEXT), "Full text")
         from ui.workspaces.findings_tab import FindingsTab              # here, as they build on _Tab above
+        from ui.workspaces.timeline_tab import TimelineTab
         from ui.workspaces.names_tabs import NamesTab, NetworkTab
         from ui.workspaces.translation_tab import TranslationTab
         self.names = NamesTab(ctl, main)
@@ -714,15 +715,18 @@ class AnalysisWorkspace(Workspace):
         self.findings = FindingsTab(ctl, main)
         self.tabs.addTab(self.names, icons.icon("lines", checked_color=theme.TEXT), "Entities")
         self.tabs.addTab(self.network, icons.icon("network", checked_color=theme.TEXT), "Network")
-        self.tabs.addTab(self.translation, icons.icon("sync", checked_color=theme.TEXT), "Translation")
+        self.tabs.addTab(self.translation, icons.icon("translate", checked_color=theme.TEXT), "Translation")
         self.tabs.addTab(self.findings, icons.icon("findings", checked_color=theme.TEXT), "Findings")
+        self.timeline = TimelineTab(ctl, main)
+        self.tabs.addTab(self.timeline, icons.icon("map", checked_color=theme.TEXT), "Timeline and map")
         for tab, tip in ((self.search, "Find words in the text of the pages, and every date written on them, in order"),
                          (self.matches, "Every word-list match, in the sentence it was found in"),
                          (self.full, "All the text of this piece, page by page"),
                          (self.names, "People, places, organisations and dates found on the pages, with their different spellings together, and your tags"),
                          (self.network, "Which names join which documents, as a picture"),
                          (self.translation, "A page's text beside its English translation"),
-                         (self.findings, "What you have found out about a person, a place, a period or anything else, with its sources")):
+                         (self.findings, "What you have found out about a person, a place, a period or anything else, with its sources"),
+                         (self.timeline, "Your findings on a map and on a timeline")):
             self.tabs.setTabToolTip(self.tabs.indexOf(tab), tip)
         root.addWidget(self.tabs)
         self._dirty = QTimer(self, singleShot=True, interval=800, timeout=self._refresh_lists)

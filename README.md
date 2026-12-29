@@ -21,6 +21,7 @@ pages mention the names, numbers or units you are looking for.
   and organisations named, a picture of how they join your documents, and translation into English.
 - **Keeps what you find out.** A write-up and a table of findings, in date order and linked to their pages, for each person, place or period you are
   researching. It also lists the pages about them that you have not used yet.
+- **Shows it on a timeline and a map.** Each finding can have a place and a date, exact or rough (*near Foggia*, *early 1944*, *between 6 and 8 June 1944*).
 - **Keeps your work together.** Notes (in Markdown), tags, numbered pins, items with bookmarks, and citations ready to paste.
 - **Checks before you leave** that every photo is saved and backed up, and nothing is missing or still to retake.
 - **Exports** a PDF of the piece, and lists of the text and matches that open in Excel.
@@ -133,7 +134,7 @@ The documents in the pictures are made up.
 2. Scroll to zoom in. Words on your word list are marked. Double-click a spot to look closer.
 3. **Crop**: set the corners of the page yourself. The buttons after it take the page again, or keep it as it is.
 4. **Read area**: drag a box round writing that was missed, to have it read.
-5. Show only the pages **To retake**, **To check**, or with **Matches**.
+5. Show only the pages to **Retake**, to **Check**, **Unread**, or with **Matches**.
 
 ### Review: Find words, correct the text, add notes
 
@@ -170,7 +171,7 @@ The documents in the pictures are made up.
 
 1. **Findings** has a page for each person, place, period or anything else you are researching.
 2. Write up what you know, with headings, lists and **bold** if you like.
-3. Each finding has its date and source. They are in date order, so this is a timeline too. Click a source to see the page.
+3. Each finding has its date, place and source, in date order. Click a source to see the page. **Timeline and map**, the next tab, draws them.
 4. Link it to a name found on the pages, or a tag, to see which pages about it you have not used yet.
 
 ### Settings: Settings worth knowing about
@@ -429,6 +430,7 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 | `mdtext.py` | which parts of what you type are Markdown, so that nothing else is changed or left out |
 | `own_files.py` | keeping the files of your own work safe: held files, earlier copies, the backup |
 | `dates.py` | finding dates on pages for the date index |
+| `when.py`, `where.py` | the date and place of a finding, rough or exact, for the table, timeline and map |
 | `ner.py`, `places.py`, `entities.py`, `name_index.py` | finding names, where places are, putting spellings together and the network, and doing it in the background |
 | `translate.py`, `secret.py` | translation on this computer or by DeepL, and keeping the DeepL key encrypted |
 | `sheets.py` | which one sheet of an open file is the page |
@@ -451,5 +453,6 @@ skipped if that folder is missing. GitHub runs them for every push and pull requ
 - French and German to English: [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) by the University of Helsinki, as
   converted by Xenova.
 - Sheet finder: [SlimSAM](https://github.com/czg1225/SlimSAM) (Apache 2.0) by Zigeng Chen and others, as converted by Xenova.
+- Map outlines: [Natural Earth](https://www.naturalearthdata.com/), public domain.
 - List of places: [GeoNames](https://www.geonames.org/), licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

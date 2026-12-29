@@ -21,8 +21,9 @@ the guesses / seconds per area on the processor with 3 threads, and on the graph
 A small test: on other pages it can be the other way round. Also tried, and no better: PaddleOCR-VL 1.8, Qwen3.5 2B, LightOnOCR 3
 and Qwen3-VL 4B.
 """
-import base64, json, math, os, re, socket, subprocess, threading, time, urllib.request
+import base64, ctypes, json, math, os, re, socket, subprocess, threading, time, urllib.request
 from collections import OrderedDict
+from contextlib import contextmanager
 from pathlib import Path
 
 import cv2
@@ -109,6 +110,51 @@ def setup_for(cfg):
     """What reads: the model, and "graphics" (the graphics chip) or the number of processor threads: "glm:graphics", "glm:3"."""
     on = GRAPHICS if cfg.get("deep_read_graphics") and graphics_server(cfg) else int(cfg.get("deep_read_threads") or default_threads())
     return f"{model_for(cfg)}:{on}"
+
+
+SHARES = (100, 75, 50, 25)     # percent of the time the graphics chip may be kept working, as chosen in Settings
+
+
+def graphics_share(cfg):
+    """0.25 to 1."""
+    try:
+        return min(1.0, max(0.25, float(cfg.get("deep_read_share") or 100) / 100))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _low_graphics_priority(proc):
+    """Let everything else that draws on the screen go before the reader (Windows only; it does not matter if it cannot be done)."""
+    try:
+        ctypes.WinDLL("gdi32").D3DKMTSetProcessSchedulingPriorityClass(ctypes.c_void_p(int(proc._handle)), 0)      # 0: idle
+    except (OSError, AttributeError):
+        pass
+
+
+@contextmanager
+def paced(proc, share, period=0.1):
+    """Keep a program working for only this share of the time, by holding it still in short turns. It has no setting of its own for
+    how hard it uses the graphics chip, and this leaves gaps for the rest of the computer (measured: 0.5 took the chip from
+    nearly all to about 60%, 0.25 to about 35%)."""
+    if share >= 1 or os.name != "nt" or proc is None:
+        yield
+        return
+    nt, handle, done = ctypes.WinDLL("ntdll"), ctypes.c_void_p(int(proc._handle)), threading.Event()
+
+    def turns():
+        while not done.wait(period * share):
+            nt.NtSuspendProcess(handle)
+            try:
+                done.wait(period * (1 - share))
+            finally:
+                nt.NtResumeProcess(handle)
+    t = threading.Thread(target=turns, daemon=True, name="deep-read-pace")
+    t.start()
+    try:
+        yield
+    finally:
+        done.set()
+        t.join(2)
 
 
 def learnt(cfg):
@@ -427,6 +473,7 @@ class Server:
         self.prompt = paths.get("prompt") or next(iter(MODELS.values()))["prompt"]
         self.proc, self.port = None, None
         self.tokens = []                    # what was read last, piece by piece, with how sure the model was (see certainty)
+        self.share = 1.0                    # of the time it may work (see paced)
 
     def alive(self):
         return self.proc is not None and self.proc.poll() is None
@@ -450,6 +497,8 @@ class Server:
                 raise RuntimeError("the deep reader stopped while starting")
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=2)
+                if os.name == "nt" and self.paths.get("layers", "0") != "0":
+                    _low_graphics_priority(self.proc)          # now: it is put back to normal when the chip is first opened
                 return
             except Exception:
                 time.sleep(1)
@@ -467,7 +516,7 @@ class Server:
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
         text, checked, end, self.tokens = "", 0, time.time() + timeout, []
-        with urllib.request.urlopen(req, timeout=timeout) as r:      # closing it stops the model
+        with paced(self.proc, self.share), urllib.request.urlopen(req, timeout=timeout) as r:      # closing it stops the model
             for line in r:
                 if not line.startswith(b"data:") or line.strip() == b"data: [DONE]":
                     continue
@@ -544,7 +593,8 @@ class DeepReader:
     def _left(self, job):
         """Estimated seconds still needed for a job, going by the size of each area not yet read."""
         done = {d["i"] for d in job["done"]}
-        return self.speed * sum(usual_seconds(b, job["line_h"]) for i, b in enumerate(job["chunks"]) if i not in done)
+        share = graphics_share(self.cfg) if self._on_graphics() else 1.0
+        return self.speed / share * sum(usual_seconds(b, job["line_h"]) for i, b in enumerate(job["chunks"]) if i not in done)
 
     def seconds_left(self, prefix=None):
         """Estimated reading time waiting: all pages, or one piece's."""
@@ -776,6 +826,7 @@ class DeepReader:
                     if i is None:
                         break                    # finished; or the fast reader has work: let it go first, resume later
                     band, asked = job["chunks"][i], i in job["asked"]
+                share = self.server.share = graphics_share(self.cfg) if self._on_graphics() else 1.0
                 t = time.time()
                 try:
                     text = self.server.read(chunk_image(img, job["rot"], band, job["line_h"]),
@@ -787,7 +838,7 @@ class DeepReader:
                     text = ""                     # one bad chunk: skip it, keep going
                 took = time.time() - t
                 if text:
-                    ratio = pace(took / usual_seconds(band, job["line_h"]))
+                    ratio = pace(took * share / usual_seconds(band, job["line_h"]))
                     self.speed = 0.8 * self.speed + 0.2 * ratio
                     self.cfg["deep_read_speeds"] = {**learnt(self.cfg), self.using: round(self.speed, 2)}       # saved with the other settings
                 job["done"].append({"i": i, "band": band, "text": text, "seconds": round(took, 1),

@@ -1,6 +1,9 @@
 """The controller's part for findings (see findings.py): saving them, finding the page of a source, and the pages about a subject."""
 import dates
 import entities
+import language_models
+import places
+import where
 from findings import FindingsStore, one_line
 from notes import clean_tags, new_uid
 from pages import load_meta, page_path
@@ -9,7 +12,29 @@ from pages import load_meta, page_path
 class Finding:
     """Mixed into Controller."""
 
+    def place_finder(self):
+        """For putting places on the map (where.py), or None until the list of places has been downloaded."""
+        spots = language_models.path(self.cfg, "places")
+        if not spots:
+            return None
+        if not self._places or self._places[0] != spots:
+            self._places = spots, where.Finder(places.Gazetteer(spots))
+        return self._places[1]
+
+    def places_used(self):
+        """Every place written in a finding."""
+        return sorted({r.get("place", "") for s in self.findings.ids() for r in self.findings.get(s)["findings"]} - {""}, key=str.lower)
+
+    def place_for(self, prefix, n, text=""):
+        """The place to suggest for a finding: the one named in the words chosen, else the page's own if it has only one. Else ""."""
+        found = [(name.label, m[6]) for name in self.names.names if name.kind == "place" for m in name.mentions if (m[0], m[1]) == (prefix, n)]
+        words = text.casefold()
+        chosen = {label for label, said in found if words and said.casefold() in words}
+        found = chosen or {label for label, _said in found}
+        return found.pop() if len(found) == 1 else ""
+
     def _findings_start(self):
+        self._places = None
         self.findings = FindingsStore(self.cfg, on_error=lambda t: self._log(t, "problem"))
         self.findings_waiting = {}        # (save folder, subject) -> fields typed that could not be saved yet
         self._copies = set()              # subjects whose .md copy is out of date

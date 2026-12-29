@@ -90,7 +90,7 @@ class PageModel(QAbstractListModel):
             return True
         p = self.ctl.pages[n]
         lv = self.ctl.tile_level(p)
-        return {"problem": lv == "problem", "check": lv == "check", "maybe": lv == "maybe",
+        return {"problem": lv == "problem", "check": lv == "check", "maybe": lv == "maybe", "unread": self.ctl.unread(p),
                 "hit": p["ocr_status"] in ("HIT", "MAYBE")}.get(self.filter, True)
 
     def reset(self):

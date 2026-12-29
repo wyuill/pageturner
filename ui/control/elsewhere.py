@@ -10,7 +10,7 @@ from engine import page_level, piece_rules
 from pages import file_no, half, load_meta
 from ui.two_pages import WARNING
 
-NEEDED = ("uid", "colour", "codes", "approved", "one_page", "pages", "original", "geom")
+NEEDED = ("uid", "colour", "codes", "approved", "one_page", "pages", "original", "geom", "text_final")
 
 
 class Elsewhere:
@@ -45,13 +45,13 @@ class Elsewhere:
         self.elsewhere.emit()
 
     def totals(self):
-        """{piece: {"problem", "check", "maybe", "hit": [page], "pages", "read", "deep": how many}} of every piece. The open one is as it is now."""
+        """{piece: {"problem", "unread", "check", "maybe", "hit": [page], "pages", "read", "deep": how many}} of every piece. The open one is as it is now."""
         prefix, out = self.eng.prefix, {p: by for p, by in self.elsewhere_found.items() if p != self.eng.prefix}
         if prefix and self.pages:
             red, amber = self.issues()
             red = sorted({*red, *(s.n for s in self.eng.stuck(prefix))})
             pgs = [self.hub.get(prefix, n) for n in self.pages]
-            out[prefix] = {"problem": red, "check": [n for n in amber if n not in red], "maybe": sorted(n for n, p in self.pages.items() if self.tile_level(p) == "maybe"),
+            out[prefix] = {"problem": red, "unread": sorted(n for n, p in self.pages.items() if self.unread(p)), "check": [n for n in amber if n not in red], "maybe": sorted(n for n, p in self.pages.items() if self.tile_level(p) == "maybe"),
                            "hit": sorted(n for n, p in self.pages.items() if p["ocr_status"] == "HIT"), **self._how_far(pgs)}
         return out
 
@@ -69,11 +69,20 @@ class Elsewhere:
     def _review_of(self, prefix):
         records, settings, doc = self._records(prefix), self.notes.settings(prefix), self.notes.doc(prefix)
         items, no_cover = {i["start_uid"] for i in doc["items"]}, set(doc["rejected_covers"])
-        out = {"problem": [], "check": [], "maybe": [], "hit": [], **self._how_far([self.hub.get(prefix, n) for n in records])}
+        out = {"problem": [], "unread": [], "check": [], "maybe": [], "hit": [], **self._how_far([self.hub.get(prefix, n) for n in records])}
         for n, m in sorted(records.items()):
             pg = self.hub.get(prefix, n)
             if pg and "HIT" in (pg["match"]["status"], (pg.get("deep_match") or {}).get("status")):
                 out["hit"].append(n)
+            unread = False
+            if pg and not m.get("text_final"):
+                ocr, uid = pg["ocr"], m.get("uid")
+                r = ocr.get("readable") if ocr.get("rv") else None
+                if r is not None and r < float(self.cfg.get("min_readable", 0.5)) and not (uid and uid in items):
+                    near = [records[k].get("colour") for i in range(int(n) - 3, int(n) + 4) for k in (i, half(i, 1), half(i, 2)) if k != n and k in records]
+                    unread = not (self.cfg.get("suggest_items", True) and uid not in no_cover and covers.suggest(ocr["lines"], m.get("colour"), near))
+            if unread:
+                out["unread"].append(n)
             if m.get("approved"):
                 continue
             codes = list(m.get("codes") or [])
@@ -83,12 +92,7 @@ class Elsewhere:
                 codes.append(WARNING)
             level = page_level(piece_rules(codes, settings))
             if level == "ok" and pg:
-                ocr, uid = pg["ocr"], m.get("uid")
-                r = ocr.get("readable") if ocr.get("rv") else None
-                if r is not None and r < float(self.cfg.get("min_readable", 0.5)) and not (uid and uid in items):
-                    near = [records[k].get("colour") for i in range(int(n) - 3, int(n) + 4) for k in (i, half(i, 1), half(i, 2)) if k != n and k in records]
-                    cover = self.cfg.get("suggest_items", True) and uid not in no_cover and covers.suggest(ocr["lines"], m.get("colour"), near)
-                    level = "ok" if cover else "check"
+                level = "check" if unread else "ok"
                 if level == "ok" and "HIT" not in (st := (pg["match"]["status"], (pg.get("deep_match") or {}).get("status"))) and "MAYBE" in st:
                     level = "maybe"
             if level != "ok":

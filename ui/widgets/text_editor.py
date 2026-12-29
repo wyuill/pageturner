@@ -54,6 +54,8 @@ class TextEditor(QWidget):
         lay.addWidget(split, 1)
         row = QHBoxLayout()
         for text, tip, fn, name in (("Save", "Use the corrected text everywhere: search, matches, dates, names and exports (Ctrl+S)", self.save, "primary"),
+                                    ("Save as final", "Save, and say that this text is finished with: the page is no longer listed under Unread. "
+                                     "What could not be read stays marked.", self.finalise, ""),
                                     ("Cancel", "Leave the text as it was (Esc)", self.cancel, ""),
                                     ("Put back what was read", "Show the text as the readers read it, without your corrections. Press Save to keep it "
                                      "that way.", self.put_back, "")):
@@ -62,6 +64,8 @@ class TextEditor(QWidget):
             b.setToolTip(tip)
             b.clicked.connect(lambda _c=False, fn=fn: fn())
             row.addWidget(b)
+            if fn == self.finalise:
+                self.final_btn = b
             if name:
                 row.addStretch()
         lay.addLayout(row)
@@ -81,6 +85,8 @@ class TextEditor(QWidget):
             self.parts[r].setVisible(r in self.base)
             edit.setPlainText("\n".join(l["text"] for l in self.base[r][1]) if r in self.base else "")
         self.key, self.was = (prefix, n), self.texts()
+        final = self.ctl.text_final(prefix, n)
+        self.final_btn.setText("Not final after all" if final else "Save as final")
         reader = reader if reader in self.base else "ocr"
         edit = self.edits[reader]
         cur = QTextCursor(edit.document().findBlockByNumber(min(line, edit.blockCount() - 1)))
@@ -109,6 +115,13 @@ class TextEditor(QWidget):
             return False
         self._close()
         return True
+
+    def finalise(self):
+        """Save, and mark the text as finished with; or take that mark off again."""
+        key = self.key
+        on = not self.ctl.text_final(*key)
+        if self.save():
+            self.ctl.set_text_final(*key, on)
 
     def cancel(self):
         if self.changed() and QMessageBox.question(self, "Correct the text", "Leave without saving your corrections to this page?",

@@ -21,12 +21,14 @@ class Pages:
                 "level": "ok", "codes": [], "advice": "", "notes": "", "approved": False, "rotation": "none",
                 "rotation_set": False, "adjust": None, "ocr_status": None, "summary": "", "readable": None, "cropped": False,
                 "quad": None, "how": None, "mtime": 0, "sharpness": None, "raw_codes": [], "uid": None, "colour": None,
-                "suggest": None, "two": None, "one_page": False, "auto_split": False, "halves": False, "old_crop": False}
+                "suggest": None, "two": None, "one_page": False, "auto_split": False, "halves": False, "old_crop": False,
+                "text_final": False}
 
     def _from_record(self, p, m):
         """What a page's record says about two pages in one photo, and whether its crop was made by an older version."""
         p["one_page"], p["auto_split"], p["halves"] = bool(m.get("one_page")), bool(m.get("auto_split")), bool(m.get("pages"))
         p["old_crop"] = self.crop_outdated(m)
+        p["text_final"] = bool(m.get("text_final"))
 
     def _load_pages(self):
         """Build page states from the files on disk, their sidecars and (for older pages) the capture log."""
@@ -136,10 +138,14 @@ class Pages:
             return False
         return p["readable"] is not None and p["readable"] < float(self.cfg.get("min_readable", 0.5))
 
+    def unread(self, p):
+        """Much of its text could not be read, and you have not said that its text is finished with."""
+        return not p["text_final"] and self.hard_to_read(p)
+
     def tile_level(self, p):
         if p["level"] in ("problem", "check"):
             return p["level"]
-        if not p["approved"] and self.hard_to_read(p):
+        if not p["approved"] and self.unread(p):
             return "check"
         if not p["approved"] and p["ocr_status"] == "MAYBE":
             return "maybe"            # possible match: yellow, worth a look but nothing to fix

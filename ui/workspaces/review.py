@@ -134,8 +134,9 @@ class ReviewWorkspace(Workspace):
         fl.addWidget(self.all_more)
         fl.addStretch()
         self.fgroup = QButtonGroup(self)
-        for i, (label, key, tip) in enumerate((("All", None, "Every page"), ("To retake", "problem", "Pages with a red problem"),
-                                               ("To check", "check", "Pages with an amber warning"),
+        for i, (label, key, tip) in enumerate((("All", None, "Every page"), ("Retake", "problem", "Pages with a red problem"),
+                                               ("Check", "check", "Pages with an amber warning"),
+                                               ("Unread", "unread", "Pages with much text that could not be read, and not marked as final"),
                                                ("Matches", "hit", "Pages with word-list matches"),
                                                ("Maybe", "maybe", "Pages with possible matches still to accept or remove"))):
             b = QPushButton(label)
