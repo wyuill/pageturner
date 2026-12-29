@@ -519,6 +519,7 @@ class CaptureWorkspace(Workspace):
 
     def _checklist(self):
         i = self.ctl.phone_info
+        self.check.ask_for_tool(getattr(self.ctl.eng.phone, "no_adb", False))
         self.check.set_state("phone", i.get("connected"))
         self.check.set_state("camera", i.get("camera") if i.get("connected") else None)
         self.check.set_state("book", bool(self.ctl.eng.prefix))
@@ -528,6 +529,8 @@ class CaptureWorkspace(Workspace):
             self.main.focus_book()
         elif key == "camera":
             self.ctl.launch_camera()
+        elif key == "phone" and getattr(self.ctl.eng.phone, "no_adb", False):
+            self.ctl.install_phone_tool()
         elif key == "phone":
             self.main.toast.show_message("Plug in the USB cable, unlock the phone and tap Allow. Checking again...")
             threading.Thread(target=self.ctl.eng.preflight, daemon=True).start()

@@ -367,6 +367,24 @@ def _tidy(res, original, geom, cfg):
         return {"sheet": None, "error": f"{type(e).__name__}: {e}"}
 
 
+NO_TEXT, SOME_TEXT = 4, 12       # letters: fewer than the first is a page without text; as many as the second is not just specks
+
+
+def _letters(res):
+    return sum(ch.isalnum() for line in res["lines"] for ch in line["text"])
+
+
+def text_outside(res, whole, run, opts):
+    """Whether a page without text has some on its whole photo, so that it was cropped to the wrong thing. Only pages without text are looked
+    at twice; one that is blank keeps its crop."""
+    if _letters(res) >= NO_TEXT:
+        return False
+    try:
+        return _letters(run_ocr(whole, run, {**opts, "likely": None, "force_rot": None, "adjust": None})) >= SOME_TEXT
+    except Exception:                                # the page has been read all the same; only the crop stays as it was
+        return False
+
+
 def _slopes(raw, rw, rh, rot):
     """Both ends of the longer lines that were read surely (fractions of the unturned page), to see how much they slope."""
     out = []
@@ -408,6 +426,8 @@ def ocr_process_main(in_q, out_q):
                 likely = res["rotation"]
                 if opts.get("tidy"):
                     res["tidy"] = _tidy(res, **opts["tidy"])
+                if opts.get("whole"):
+                    res["text_outside"] = text_outside(res, opts["whole"], engines[name], opts)
             res["seconds"] = round(time.time() - t0, 1)
             res["reader"] = reader_name(name)
             res["engine"] = name if engines[name] is not engines.get("rapidocr") or name == "rapidocr" else "rapidocr"
@@ -493,13 +513,13 @@ class OcrService:
                 self._send(jid)
         threading.Thread(target=self._read, daemon=True).start()
 
-    def submit(self, prefix, n, path, force_rot=None, token=None, adjust=None, tidy=None, threads=0):
+    def submit(self, prefix, n, path, force_rot=None, token=None, adjust=None, tidy=None, threads=0, whole=None):
         """threads: the most processor threads to use (0: no limit). token: what comes back to on_result (default (prefix, n, path)), e.g. ("__live__", 0, path).
-        tidy: also see how the page could be cropped better (see _tidy)."""
+        tidy: also see how the page could be cropped better (see _tidy). whole: its original photo, to look at if the page has no text."""
         opts = {"max_side": self.cfg.get("ocr_max_side", 1800),
                 "windows_lang": self.cfg.get("windows_ocr_lang", "en-GB"),
                 "rot_180_conf": self.cfg.get("ocr_rot180_conf", 0.78),
-                "force_rot": force_rot, "adjust": adjust, "tidy": tidy, "threads": threads}
+                "force_rot": force_rot, "adjust": adjust, "tidy": tidy, "threads": threads, "whole": whole}
         with self._lock:
             jid = self._next_id
             self._next_id += 1

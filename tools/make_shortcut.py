@@ -73,7 +73,7 @@ def make(folder, root=ROOT):
     """A shortcut to the PageTurner in root. Returns its path."""
     python, link = root / ".venv" / "Scripts" / "pythonw.exe", Path(folder) / "PageTurner.lnk"
     if not python.exists():
-        raise OSError(f"{python} is not there. Install PageTurner first: see Installing in README.md.")
+        raise OSError(f"{python} is not there. Install PageTurner first: see Installing from the source in TECHNICAL.md.")
     powershell(SCRIPT, PT_LINK=link, PT_PYTHON=python, PT_APP=root / "app.py", PT_ROOT=root, PT_ICON=root / "assets" / "logo.ico")
     try:
         set_app_id(link)

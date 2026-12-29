@@ -974,7 +974,7 @@ class Engine:
                     self.jobs.put(("__later__", due, tries, job))
                     return False
             self.working = True
-        special = {"__recrop__": self._do_recrop, "__tidy__": self._do_tidy, "__split__": self._do_split, "__join__": self._do_join,
+        special = {"__recrop__": self._do_recrop, "__tidy__": self._do_tidy, "__uncrop__": self._do_uncrop, "__split__": self._do_split, "__join__": self._do_join,
                    "__renamed__": self._rename_backup}
         try:
             (special[job[0]](*job[1:]) if job[0] in special else self.finish(*job))
@@ -990,7 +990,7 @@ class Engine:
                           + ("" if split else " To try again: settings menu, Crop and read again."), "problem")
                 if not split:
                     self.not_redone[(job[1], job[2])] = in_words(e)
-                if job[0] == "__tidy__":
+                if job[0] in ("__tidy__", "__uncrop__"):
                     self._as_it_was(job[1], job[2])
             else:
                 logging.getLogger("pageturner").exception("saving a page")
@@ -1261,6 +1261,7 @@ class Engine:
                 # corners set by hand, kept while the whole photo is shown so that cropping again brings them back
                 "hand_quad": (old_meta.get("quad") if old_meta.get("manual_quad") else old_meta.get("hand_quad"))
                 if whole and not phone_name else None,
+                "uncropped": not phone_name and bool(old_meta.get("uncropped")),       # see uncrop
                 "side": side, "split_at": at, "how": found["how"], "turned": found["turned"], "tidy": "wait" if waits else None,
                 "whole_file": bool(whole_file or (now or crop is False) and old_meta.get("whole_file")), "whole": whole,
                 "pages": list(pair) if pair else None, "axis": axis if splitting else None, "fold": fold,
@@ -1541,6 +1542,35 @@ class Engine:
         change()
         if mine:
             after[n] = self._state(prefix, n)
+
+    def may_uncrop(self, prefix, n):
+        """The original photo of a page that PageTurner cropped by itself, for the text reader to look at if it finds no text on the page
+        (see ocr.text_outside). None if you chose the crop, it was tried before, or two pages share the photo."""
+        m = load_meta(self.cfg["base_dir"], prefix, n)
+        if not m.get("cropped") or cropped_by_hand(m) or m.get("uncropped") or m.get("pages") or m.get("side"):
+            return None
+        return self.original_of(n, m, prefix)
+
+    def uncrop(self, prefix, n):
+        """There is text on the photo of this page but none where it was cropped, so the wrong thing was taken for the page (a bright blank
+        sheet beside a dark one): use the whole photo. Returns True if that is being done (and the page will be read again)."""
+        if self.may_uncrop(prefix, n) is None:           # changed by hand meanwhile
+            return False
+        self.jobs.put(("__uncrop__", prefix, n, load_meta(self.cfg["base_dir"], prefix, n)["original"]))
+        return True
+
+    def _do_uncrop(self, prefix, n, original):
+        orig = self.may_uncrop(prefix, n)
+        if orig is None or load_meta(self.cfg["base_dir"], prefix, n).get("original") != original:
+            return
+
+        def change():
+            update_meta(self.cfg["base_dir"], prefix, n, uncropped=True, tidy=None)       # first: it is tried once, whatever happens
+            self.process(prefix, n, orig, None, True, crop=False)
+        self._as_redetected(prefix, n, change)
+        self.log(prefix, n, f"{prefix}_{n:04d}.jpg", "", "RECROPPED", "", "uncropped: no text where it was cropped", "", "")
+        self.info(f"{self.named(prefix, n)}: no text where it was cropped, but there is some elsewhere on the photo, so the whole photo is used. "
+                  "Use Crop in Review to set the edges.", "check")
 
     def _do_tidy(self, prefix, n, original, read):
         m = load_meta(self.cfg["base_dir"], prefix, n)

@@ -82,7 +82,9 @@ class Reading:
             # the page's own brightness / contrast settings (from Review) are used for reading too
             adjust = load_meta(self.cfg["base_dir"], prefix, n).get("adjust") if prefix != "__live__" else None
             tidy = self.eng.to_tidy(prefix, n) if prefix != "__live__" else None
-            self.svc.submit(prefix, n, path, force_rot=force_rot, adjust=adjust, **({"tidy": tidy} if tidy else {}), **({"threads": threads} if threads else {}))
+            whole = self.eng.may_uncrop(prefix, n) if prefix != "__live__" else None
+            self.svc.submit(prefix, n, path, force_rot=force_rot, adjust=adjust, **({"tidy": tidy} if tidy else {}),
+                            **({"whole": str(whole)} if whole else {}), **({"threads": threads} if threads else {}))
 
     @staticmethod
     def _taken(path):
@@ -159,7 +161,7 @@ class Reading:
         self.short_tries.pop((prefix, n), None)
         self.ocr_avg = 0.7 * self.ocr_avg + 0.3 * float(res.get("seconds") or self.ocr_avg)
         self.cfg["ocr_seconds"] = round(self.ocr_avg, 1)             # saved with the other settings
-        better = res.pop("tidy", None)
+        better, elsewhere = res.pop("tidy", None), res.pop("text_outside", False)
         try:
             if better and better.get("error") and better["error"] not in self.seen_errors:
                 self.seen_errors.add(better["error"])
@@ -169,6 +171,8 @@ class Reading:
             self.read_after.add((prefix, n))                       # the same, for a page read because you asked
             if self.eng.tidy(prefix, n, res, better and better["sheet"]):
                 return                                   # it is being cropped better, and read again after that
+            if elsewhere and self.eng.uncrop(prefix, n):
+                return                                   # the whole photo is used instead, and read
             self.read_after.discard((prefix, n))
             self.again_level.pop((prefix, n), None)
             self.hub.add(prefix, n, path, res)
