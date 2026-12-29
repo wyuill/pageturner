@@ -12,16 +12,26 @@ from phone import FakePhone, Phone
 from test_page_detect import desk, page_on
 
 
+_photos = {}
+
+
 def make_photos(tmp_path):
+    """The three test photos, drawn once and copied for each test."""
+    if not _photos:
+        _draw_photos(tmp_path)
+        _photos.update({p.name: p.read_bytes() for p in (tmp_path / f"{n}.jpg" for n in ("good", "cut", "spread"))})
+    out = [tmp_path / name for name in _photos]
+    for p in out:
+        p.write_bytes(_photos[p.name])
+    return out
+
+
+def _draw_photos(tmp_path):
     good = page_on(desk(1200, 1600), np.float32([[200, 250], [1000, 250], [1000, 1350], [200, 1350]]))
     cut = page_on(desk(1200, 1600), np.float32([[0, 250], [700, 250], [700, 1350], [0, 1350]]))
     spread = page_on(desk(1600, 1200), np.float32([[150, 200], [1450, 200], [1450, 1000], [150, 1000]]))
-    out = []
     for name, img in (("good", good), ("cut", cut), ("spread", spread)):
-        p = tmp_path / f"{name}.jpg"
-        cv2.imwrite(str(p), img)
-        out.append(p)
-    return out
+        cv2.imwrite(str(tmp_path / f"{name}.jpg"), img)
 
 
 class Phone2(FakePhone):

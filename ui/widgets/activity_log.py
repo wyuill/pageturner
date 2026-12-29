@@ -1,4 +1,4 @@
-"""Activity list: each event with its time, a coloured icon badge and a tinted row for anything that matters.
+"""Activity list: each event with a coloured icon badge above its time, and a tinted row for anything that matters.
 Up to two lines of text show; click an entry to see all of it (and to show the page it names).
 Filters: All / Needs check / Text."""
 import html
@@ -10,15 +10,18 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
                                QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
+from pages import page_no
 from ui import icons, theme
 
 LEVEL_ROLE = Qt.ItemDataRole.UserRole
 TIME_ROLE = Qt.ItemDataRole.UserRole + 1
 PAGE_ROLE = Qt.ItemDataRole.UserRole + 2
 OPEN_ROLE = Qt.ItemDataRole.UserRole + 3
+PIECE_ROLE = Qt.ItemDataRole.UserRole + 4      # the piece an entry is about
+OTHER_PIECE = re.compile(r"^In (\S+), page (\d+(?:_[12])?)\b")
 LINES = 2                     # lines of text shown before an entry is clicked open
 GLYPH = {"problem": "error", "check": "warn", "maybe": "", "ok": "done", "hit": "star", "info": "info"}
-FALLBACK = {"problem": "\u2716", "check": "!", "maybe": "?", "ok": "\u2714", "hit": "\u2605", "info": "i"}
+FALLBACK = {"problem": "\u00d7", "check": "!", "maybe": "?", "ok": "\u2713", "hit": "\u2605", "info": "i"}
 
 
 def wrap(fm, text, width, max_lines=None):
@@ -41,10 +44,15 @@ def wrap(fm, text, width, max_lines=None):
 
 class RowDelegate(QStyledItemDelegate):
     PAD = 6
+    BADGE = 18
+
+    def _side(self, opt):
+        """(where the text begins, how high the badge and the time under it are)."""
+        fm = QFontMetrics(self._time_font(opt))
+        return 9 + fm.horizontalAdvance("00:00") + 9, self.BADGE + fm.height()
 
     def _text_width(self, opt):
-        fm = QFontMetrics(self._time_font(opt))
-        return opt.rect.width() - (14 + fm.horizontalAdvance("00:00") + 4 + 20 + 8 + 12)
+        return opt.rect.width() - self._side(opt)[0] - 8
 
     @staticmethod
     def _time_font(opt):
@@ -63,31 +71,32 @@ class RowDelegate(QStyledItemDelegate):
         w = opt.widget.viewport().width() if opt.widget else opt.rect.width()
         opt.rect.setWidth(w)
         _, fm, lines = self._lines(opt, idx)
-        return QSize(w, max(30, len(lines) * fm.lineSpacing() + 2 * self.PAD))
+        return QSize(w, max(self._side(opt)[1], len(lines) * fm.lineSpacing()) + 2 * self.PAD)
 
     def paint(self, p, opt, idx):
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         lv = idx.data(LEVEL_ROLE) or "info"
         r = opt.rect.adjusted(0, 1, 0, -1)
-        top = QRect(r.left(), r.top(), r.width(), min(r.height(), 30))     # time + badge sit on the first line
         strong = QColor(theme.level_color(lv) if lv != "info" else theme.BORDER)
-        if lv in ("problem", "check", "maybe", "hit", "ok"):
+        # only what needs a look is tinted; ordinary events are plain rows with a rule between them
+        if lv in ("problem", "check", "maybe", "hit"):
             p.fillRect(r, QColor(theme.level_tint(lv)))
             p.fillRect(QRect(r.left(), r.top(), 4, r.height()), strong)
+        p.fillRect(QRect(r.left(), r.bottom(), r.width(), 1), QColor(theme.PANEL2))
         if opt.state & QStyle.StateFlag.State_MouseOver:
             hl = QColor(theme.GOLD)
             hl.setAlpha(40)
             p.fillRect(r, hl)
-        # time
-        f = QFont(opt.font)
-        f.setPointSizeF(9)
+        # badge, and the time under it
+        f = self._time_font(opt)
         p.setFont(f)
         p.setPen(QColor(theme.MUTED))
-        tw = QFontMetrics(f).horizontalAdvance("00:00") + 4
-        p.drawText(QRect(r.left() + 10, top.top(), tw, top.height()), Qt.AlignmentFlag.AlignVCenter, idx.data(TIME_ROLE) or "")
-        # badge
-        b = QRect(r.left() + 14 + tw, top.center().y() - 10, 20, 20)
+        x, side = self._side(opt)
+        tw = QFontMetrics(f).horizontalAdvance("00:00")
+        y = r.top() + self.PAD - 1
+        p.drawText(QRect(r.left() + 9, y + self.BADGE, tw + 2, side - self.BADGE), Qt.AlignmentFlag.AlignVCenter, idx.data(TIME_ROLE) or "")
+        b = QRect(r.left() + 9 + (tw - self.BADGE) // 2, y, self.BADGE, self.BADGE)
         badge = QColor(theme.level_color(lv)) if lv != "info" else QColor(theme.MUTED)
         g = icons.glyph(GLYPH.get(lv, "info"))
         if lv == "info":
@@ -117,9 +126,9 @@ class RowDelegate(QStyledItemDelegate):
         f, fm, lines = self._lines(opt, idx)
         p.setFont(f)
         p.setPen(QColor(theme.TEXT))
-        x = b.right() + 8
+        x += r.left()
         lh = fm.lineSpacing()
-        y = r.top() + (r.height() - len(lines) * lh) // 2 if len(lines) == 1 else r.top() + self.PAD - 1
+        y = r.top() + (r.height() - len(lines) * lh) // 2 if len(lines) <= 2 else r.top() + self.PAD - 1
         for ln in lines:
             p.drawText(QRect(x, y, r.right() - x - 4, lh), Qt.AlignmentFlag.AlignVCenter, ln)
             y += lh
@@ -128,7 +137,8 @@ class RowDelegate(QStyledItemDelegate):
 
 class ActivityLog(QWidget):
     FILTERS = (("All", None), ("Needs check", ("problem", "check")), ("Text", ("hit", "maybe")))
-    page_clicked = Signal(int)
+    page_clicked = Signal(object)
+    other_page_clicked = Signal(str, object)      # a page of a piece that is not open
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -167,6 +177,7 @@ class ActivityLog(QWidget):
         self.list.itemClicked.connect(self._clicked)
         lay.addWidget(self.list, 1)
         self.allowed = None
+        self.open_piece = lambda: ""
 
     def add(self, text, level="info"):
         stamp = re.match(r"^(\d\d:\d\d)(:\d\d)?\s+", text)      # engine messages carry their own time
@@ -175,8 +186,10 @@ class ActivityLog(QWidget):
         it = QListWidgetItem(text)
         it.setData(LEVEL_ROLE, level)
         it.setData(TIME_ROLE, stamp.group(1) if stamp else time.strftime("%H:%M"))
-        m = re.search(r"\b[Pp]ages? (\d+)", text)
-        it.setData(PAGE_ROLE, int(m.group(1)) if m else 0)
+        other = OTHER_PIECE.match(text)
+        it.setData(PIECE_ROLE, other.group(1) if other else self.open_piece())       # "Page 5" is of the piece open now
+        m = re.search(r"\b[Pp]ages? (\d+(?:_[12])?)\b", text)
+        it.setData(PAGE_ROLE, page_no(m.group(1)) if m else 0)
         word = theme.LEVELS.get(level, ("", "", "", ""))[3]
         it.setToolTip(f"<b>{word}</b><br>{html.escape(text)}" if word else html.escape(text))
         self.list.addItem(it)
@@ -189,7 +202,9 @@ class ActivityLog(QWidget):
         it.setData(OPEN_ROLE, not it.data(OPEN_ROLE))          # open / close the full message
         self.list.scheduleDelayedItemsLayout()
         n = it.data(PAGE_ROLE)
-        if n:
+        if n and it.data(PIECE_ROLE) != self.open_piece():         # another piece may have been opened since
+            self.other_page_clicked.emit(it.data(PIECE_ROLE), n)
+        elif n:
             self.page_clicked.emit(n)
 
     def _filter(self, i):

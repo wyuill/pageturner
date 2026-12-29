@@ -3,10 +3,13 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QGridLayout, QLabel, QPushButton, QVBoxLayout
 
 from ui import theme
+from ui.guide import GUIDES
 
 
 class Checklist(QFrame):
     fix = Signal(str)      # "phone", "camera", "book", "page"
+    guide = Signal(str)    # "photos", "app": see guide.py
+    lists = Signal()       # to choose a word list or a file list
 
     ITEMS = (("phone", "Phone connected", "Plug in the USB cable, unlock the phone and tap Allow on the prompt."),
              ("camera", "Camera app open", "The camera app must be open and showing the page."),
@@ -17,22 +20,18 @@ class Checklist(QFrame):
         super().__init__(parent)
         self.setObjectName("panel")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(36, 30, 36, 30)
+        lay.setContentsMargins(22, 12, 22, 10)
+        lay.setSpacing(4)
         t = QLabel("Ready to start?")
-        t.setStyleSheet(f"font-size: 18pt; font-weight: 700; color: {theme.GOLD_HI};")
+        t.setStyleSheet(f"font-size: 16pt; font-weight: 700; color: {theme.GOLD_HI};")
         lay.addWidget(t)
-        sub = QLabel("Check these four things, then press Start capturing.")
-        sub.setObjectName("muted")
-        sub.setWordWrap(True)
-        lay.addWidget(sub)
-        lay.addSpacing(12)
         g = QGridLayout()
-        g.setVerticalSpacing(14)
+        g.setVerticalSpacing(2)
         self.rows = {}
         for i, (key, label, tip) in enumerate(self.ITEMS):
             icon = QLabel()
             icon.setFixedWidth(34)
-            icon.setStyleSheet("font-size: 18pt; font-weight: 800;")
+            icon.setStyleSheet("font-size: 16pt; font-weight: 800;")
             text = QLabel(label)
             text.setStyleSheet("font-size: 13pt;")
             text.setToolTip(tip)
@@ -45,17 +44,33 @@ class Checklist(QFrame):
             g.addWidget(text, i, 1)
             g.addWidget(btn, i, 2)
             self.rows[key] = (icon, text, btn)
+            self.set_state(key, None)
         g.setColumnStretch(1, 1)
         lay.addLayout(g)
+        lay.addSpacing(4)
+        how = QLabel(" &nbsp;\u00b7&nbsp; ".join(f"<a href='{which}' style='color:{theme.GOLD}'>{name}</a>" for which, (name, _steps) in GUIDES.items()))
+        how.setWordWrap(True)
+        how.setStyleSheet("font-size: 12pt;")
+        how.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        how.linkActivated.connect(self.guide)
+        lay.addWidget(how)
+        lists = QLabel(f"Optional: <a href='lists' style='color:{theme.GOLD}'>add a word list or a file list</a>")
+        lists.setToolTip("<b>Word list</b>: names and words to look for on every page.<br><b>File list</b>: the pieces you plan to photograph, to pick "
+                         "from in the Piece box.")
+        lists.setWordWrap(True)
+        lists.setStyleSheet("font-size: 12pt;")
+        lists.setTextInteractionFlags(how.textInteractionFlags())
+        lists.linkActivated.connect(lambda _l: self.lists.emit())
+        lay.addWidget(lists)
         lay.addStretch()
 
     def set_state(self, key, ok):
         icon, text, btn = self.rows[key]
         if ok is None:
             icon.setText("\u2026")
-            icon.setStyleSheet(f"font-size: 18pt; color: {theme.MUTED};")
+            icon.setStyleSheet(f"font-size: 16pt; color: {theme.MUTED};")
         else:
             col = theme.LEVELS["ok" if ok else "problem"][0]
-            icon.setText("\u2714" if ok else "\u2716")
-            icon.setStyleSheet(f"font-size: 18pt; font-weight: 800; color: {col};")
+            icon.setText("\u2713" if ok else "\u00d7")
+            icon.setStyleSheet(f"font-size: 16pt; font-weight: 800; color: {col};")
         btn.setVisible(ok is False)

@@ -1,14 +1,17 @@
 """Settings, shared constants and small helpers (config file, colours, file-name rules)."""
-import json, os, re, threading
+import json, logging, os, re, threading
 from pathlib import Path
 
-VERSION = "0.1"
+from pages import numbers, replace_file
+
+VERSION = "0.2"
 APP_DIR = Path(__file__).resolve().parent
 CFG_PATH = APP_DIR / "capture_config.json"      # your own settings, saved as you change them (not shared)
 SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
-                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split")
+                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
+                "deep_read_speeds", "deep_read_graphics", "deep_read_share", "ocr_seconds", "timeline_split")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device
@@ -38,18 +41,37 @@ DEFAULTS = {
     "auto_ocr": True,
     "live_ocr": True,              # now and then, read the live picture to check the text will read (when the reader is idle)
     "live_ocr_seconds": 12,
-    "show_text_areas": True,       # outline read (blue) and unread (red) text on page photos
+    "highlight": "",               # on page photos: "all" (read, unread, matches), "matches" or "none"
+    "show_text_areas": True,       # (0.1) used until "highlight" is chosen
+    "suggest_items": True,         # suggest "this looks like a cover: start a new item?"
+    "pdf_notes": False,            # number your pins on the PDF's pages and add a page of notes after each
+    "archive_name": "",            # starts a copied citation, e.g. "TNA"
+    "citation_format": "{archive}, {reference}, {item}, {images}",
     "split_spread": False,         # split each shot into Left (n) and Right (n+1) pages
     "spread_axis": "lr",           # "lr" = Left/Right split, "tb" = Top/Bottom split
+    "two_pages": "warn",           # a photo of one page that looks like two: "warn", "auto" (split it) or "off"
+    "layout_auto": True,           # with "auto": the Auto button is pressed, not "1 page"
     "spread_overlap": 0.03,        # 3% center gutter overlap so inner margin text isn't clipped
     "photo_timeout": 18,
     "ocr_engine": "rapidocr",      # "rapidocr" (tested) or "windows" (needs: pip install winocr)
     "ocr_max_side": 1800,          # OCR image size in pixels (longest side): smaller is faster, larger reads small print better
     "ocr_rot180_conf": 0.75,       # if upright OCR confidence is below this, test rotating 180 degrees
-    "deep_read": True,             # read the hard parts again in the background with Qwen3-VL 2B (see deep_read.py)
+    "deep_read": True,             # read the hard parts again in the background (see deep_read.py)
+    "deep_read_model": "glm",      # what it reads with: "glm" (GLM-OCR) or "qwen" (Qwen3-VL 2B), see deep_read.MODELS
+    "deep_read_other": True,       # when the open piece is done, carry on with other pieces
+    "deep_leave_out": True,        # leave out what the deep read seems to have made up (see deep_read.guesses)
+    "deep_read_graphics": False,   # deep read on the graphics chip (needs a download, see Settings)
+    "deep_read_share": 100,        # percent of the time the graphics chip may be kept working (100, 75, 50 or 25)
+    "edit_read_seconds": 6,        # a page you turn, crop or brighten is read this long after your last change
     "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
+    "redo_threads": 0,             # the same for cropping and reading many pages again (0 = three eighths of them)
     "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again
-    "deep_read_dir": "",           # where llama/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)
+    "deep_read_dir": "",           # where llama/, glm/ and qwen/ are ("" = %LOCALAPPDATA%/PageTurner/engines)
+    "find_names": True,            # find people, places, organisations and dates in the background (see name_index.py)
+    "names_place_level": "town",   # Network and Search: how near two places must be to count as one (see places.LEVELS)
+    "names_date_size": "month",    # Network: how near two dates must be ("day", "week", "month", "quarter", "year")
+    "translate": "manual",         # French and German pages: "manual" (when you ask) or "auto" (by themselves, once they are read)
+    "deepl_agreed": False,         # you have been told that DeepL is sent the text of the page
     "word_list": "",
     "file_list": "",
     "check_blur": True,
@@ -58,13 +80,16 @@ DEFAULTS = {
     "pause_on_warning": False,     # also pause on amber "check" warnings (red problems use pause_on_problem)
     "pause_on_problem": True,      # stop auto-capture until a red problem is retaken or kept
     "auto_crop": True,             # flatten and crop each photo to the page edges (raw photo kept in _originals)
+    "crop_sheet": False,           # crop to the one sheet with the writing on it (needs a download, see sheets.py)
+    "straighten": True,            # level the lines of writing once a page has been read
     "crop_margin": 0.015,          # extra border kept around the detected page edge (fraction of page size)
     "check_obstruction": True,     # warn when something (a hand?) covers part of the page
     "wait_for_whole_page": True,   # auto mode: hold the shutter while the live view shows the page cut off
     "viewfinder_rect": None,       # l, t, r, b fractions of the phone screen holding the 4:3 camera picture
     "view_rotation": 0,            # rotate the live view (0/90/180/270) to match how you see the book
     "window_geometry": "",
-    "theme": "govuk",              # "govuk" (light, GOV.UK Design System style) or "dark" (charcoal and gold)
+    "find_similar": True,          # the Find box in Review and the big viewer also finds similar spellings
+    "live_ratio": 0,               # shape of the camera picture last time, so the panels start the right size
     "capture_split": [],           # remembered panel sizes on the Capture screen
     "side_split": []
 }
@@ -108,6 +133,7 @@ def load_cfg():
                 pass
         else:
             cfg.update(own)
+    cfg.pop("theme", None)                              # a choice of looks, up to 0.2
     if cfg.get("camera_app") == "pixel":
         if cfg.get("camera_dir") == "/sdcard/DCIM/OpenCamera":
             cfg["camera_dir"] = "/sdcard/DCIM/Camera"
@@ -124,11 +150,22 @@ def _write_json(path, data):
     with _cfg_lock:                                     # write to a temp file, then swap: never a half-written config
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        replace_file(tmp, path)                         # a sync program can hold the file for a moment
 
 
 def save_cfg(cfg):
-    _write_json(CFG_PATH, cfg)
+    """Save your settings. Returns False if it cannot be done just now: they are used all the same, and saved with the next change."""
+    try:
+        _write_json(CFG_PATH, cfg)
+        return True
+    except OSError:
+        logging.getLogger("pageturner").exception("saving the settings")
+        return False
+
+
+def redo_threads(cfg):
+    """The processor threads that cropping and reading pages again may use."""
+    return int(cfg.get("redo_threads") or max(1, (os.cpu_count() or 4) * 3 // 8))
 
 
 def shareable(cfg):
@@ -149,7 +186,14 @@ def safe_prefix(text):
     return re.sub(r"\s+", "_", t).strip("._")[:80]
 
 
+def piece_name(base, text):
+    """The folder name of a piece. Windows takes "wo_95" and "WO_95" to be the same folder, so if there is one its spelling is used."""
+    name = safe_prefix(text)
+    try:
+        return next((d.name for d in Path(base).iterdir() if d.name.lower() == name.lower() and d.is_dir()), name) if name else ""
+    except OSError:
+        return name
+
+
 def next_number(folder, prefix):
-    pat = re.compile(rf"^{re.escape(prefix)}_(\d+)\.jpe?g$", re.I)
-    nums = [int(m.group(1)) for f in (folder.iterdir() if folder.exists() else []) if (m := pat.match(f.name))]
-    return max(nums, default=0) + 1
+    return int(max(numbers(Path(folder).parent, prefix), default=0)) + 1

@@ -82,6 +82,16 @@ def work_gray(img, side=1600):
     return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
 
 
+def short_of_memory(e):
+    """Whether something went wrong only because the computer had no memory left: it can work a moment later."""
+    return isinstance(e, MemoryError) or isinstance(e, cv2.error) and (getattr(e, "code", 0) == -4 or "nsufficient memory" in str(e))
+
+
+def in_words(e):
+    """What went wrong, for the activity list."""
+    return "the computer had no memory left" if short_of_memory(e) else str(e) or type(e).__name__
+
+
 def load_upright(path):
     """Read a photo with its EXIF orientation applied (phones often store it sideways + a rotate flag)."""
     try:
@@ -89,7 +99,9 @@ def load_upright(path):
         with Image.open(path) as im:
             rgb = np.array(ImageOps.exif_transpose(im).convert("RGB"))
         return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    except Exception:
+    except Exception as e:
+        if short_of_memory(e):                             # there is nothing wrong with the photo
+            raise
         return imread(path)
 
 

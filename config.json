@@ -60,6 +60,5 @@
   "crop_margin": 0.015,
   "check_obstruction": true,
   "wait_for_whole_page": true,
-  "view_rotation": 0,
-  "theme": "govuk"
+  "view_rotation": 0
 }
