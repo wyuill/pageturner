@@ -151,11 +151,11 @@ def test_the_guides_go_through_their_steps(window, which):
         assert g.steps[g.i][0] == "Analysis" and g.steps[g.i - 1][0] == "Review"
 
 
-def test_the_readme_has_the_same_guides():
+def test_the_user_guide_has_the_same_guides():
     from ui import theme
     from ui.guide import GUIDES, markdown
-    readme = (theme.ASSETS.parent / "README.md").read_text(encoding="utf-8")
-    assert markdown("app") in readme and markdown("photos") in readme
+    guide = (theme.ASSETS.parent / "GUIDE.md").read_text(encoding="utf-8")
+    assert markdown("app") in guide and markdown("photos") in guide
     pictures = {f.name for f in (theme.ASSETS / "guide").iterdir()}
     assert pictures == {s[1] for _name, steps in GUIDES.values() for s in steps}
 
