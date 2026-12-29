@@ -37,11 +37,26 @@ def test_cut_side_and_advice():
     assert "move the page down" in pd.advice(["left"], 90) or "top" in pd.advice(["left"], 90)
 
 
-def test_obstruction_detected():
-    img = page_on(desk(), np.float32([[300, 150], [900, 150], [900, 750], [300, 750]]))
-    cv2.rectangle(img, (520, 150), (680, 520), (40, 80, 140), -1)   # a "hand" biting into the page
+SKIN = (140, 148, 185)                                          # BGR
+WOOD = (115, 150, 180)                                          # a light table: skin is redder, less yellow
+
+
+def wood(w=1200, h=900):
+    noise = np.random.default_rng(1).integers(0, 20, (h, w, 1), dtype=np.uint8)
+    return cv2.add(np.full((h, w, 3), WOOD, np.uint8), np.repeat(noise, 3, axis=2))
+
+
+def test_hand_reaching_in_from_the_edge_is_covering():
+    img = page_on(wood(), np.float32([[300, 150], [900, 150], [900, 750], [300, 750]]))
+    cv2.rectangle(img, (0, 350), (480, 450), SKIN, -1)           # an arm from the left edge, over the page
     f = pd.find_page(img)
-    assert f.found and f.covered
+    assert f.found and f.covered and not f.confident
+
+
+def test_skin_colour_away_from_the_frame_is_not_a_hand():
+    img = page_on(wood(), np.float32([[300, 150], [900, 150], [900, 750], [300, 750]]))
+    cv2.rectangle(img, (500, 300), (700, 450), SKIN, -1)         # e.g. a pink slip on the page
+    assert not pd.find_page(img).covered
 
 
 def test_white_floor_is_not_the_page():
@@ -68,11 +83,11 @@ def test_viewfinder_found_in_phone_screen():
     assert r and abs(r[1] - 0.125) < 0.01 and abs(r[3] - 0.275) < 0.01
 
 
-@pytest.mark.skipif(not (EXAMPLES / "test_0064.jpg").exists(), reason="example photos not present")
+@pytest.mark.skipif(not (EXAMPLES / "WO_170-7140_0006.jpg").exists(), reason="example photos not present")
 def test_examples():
-    f = pd.find_page(cv2.imread(str(EXAMPLES / "test_0064.jpg")))
-    assert f.cut == ["left"] and f.area_frac < 0.3          # the page, not the white floor
-    f = pd.find_page(cv2.imread(str(EXAMPLES / "test_0026.jpg")))
+    f = pd.find_page(cv2.imread(str(EXAMPLES / "WO_202-248_0155.jpg")))
+    assert f.cut                                           # the page runs off the photo
+    f = pd.find_page(cv2.imread(str(EXAMPLES / "WO_202-248_0113.jpg")))
     assert f.covered                                       # hand over the page
-    f = pd.find_page(cv2.imread(str(EXAMPLES / "test_0073.jpg")))
+    f = pd.find_page(cv2.imread(str(EXAMPLES / "WO_170-7140_0006.jpg")))
     assert f.found and not f.cut and not f.covered

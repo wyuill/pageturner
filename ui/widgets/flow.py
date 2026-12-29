@@ -49,6 +49,7 @@ class FlowLayout(QLayout):
         while self.items:
             it = self.items.pop()
             if it.widget():
+                it.widget().hide()               # it goes a moment later: not to be seen under the new ones
                 it.widget().deleteLater()
 
     def _do(self, rect, test):

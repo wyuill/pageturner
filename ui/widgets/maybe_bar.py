@@ -1,30 +1,29 @@
 """One line in Review for deciding about a page's possible (MAYBE) word-list matches: accept it as a match,
-remove it, or undo. Always the same height (greyed out when there is nothing to decide), so nothing shifts."""
+remove it, or undo. Hidden when there is nothing to decide on the page."""
 import html
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
 import deep_read
 from results import all_hits, hit_line
 from ui import icons, theme
+from ui.widgets.common import icon_button
 
 
 def maybe_terms(pg):
     """The page's undecided possible matches (the fast reader's, then any only the deep read found), each term once.
-    A term the fast reader found definitely is not asked about."""
+    A term either of them found definitely is not asked about (see results.agreed)."""
     hits = all_hits(pg)
-    sure = {h["term"] for h in hits if h["strength"] == "HIT" and not h.get("deep")}
+    sure = {h["term"] for h in hits if h["strength"] == "HIT"}
     return list(dict.fromkeys(h["term"] for h in hits if h["strength"] == "MAYBE" and h["term"] not in sure))
 
 
 def deep_view(pg, term):
-    """What the deep read made of a possible match: 'found', 'not seen', 'waiting' or '' (not read there)."""
+    """What the deep read made of a possible match: 'close', 'deep only', 'not seen', 'waiting' or '' (not read there)."""
     if not pg:
         return ""
-    if any(h["term"] == term and h["strength"] == "HIT" for h in (pg.get("deep_match") or {}).get("hits", [])):
-        return "found"
-    if not pg.get("deep"):
+    if not pg.get("deep") or pg["deep"].get("part") and not pg["deep"]["lines"]:
         return "waiting"
     rot = pg["ocr"].get("rotation", "none")
     boxes = [hit_line(pg, h)["box"] for h in pg["match"]["hits"] if h["term"] == term and not h.get("deep")]
@@ -37,29 +36,29 @@ def deep_view(pg, term):
 
 
 class MaybeBar(QFrame):
+    go_to = Signal(str)                          # show this term in the page text and on the photo
+
     def __init__(self, ctl):
         super().__init__()
         self.ctl, self.n, self.term = ctl, 0, None
-        # the word and what the deep read made of it (up to two lines: the column is narrow on a laptop), buttons below
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 2, 0, 4)
-        outer.setSpacing(4)
+        # the word (what the deep read made of it is in its tooltip) and what to do with it, on one line
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 2, 0, 4)
+        lay.setSpacing(6)
         self.lbl = QLabel()
         self.lbl.setTextFormat(Qt.TextFormat.RichText)
-        self.lbl.setWordWrap(True)
-        self.lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        self.lbl.setFixedHeight(2 * self.lbl.fontMetrics().lineSpacing() + 8)
-        outer.addWidget(self.lbl)
-        lay = QHBoxLayout()
-        lay.setSpacing(6)
-        outer.addLayout(lay)
+        self.lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)         # a long one is cut off, not the buttons
+        lay.addWidget(self.lbl, 1)
+        self.back = icon_button("back", "The possible match before this one, on this page or an earlier one", lambda: self.step(-1))
+        self.next = icon_button("next", "The next possible match, on this page or a later one", lambda: self.step(1))
+        self.pos = QLabel()
+        self.pos.setObjectName("muted")
 
         def btn(text, ic, tip, cb):
             b = QPushButton(text)
             b.setObjectName("chip")
             b.setIcon(icons.icon(ic))
             b.setToolTip(tip)
-            b.setFixedHeight(30)
             b.clicked.connect(cb)
             lay.addWidget(b)
             return b
@@ -68,7 +67,9 @@ class MaybeBar(QFrame):
         self.no = btn("Not a match", "cancel", "No, not a match: remove it from this page (you can undo).",
                       lambda: self._decide("no"))
         self.undo = btn("Undo", "back", "Make it a possible match again.", lambda: self._decide(None))
-        lay.addStretch()
+        for w in (self.back, self.pos, self.next):
+            lay.addWidget(w)
+        self.hide()
         self.setToolTip("Possible word-list matches are words close to a term on your list (a letter or two different, "
                         "or without the context words). Decide here whether each is really a match.<br>Click a "
                         "<b>?</b> pill to pick which one.")
@@ -99,29 +100,56 @@ class MaybeBar(QFrame):
         if self.term not in undecided and self.term not in vs:
             self.term = undecided[0] if undecided else None
         t, v = self.term, vs.get(self.term)
-        muted = theme.MUTED
-        if t is None:
-            self.lbl.setText(f"<span style='color:{muted}'>No possible matches to decide on this page</span>")
-        elif v:
+        pos = tip = ""
+        self.setVisible(t is not None)
+        if v:
             word = "accepted as a match" if v == "yes" else "removed (not a match)"
             lv = "hit" if v == "yes" else "idle"
-            mark = theme.LEVELS["hit"][2] if v == "yes" else "\u2716"
+            mark = theme.LEVELS["hit"][2] if v == "yes" else "\u00d7"
             self.lbl.setText(f"<b style='color:{theme.level_color(lv)}'>{mark} "
                              f"{html.escape(t)}</b> {word}")
-        else:
+        elif t is not None:
             k = len(undecided)
-            pos = f" ({undecided.index(t) + 1} of {k})" if k > 1 else ""
-            note = {"found": " \u00b7 the deep read found it too",
-                    "close": " \u00b7 the deep read also read something close",
-                    "deep only": " \u00b7 \u25c6 found only by the deep read: check the photo",
-                    "not seen": " \u00b7 the deep read didn't see it there",
-                    "waiting": " \u00b7 the deep read will check it"}.get(deep_view(pg, t), "")
+            pos = f"{undecided.index(t) + 1} of {k}" if k > 1 else ""
+            note = {"close": "The deep read also read something close.", "deep only": "Only the deep read found it.",
+                    "not seen": "The deep read did not see it there.", "waiting": "The deep read will check it."}.get(deep_view(pg, t), "")
             bg, fg = theme.level_color("maybe"), theme.on("maybe")
-            self.lbl.setText(f"<span style='background:{bg}; color:{fg}; font-weight:700'>&nbsp;? {html.escape(t)}&nbsp;</span>"
-                             f" possible match{pos}<span style='color:{muted}'>{note}</span>")
+            self.lbl.setText(f"<span style='background:{bg}; color:{fg}; font-weight:700'>&nbsp;? {html.escape(t)}&nbsp;</span>")
+            tip = f"<b>{html.escape(t)}</b> is a possible match. {note}"
+        self.pos.setText(pos)
+        self.pos.setVisible(bool(pos))
+        self.lbl.setToolTip(tip)
         self.yes.setEnabled(t is not None and not v)
         self.no.setEnabled(t is not None and not v)
         self.undo.setEnabled(bool(v))
+        for b, d in ((self.back, -1), (self.next, 1)):
+            b.setEnabled(self._beside(d) is not None)
+        for b in (self.yes, self.no):
+            b.setVisible(not v)
+        self.undo.setVisible(bool(v))
+
+    def _beside(self, d):
+        """(page, term) of the possible match before (-1) or after (1) this one, or None."""
+        if not self.n:
+            return None
+        here = maybe_terms(self.ctl.ocr_page(self.n))
+        i = here.index(self.term) + d if self.term in here else 0 if d > 0 else len(here) - 1
+        if 0 <= i < len(here):
+            return self.n, here[i]
+        for n in sorted((n for n in self.ctl.pages if (n - self.n) * d > 0), reverse=d < 0):
+            terms = maybe_terms(pg) if (pg := self.ctl.ocr_page(n)) else []
+            if terms:
+                return n, terms[0 if d > 0 else -1]
+        return None
+
+    def step(self, d):
+        to = self._beside(d)
+        if to:
+            if to[0] != self.n:
+                self.ctl.select(to[0])
+            self.n, self.term = to
+            self.refresh()
+            self.go_to.emit(self.term)
 
     def _decide(self, verdict):
         if not self.term or not self.n:

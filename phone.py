@@ -50,7 +50,7 @@ class Phone:
         if self._adb is None or self._adb_for != setting:      # look again if the setting was changed
             self._adb, self._adb_for = find_adb(setting), setting
         if not self._adb:
-            raise PhoneError("adb not found: install Android platform-tools, or set where adb.exe is in Settings > Phone")
+            raise PhoneError("adb not found: install Android platform-tools, or set where adb.exe is in Settings, Phone and camera")
         return self._adb
 
     def adb(self, *args, timeout=20):
@@ -60,11 +60,14 @@ class Phone:
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except FileNotFoundError:
             self._adb = None                                    # moved or deleted: look again next time
-            raise PhoneError("adb not found: install Android platform-tools, or set where adb.exe is in Settings > Phone")
+            raise PhoneError("adb not found: install Android platform-tools, or set where adb.exe is in Settings, Phone and camera")
         except subprocess.TimeoutExpired:
             raise PhoneError("adb timed out")
         if r.returncode:
-            raise PhoneError((r.stderr or r.stdout).decode(errors="replace").strip()[:200] or "adb failed")
+            said = (r.stderr or r.stdout).decode(errors="replace").strip()[:200] or "adb failed"
+            if "more than one" in said:
+                said = "more than one phone is connected: unplug the others, or say which to use in Settings (Phone serial)"
+            raise PhoneError(said)
         return r.stdout
 
     def screen(self):
@@ -115,10 +118,14 @@ class Phone:
 
         The folder is listed right before the shutter fires, so photos that were already on the phone are
         never mistaken for the new one (even if `known` is empty because the phone was connected late)."""
-        try:
-            known.update(self.list_photos())
-        except PhoneError:
-            pass
+        for i in range(3):
+            try:
+                known.update(self.list_photos())
+                break
+            except PhoneError as e:                       # without the list an older photo could be taken for the new one
+                if i == 2:
+                    raise PhoneError(f"the phone did not say which photos it has ({e})")
+                time.sleep(0.3)
         if self.cfg["shutter"] == "tap":
             x, y = self.cfg["shutter_tap"]
             self.adb("shell", "input", "tap", str(x), str(y))
@@ -142,10 +149,13 @@ class Phone:
         raise PhoneError("no new photo appeared on the phone: the shutter did not fire")
 
     def connected(self):
+        """Whether the phone is there and has allowed USB debugging: the one chosen in Settings, if one is."""
         try:
-            return any(l.strip().endswith("device") for l in self.adb("devices", timeout=5).decode().splitlines()[1:])
+            rows = [l.split() for l in self.adb("devices", timeout=5).decode(errors="replace").splitlines()[1:]]
         except PhoneError:
             return False
+        wanted = (self.cfg.get("serial") or "").strip()
+        return any(len(r) >= 2 and r[1] == "device" and wanted in ("", r[0]) for r in rows)
 
     def camera_in_front(self):
         fg = self.foreground().lower()
@@ -154,7 +164,17 @@ class Phone:
         return "opencamera" in fg
 
     def pull(self, name, dest):
-        self.adb("pull", f"{self.cfg['camera_dir']}/{name}", str(dest), timeout=90)
+        """Copy a photo from the phone. Raises PhoneError unless all of it has arrived: some camera apps write a photo twice, and half
+        of one can still be opened."""
+        there = f"{self.cfg['camera_dir']}/{name}"
+        self.adb("pull", there, str(dest), timeout=90)
+        try:
+            size = int(self.adb("shell", "stat", "-c", "%s", there).strip() or 0)
+        except ValueError:
+            return                                        # this phone does not say
+        have = Path(dest).stat().st_size if Path(dest).exists() else 0
+        if have != size or not size:
+            raise PhoneError(f"only {have} of {size} bytes were copied")
 
     def device_stats(self):
         """Return (battery_pct, temp_c, free_gb) over adb, or None on error."""
@@ -258,7 +278,7 @@ class FakePhone:
         self._changed = time.time()
 
     def pull(self, name, dest):
-        img = imread(self.shots[name])
+        img = imread(self.shots[name]) if name in self.shots else None
         if img is None:
             raise PhoneError("demo image unreadable")
         if img.shape[0] < img.shape[1]:                  # match the portrait 'screen'

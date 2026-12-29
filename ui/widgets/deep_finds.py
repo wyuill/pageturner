@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPush
                                QWidget)
 
 from results import all_hits
-from ui import icons, theme
+from ui import icons
 from ui.widgets.common import badge
 
 
@@ -48,7 +48,8 @@ class DeepFinds(QDialog):
         row = QWidget()
         rl = QHBoxLayout(row)
         rl.setContentsMargins(0, 2, 0, 2)
-        t = QLabel(f"<b>Page {n}</b> &nbsp;" + " ".join(badge("hit", "\u2605\u25c6 " + html.escape(x)) for x in terms))
+        where = "" if prefix == self.ctl.eng.prefix else f"{html.escape(prefix)} "
+        t = QLabel(f"<b>{where}Page {n}</b> &nbsp;" + " ".join(badge("hit", "\u2605\u25c6 " + html.escape(x)) for x in terms))
         t.setWordWrap(True)
         rl.addWidget(t, 1)
         b = QPushButton("Show")
@@ -81,12 +82,3 @@ class DeepFinds(QDialog):
             if w:
                 w.deleteLater()
         self.hide()
-
-
-def deep_status_text(pending, state):
-    """The small header note about the deep read."""
-    if state in ("off", "not installed"):
-        return ""
-    if state == "stopped":
-        return f"<span style='color:{theme.LEVELS['check'][0]}'>\u25c6 Deep read stopped</span>"
-    return f"\u25c6 Deep read\u2026 {pending}" if pending else ""

@@ -4,11 +4,21 @@
     python app.py           normal use (phone over adb; settings in capture_config.json)
     python app.py --demo    try it without a phone: example photos from .examples act as the camera
 """
-import argparse, multiprocessing as mp, sys
+import argparse, hashlib, multiprocessing as mp, sys
 from pathlib import Path
 
 
+def only_one(cfg_path):
+    """A lock held until PageTurner is closed, or None if another PageTurner with the same settings has it. One that was left behind by
+    a crash does not count."""
+    from PySide6.QtCore import QDir, QLockFile
+    lock = QLockFile(f"{QDir.tempPath()}/pageturner-{hashlib.md5(str(cfg_path).lower().encode()).hexdigest()[:12]}.lock")
+    lock.setStaleLockTime(0)
+    return lock if lock.tryLock(200) or lock.error() != QLockFile.LockError.LockFailedError else None
+
+
 def main():
+    import applog
     import settings
     ap = argparse.ArgumentParser(description=f"PageTurner {settings.VERSION}")
     ap.add_argument("--version", action="version", version=f"PageTurner {settings.VERSION}")
@@ -18,6 +28,7 @@ def main():
     ap.add_argument("--screenshot", help="save a screenshot of the window to this file after a few seconds, then quit")
     a = ap.parse_args()
 
+    applog.start(settings.VERSION)
     if a.demo:                                    # never touch the real settings or save folder in demo mode
         settings.CFG_PATH = settings.APP_DIR / "demo_config.json"
     cfg = settings.load_cfg()
@@ -37,35 +48,50 @@ def main():
             pass
 
     from PySide6.QtCore import QTimer
-    from PySide6.QtGui import QFont, QIcon
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
     from ui import theme
-    theme.use(cfg.get("theme", "govuk"))         # before the other ui modules: they read the colours on import
-    from phone import FakePhone, Phone
-    from ui.controller import Controller
-    from ui.main_window import MainWindow
 
     app = QApplication(sys.argv)
     app.setApplicationName("PageTurner")
+    lock = only_one(settings.CFG_PATH)
+    if lock is None:
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(None, "PageTurner", "PageTurner is already open. Two at a time would both take photos and give their pages the same numbers.")
+        return
     app.setApplicationVersion(settings.VERSION)
     app.setStyle("Fusion")
-    app.setFont(QFont(theme.FONT.split(",")[0].strip('" '), 11))
+    theme.load_fonts(app)
     for f in (theme.LOGO_ICO, theme.LOGO):
         if f.exists():
             app.setWindowIcon(QIcon(str(f)))
             break
     theme.apply_palette(app)
-    app.setStyleSheet(theme.QSS)
+    from ui.splash import Splash
+    splash = Splash()                         # before the slow imports: the window takes a second or two
+    splash.show()
+    app.processEvents()
+
+    from phone import FakePhone, Phone
+    from ui.controller import Controller
+    from ui.key_focus import KeyFocus
+    from ui.main_window import MainWindow
     from ui.touch_help import TouchTips
-    app._touch_tips = TouchTips(app)          # press and hold for help on touch screens (no hover there)
+    from ui.touch_scroll import TouchScroll
     if a.demo:
         imgs = sorted(Path(a.demo_images).glob("*.jpg"))
         phone = FakePhone(cfg, imgs)
     else:
         phone = Phone(cfg)
+    sys.setswitchinterval(0.001)              # the window gets its turn sooner while text is matched in the background
     ctl = Controller(cfg, phone, demo=a.demo)
     win = MainWindow(ctl)
+    # only now: with these in place first, building the window takes twice as long
+    app.setStyleSheet(theme.QSS)
+    app._touch_tips = TouchTips(app)          # press and hold for help on touch screens (no hover there)
+    app._touch_scroll = TouchScroll(app)      # and swipe to scroll
+    app._key_focus = KeyFocus(app, lambda: app._touch_tips.by_key)        # show where the keyboard is
     if a.size:
         w, h = (int(v) for v in a.size.lower().split("x"))
         win.resize(w, h)
@@ -74,6 +100,8 @@ def main():
         win.show()
     else:
         win.showMaximized()
+    app.processEvents()                       # the window is there before the logo goes
+    splash.close()
     ctl.start()
     if a.screenshot:
         def snap():

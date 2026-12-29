@@ -68,7 +68,7 @@ class Handle(QGraphicsEllipseItem):
     def __init__(self, view, r):
         super().__init__(-r, -r, 2 * r, 2 * r)
         self.view = view
-        self.setBrush(QBrush(QColor(theme.GOLD if theme.DARK else "#ffdd00")))    # high-visibility on any photo
+        self.setBrush(QBrush(QColor("#ffdd00")))    # high-visibility on any photo
         self.setPen(QPen(QColor("#0b0c0c"), 2))
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
@@ -87,6 +87,12 @@ class Handle(QGraphicsEllipseItem):
 
 class ImageView(QGraphicsView):
     clicked = Signal()
+    pin_added = Signal(float, float)             # fractions of the picture
+    pin_moved = Signal(str, float, float)        # id, new position
+    pin_clicked = Signal(str)
+    area_drawn = Signal(object)                  # (x0, y0, x1, y1): the box drawn after draw_area()
+    area_mode = Signal(bool)                     # waiting for a box to be drawn, or not any more
+    picked = Signal(object, object)              # with can_pick: a click at (x, y), None; or a drag from (x, y) to (x, y)
 
     def __init__(self, placeholder="", interactive=True, parent=None):
         super().__init__(parent)
@@ -104,15 +110,48 @@ class ImageView(QGraphicsView):
         self.interactive = interactive
         self.placeholder = placeholder
         self.zoomed = False
-        self.boxes = []            # [((x0, y0, x1, y1) fractions, colour, kind)] kind: read/unread/hit/search/focus
+        self.boxes = []            # [((x0, y0, x1, y1) fractions, colour, kind)] kind: read/unread/hit/search/wait/pick/focus
         self.quad = None           # [(x, y) fractions] outline, e.g. live page edges
         self.quad_color = theme.LEVELS["ok"][0]
         self.status = None         # (level, label)
+        self.caption = ""          # which page it is, in the top left corner
         self.cut = []              # sides to tint, in view orientation
         self.arrow = ""            # "left"/"right"/"up"/"down"
         self.band = None           # ("lr"|"tb", overlap) spread split guide
         self.handles = []
+        self.pins = []             # [(id, number, x, y, selected)] x, y as fractions
+        self.pin_mode = False      # the next click places a pin
+        self._drag = None          # [id, x, y, moved] of the pin being dragged
         self._press = None
+        self.can_pick = False      # writing can be selected: click a line or, unless zoomed in (then with Shift), drag over words
+        self._pick = None          # where a drag over words began
+        self._area = None          # while a box is to be drawn: [] until the mouse is pressed, then [x, y, x, y]
+
+    # ---------------------------------------------------------------- drawing a box
+    def draw_area(self, on=True):
+        """The next drag draws a box on the picture, also when it is zoomed in (see area_drawn). Esc, or on=False, gives up."""
+        on = bool(on) and self.has_image() and not self.handles
+        if on == (self._area is not None):
+            return
+        self._area = [] if on else None
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.ArrowCursor)
+        if on:
+            self.setFocus()
+        elif self.zoomed:                            # the hand to move the picture with
+            self.setDragMode(QGraphicsView.DragMode.NoDrag)
+            self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+        self.viewport().update()
+        self.area_mode.emit(on)
+
+    def _corner(self, pos):
+        return [min(max(v, 0.0), 1.0) for v in self._fraction(pos)]
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape and self._area is not None:
+            self.draw_area(False)
+            e.accept()
+            return
+        super().keyPressEvent(e)
 
     # ---------------------------------------------------------------- content
     def has_image(self):
@@ -125,6 +164,8 @@ class ImageView(QGraphicsView):
             pm = img
         else:
             pm = QPixmap()
+        if not pm.isNull() and pm.cacheKey() == self.pix.pixmap().cacheKey():
+            return                                   # already shown: leave the zoom as it is
         same = not pm.isNull() and pm.size() == self.pix.pixmap().size()
         self.pix.setPixmap(pm)
         self.scene().setSceneRect(QRectF(pm.rect()))
@@ -133,9 +174,10 @@ class ImageView(QGraphicsView):
         self.viewport().update()
 
     def clear(self):
+        self.draw_area(False)
         self.cancel_crop()
         self.set_image(None)
-        self.boxes, self.quad, self.status, self.cut, self.arrow = [], None, None, [], ""
+        self.boxes, self.quad, self.status, self.cut, self.arrow, self.pins = [], None, None, [], "", []
 
     def set_overlay(self, boxes=None, quad=None, quad_color=None, status=None, cut=None, arrow=None, band=None):
         self.boxes = boxes or []
@@ -153,6 +195,19 @@ class ImageView(QGraphicsView):
         if self.has_image():
             self.fitInView(self.pix, Qt.AspectRatioMode.KeepAspectRatio)
         self.zoomed = False
+
+    def show_box(self, box):
+        """Zoom to a line of writing (as fractions of the picture), with some of what is around it. None: the whole picture."""
+        if not (self.interactive and self.has_image()):
+            return
+        if box is None:
+            self.fit()
+            return
+        r = self.pix.boundingRect()
+        w = min(1.0, max(1.15 * (box[2] - box[0]), 0.35))
+        x = min(max((box[0] + box[2] - w) / 2, 0.0), 1.0 - w)
+        self.zoomed = True
+        self.fitInView(QRectF(r.width() * x, r.height() * (box[1] + box[3]) / 2, r.width() * w, 1), Qt.AspectRatioMode.KeepAspectRatio)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -178,7 +233,9 @@ class ImageView(QGraphicsView):
         return min(self.viewport().width() / r.width(), self.viewport().height() / r.height())
 
     def mouseDoubleClickEvent(self, e):
-        if self.interactive and not self.handles:
+        if self._area is not None:
+            return
+        if self.interactive and not self.handles and not self.pin_mode and not self._pin_at(e.position()):
             if self.zoomed:
                 self.fit()
                 self.setDragMode(QGraphicsView.DragMode.NoDrag)
@@ -189,13 +246,95 @@ class ImageView(QGraphicsView):
                 self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         super().mouseDoubleClickEvent(e)
 
+    # ---------------------------------------------------------------- pins
+    def set_pins(self, pins):
+        self.pins = list(pins)
+        self.viewport().update()
+
+    def set_pin_mode(self, on):
+        self.pin_mode = bool(on)
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.ArrowCursor)
+
+    def _fraction(self, pos):
+        r = QRectF(self._img_rect())
+        return (pos.x() - r.left()) / max(r.width(), 1), (pos.y() - r.top()) / max(r.height(), 1)
+
+    def _pin_at(self, pos):
+        r = QRectF(self._img_rect())
+        for pin_id, _k, x, y, _sel in reversed(self.pins):
+            if (QPointF(r.left() + x * r.width(), r.top() + y * r.height()) - pos).manhattanLength() <= 18:
+                return pin_id
+        return None
+
     def mousePressEvent(self, e):
+        if self._area is not None:
+            if e.button() == Qt.MouseButton.LeftButton:
+                self._area = self._corner(e.position()) * 2
+            e.accept()
+            return
         self._press = e.position()
+        if e.button() == Qt.MouseButton.LeftButton and self.has_image() and not self.handles:
+            hit = self._pin_at(e.position())
+            if hit:                                  # drag the pin, not the picture
+                self._drag = [hit, *self._fraction(e.position()), False]
+                self.pin_clicked.emit(hit)
+                e.accept()
+                return
+            if self.can_pick and not self.pin_mode and (not self.zoomed or e.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+                self._pick = self._fraction(e.position())
+                e.accept()
+                return
         super().mousePressEvent(e)
 
+    def mouseMoveEvent(self, e):
+        if self._area is not None:
+            if self._area:
+                self._area[2:] = self._corner(e.position())
+                self.viewport().update()
+            return
+        if self._pick:
+            if (e.position() - self._press).manhattanLength() >= 5:
+                self.picked.emit(self._pick, self._fraction(e.position()))
+            return
+        if self._drag is None:
+            return super().mouseMoveEvent(e)
+        if self._drag[3] or (e.position() - self._press).manhattanLength() >= 5:
+            x, y = (min(max(v, 0.0), 1.0) for v in self._fraction(e.position()))
+            self._drag[1:] = [x, y, True]
+            self.pins = [(i, k, x, y, s) if i == self._drag[0] else (i, k, px, py, s) for i, k, px, py, s in self.pins]
+            self.viewport().update()
+
     def mouseReleaseEvent(self, e):
-        super().mouseReleaseEvent(e)
+        if self._area is not None:
+            if self._area:
+                a, b, c, d = self._area
+                box, r = (min(a, c), min(b, d), max(a, c), max(b, d)), self._img_rect()
+                if (box[2] - box[0]) * r.width() >= 12 and (box[3] - box[1]) * r.height() >= 8:
+                    self.draw_area(False)
+                    self.area_drawn.emit(box)
+                else:                                # a click: still waiting for a box
+                    self._area = []
+                    self.viewport().update()
+            return
+        if self._drag is not None:
+            pin_id, x, y, moved = self._drag
+            self._drag, self._press = None, None
+            if moved:
+                self.pin_moved.emit(pin_id, x, y)
+            return
+        if self._pick:
+            self._pick = None
+        else:
+            super().mouseReleaseEvent(e)
+        if self.pin_mode and self._press is not None and (e.position() - self._press).manhattanLength() < 5:
+            x, y = self._fraction(e.position())      # a drag still pans: only a click places the pin
+            self._press = None
+            if 0 <= x <= 1 and 0 <= y <= 1:
+                self.pin_added.emit(x, y)
+            return
         if self._press is not None and (e.position() - self._press).manhattanLength() < 5 and not self.handles:
+            if self.can_pick and self.interactive and e.button() == Qt.MouseButton.LeftButton:
+                self.picked.emit(self._fraction(e.position()), None)
             self.clicked.emit()
         self._press = None
 
@@ -274,18 +413,32 @@ class ImageView(QGraphicsView):
                     "top": (r.topLeft(), r.topRight()), "bottom": (r.bottomLeft(), r.bottomRight())}[side]
             p.drawLine(*edge)
         # text boxes: read (thin blue) and unread (red, dashed) first, so matches drawn on top stand out
-        order = {"read": 0, "unread": 1, "search": 2, "hit": 3, "focus": 4}
+        order = {"read": 0, "unread": 1, "search": 2, "wait": 2, "hit": 3, "pick": 4, "focus": 5}
         for b in sorted(self.boxes, key=lambda b: order.get(b[2] if len(b) > 2 else "hit", 3)):
             (x0, y0, x1, y1), col = b[0], b[1]
             kind = b[2] if len(b) > 2 else "hit"
             r = QRectF(ir.left() + x0 * W, ir.top() + y0 * H, (x1 - x0) * W, (y1 - y0) * H)
             c = QColor(col)
+            if kind == "wait":                                    # asked for, and not read yet
+                p.setPen(QPen(QColor(255, 255, 255, 220), 4))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRect(r)
+                p.setPen(QPen(c, 2, Qt.PenStyle.DashLine))
+                p.drawRect(r)
+                continue
             if kind in ("read", "unread"):
                 fill = QColor(c)
                 fill.setAlpha(34 if kind == "read" else 60)
                 p.setBrush(fill)
                 p.setPen(QPen(c, 1, Qt.PenStyle.SolidLine if kind == "read" else Qt.PenStyle.DashLine))
                 p.drawRect(r)
+                continue
+            if kind == "pick":                                    # as a highlighter pen: lines beside each other stay readable
+                fill = QColor(c)
+                fill.setAlpha(80)
+                p.setBrush(fill)
+                p.setPen(QPen(c, 2))
+                p.drawRect(r.adjusted(-1, -1, 1, 1))
                 continue
             r = r.adjusted(-3, -3, 3, 3)
             fill = QColor(c)
@@ -302,6 +455,18 @@ class ImageView(QGraphicsView):
             p.drawRect(r)
             p.setPen(QPen(c, 3))
             p.setBrush(fill)
+            p.drawRect(r)
+        # the box being drawn
+        if self._area:
+            a, b, c, d = self._area
+            p.setPen(QPen(QColor(255, 255, 255, 220), 4))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            r = QRectF(QPointF(ir.left() + a * W, ir.top() + b * H), QPointF(ir.left() + c * W, ir.top() + d * H)).normalized()
+            p.drawRect(r)
+            fill = QColor(theme.PICK_C)
+            fill.setAlpha(45)
+            p.setBrush(fill)
+            p.setPen(QPen(QColor(theme.PICK_C), 2, Qt.PenStyle.DashLine))
             p.drawRect(r)
         # page outline (live detection)
         if self.quad:
@@ -323,10 +488,23 @@ class ImageView(QGraphicsView):
             p.setPen(QPen(QColor(theme.GOLD), 2, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPolygon(poly)
+        # numbered pins
+        for _id, k, x, y, selected in self.pins:
+            c = QPointF(ir.left() + x * W, ir.top() + y * H)
+            p.setPen(QPen(QColor("#0b0c0c"), 4 if selected else 2))
+            p.setBrush(QColor("#ffffff" if selected else "#ffdd00"))
+            p.drawEllipse(c, 13 if selected else 11, 13 if selected else 11)
+            f = QFont(self.font())
+            f.setPointSize(9)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor("#0b0c0c"))
+            p.drawText(QRectF(c.x() - 13, c.y() - 13, 26, 26), Qt.AlignmentFlag.AlignCenter, str(k))
         # big "move the page" arrow
         if self.arrow:
             self._draw_arrow(p, ir, self.arrow)
-        # status frame + badge
+        # which page, status frame + badge
+        tag = self._tag(p, 12, self.caption, QColor(11, 12, 12, 190), "white") if self.caption and not self.pix.pixmap().isNull() else 0
         if self.status:
             level, label = self.status
             col = QColor(theme.level_color(level))
@@ -335,19 +513,23 @@ class ImageView(QGraphicsView):
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRect(QRectF(vr).adjusted(3, 3, -3, -3))
             if label:
-                f = QFont(self.font())
-                f.setPointSize(11)
-                f.setBold(True)
-                p.setFont(f)
                 txt = f"{theme.LEVELS.get(level, theme.LEVELS['idle'])[2]}  {label}"
-                tw = p.fontMetrics().horizontalAdvance(txt) + 24
-                br = QRectF(12, 12, tw, 32)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(col)
-                p.drawRoundedRect(br, 6, 6)
-                p.setPen(QColor(theme.on(level)))
-                p.drawText(br, Qt.AlignmentFlag.AlignCenter, txt)
+                self._tag(p, 12 + (tag + 8 if tag else 0), txt, col, theme.on(level))
         p.restore()
+
+    def _tag(self, p, x, txt, colour, ink):
+        """Words on a coloured ground at the top of the picture. Returns how wide it is."""
+        f = QFont(self.font())
+        f.setPointSize(11)
+        f.setBold(True)
+        p.setFont(f)
+        br = QRectF(x, 12, p.fontMetrics().horizontalAdvance(txt) + 24, 32)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(colour))
+        p.drawRoundedRect(br, 6, 6)
+        p.setPen(QColor(ink))
+        p.drawText(br, Qt.AlignmentFlag.AlignCenter, txt)
+        return br.width()
 
     def _draw_arrow(self, p, ir, direction):
         c = ir.center()

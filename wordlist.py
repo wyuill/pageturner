@@ -3,31 +3,23 @@
 Strengths: HIT (strong), MAYBE (weaker / fuzzy), INFO (labels the page type, never a hit).
 See word_list_template.csv for the columns.
 """
-import csv, io, re, unicodedata
+import csv, io, os, re, unicodedata
 from pathlib import Path
 
-try:
-    from rapidfuzz.distance import Levenshtein as _Lev
-except Exception:                                        # slower pure-python fallback
-    _Lev = None
+from rapidfuzz.distance import Levenshtein
 
 
 def lev(a, b, cut):
     """Edit distance; anything above `cut` is returned as cut + 1."""
-    if _Lev:
-        return _Lev.distance(a, b, score_cutoff=cut)
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        prev = cur
-    return min(prev[-1], cut + 1)
+    return Levenshtein.distance(a, b, score_cutoff=cut)
 
 
 # ---------------------------------------------------------------- text helpers
 def compact_map(raw):
     """Lower-case letters and digits only, plus the raw index each one came from."""
+    if raw.isascii():                                    # nearly every line, and much quicker
+        idx = [i for i, ch in enumerate(raw) if ch.isalnum()]
+        return "".join([raw[i] for i in idx]).lower(), idx
     out, idx = [], []
     for i, ch in enumerate(raw):
         for c in unicodedata.normalize("NFKD", ch):
@@ -72,7 +64,13 @@ def _short_ok(span, form_raw):
 # ---------------------------------------------------------------- word list
 def _mkform(raw, bare=False, fuzzy=False):
     c = compact(raw)
-    return {"raw": raw, "c": c, "tol": tolerance(len(c)) if fuzzy else 0, "bare": bare} if c else None
+    if not c:
+        return None
+    t = tolerance(len(c)) if fuzzy else 0
+    # any match, however loose, contains one of these t + 1 pieces exactly: [(where it starts in the form, piece)]
+    size = len(c) // (t + 1)
+    pieces = [(m * size, c[m * size:(m + 1) * size if m < t else len(c)]) for m in range(t + 1)]
+    return {"raw": raw, "c": c, "tol": t, "bare": bare, "pieces": pieces}
 
 
 def load_word_list(path):
@@ -130,6 +128,55 @@ def load_word_list(path):
     return (terms or None), problems
 
 
+def word_term(word):
+    """A term for a word highlighted while working (not from the CSV): a strong, exact-or-close match."""
+    form = _mkform(word, fuzzy=True)
+    if not form:
+        return None
+    return {"term": word, "group": "added", "strength": "HIT", "ctx": "", "ctxforms": [], "forms": [form], "note": ""}
+
+
+def append_term(path, word, group="added", strength="HIT"):
+    """Add one term to the CSV word list, keeping its encoding, delimiter, column layout and line endings.
+    Returns False if the term is already there. Raises OSError (e.g. the file is open in Excel) or ValueError."""
+    path = Path(path)
+    data = path.read_bytes()
+    bom = data.startswith(b"\xef\xbb\xbf")
+    enc = "utf-8"
+    try:
+        text = data[3 if bom else 0:].decode("utf-8")
+    except UnicodeDecodeError:
+        enc, text = "cp1252", data.decode("cp1252")
+    try:
+        dialect = csv.Sniffer().sniff(text[:4000], delimiters=",;\t")
+    except csv.Error:
+        dialect = csv.excel
+    rows = list(csv.reader(io.StringIO(text), dialect))
+    header = [h.strip().lower() for h in rows[0]] if rows else []
+    col = lambda p: next((i for i, h in enumerate(header) if h.startswith(p)), None)
+    ti, si, gi = col("term"), col("strength"), col("group")
+    if ti is None or si is None:
+        raise ValueError("the word list needs 'term' and 'strength' columns")
+    if any(len(r) > ti and compact(r[ti]) == compact(word) for r in rows[1:]):
+        return False
+    row = [""] * len(header)
+    row[ti], row[si] = word, strength
+    if gi is not None:
+        row[gi] = group
+    newline = "\r\n" if "\r\n" in text or "\n" not in text else "\n"
+    out = io.StringIO()
+    csv.writer(out, delimiter=dialect.delimiter, lineterminator=newline).writerow(row)
+    add = ("" if text.endswith(("\n", "\r")) else newline) + out.getvalue()
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data + add.encode(enc, errors="replace"))
+    try:
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+    return True
+
+
 # ---------------------------------------------------------------- matching
 class Line:
     def __init__(self, i, text, box):
@@ -150,10 +197,8 @@ def find_all(line, form):
         res[(k, k + len(c))] = 0
         k = J.find(c, k + 1)
     if t:                                               # fuzzy: any match must contain one of t+1 exact pieces
-        L, size = len(c), len(c) // (t + 1)
-        for m in range(t + 1):
-            off = m * size
-            piece = c[off:(m + 1) * size if m < t else L]
+        L = len(c)
+        for off, piece in form["pieces"]:
             p = J.find(piece)
             while p >= 0:
                 for s in range(max(0, p - off - t), p - off + t + 1):
@@ -164,6 +209,8 @@ def find_all(line, form):
                             if 0 < d <= t:
                                 res[(s, e)] = d
                 p = J.find(piece, p + 1)
+    if not res:
+        return []
     out = []
     spaced = bool(re.search(r"\s", form["raw"].strip()))
     for (s, e), d in res.items():
@@ -187,6 +234,7 @@ RANK = {"HIT": 2, "MAYBE": 1}
 def match_page(ocr_lines, terms):
     lines = [Line(i, l["text"], l["box"]) for i, l in enumerate(ocr_lines)]
     nbs, memo = {}, {}
+    whole = "\n".join(line.J for line in lines)          # a form with no piece anywhere on the page is not looked for
 
     def nb(i):
         if i not in nbs:
@@ -203,8 +251,9 @@ def match_page(ocr_lines, terms):
 
     cand, labels, surname_lines = [], [], set()
     for t in sorted(terms, key=lambda t: t["group"].lower() != "surname"):
-        for li, line in enumerate(lines):
-            for form in t["forms"]:
+        forms = [f for f in t["forms"] if any(piece in whole for _off, piece in f["pieces"])]
+        for li, line in enumerate(lines if forms else ()):
+            for form in forms:
                 for a, b, d in find_all(line, form):
                     if t["strength"] == "INFO":
                         if t["term"] not in labels:

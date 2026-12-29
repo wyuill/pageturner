@@ -14,6 +14,11 @@ class Workspace(QWidget):
         super().__init__()
         self.ctl, self.main = ctl, main
 
+    def showing(self):
+        """Whether this is the tab in front. The others leave their work until they are shown (see activated)."""
+        there, i = self.main.workspaces, getattr(self.main, "current", 0)
+        return not there or i < len(there) and there[i] is self
+
     def activated(self):
         """Called when the tab is shown."""
 

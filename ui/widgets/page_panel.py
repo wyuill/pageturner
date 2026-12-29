@@ -11,17 +11,21 @@ import html
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
-                               QVBoxLayout)
+                               QVBoxLayout, QApplication, QToolTip)
 
 import page_detect as pd
-from engine import PROBLEM_TEXT
+from deep_read import engine_name
+from engine import FAILED_CODES, PROBLEM_TEXT
 from ocr import READ_CONF
-from results import all_hits
+from results import all_hits, corrected
 from ui import icons, theme
 from ui.widgets.aspect_box import AspectBox
-from ui.widgets.common import badge, eta_text, icon_button, info_icon, ordinal, set_status, status_label
-from ui.widgets.image_view import ROT_DEG, ImageView, load_image, rot_box, upright_size
-from ui.widgets.text_panel import TextPanel, focus_colours
+from ui.widgets.find_bar import FindBar
+from ui.widgets.notes_panel import NotesPanel, text_and_notes
+from ui.widgets.common import badge, eta_text, icon_button, info_icon, ordinal, set_status, small, status_label
+from ui.widgets.image_view import ROT_DEG, ImageView, rot_box, upright_size
+from ui.widgets.photos import photos
+from ui.widgets.text_panel import TextPanel, focus_colours, small_button
 
 MOVE = {"left": "right", "right": "left", "top": "down", "bottom": "up"}
 
@@ -31,9 +35,10 @@ def min_readable(cfg):
 
 
 # ---------------------------------------------------------------- why is this page red / amber / green
-def page_checks(cfg, p, pg, with_text=True, deep_wait=None):
+def page_checks(cfg, p, pg, with_text=True, deep_wait=None, reading=False):
     """The result of each check on a page, as [(level, short text, longer explanation)]. p: page state (or None
-    for pages of another piece), pg: its OCR result (or None), deep_wait: hard areas waiting for the deep read."""
+    for pages of another piece), pg: its OCR result (or None), deep_wait: hard areas waiting for the deep read, reading: its text is
+    being read, or waiting to be."""
     out = []
     if p:
         c, kept = p["codes"], p["approved"]
@@ -44,11 +49,17 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None):
                         "is probably in the way."))
         if cuts:
             bad.append(("problem", "Cut off: " + " and ".join(cuts), "Part of the page runs off the edge of the photo on that side."))
-        for code in ("spread_cut", "copy_failed", "unreadable", "processing"):
+        for code in ("spread_cut", *FAILED_CODES):
             if code in c:
                 bad.append(("problem", PROBLEM_TEXT[code].split(" - ")[0], PROBLEM_TEXT[code]))
         if "legacy" in c:
             bad.append(("problem", "Flagged", p.get("notes") or "Flagged for a retake"))
+        edges = [x[5:] for x in c if x.startswith("edge_")]
+        if edges:
+            bad.append(("check", "Reaches the edge: " + " and ".join(edges),
+                        "The page reaches the edge of the photo there. Check nothing is missing."))
+        if "uneven" in c:
+            bad.append(("check", "Ragged outline", "The page outline is very uneven. Check nothing is over it."))
         if "not_found" in c:
             bad.append(("check", "Edges not found", "The page edges could not be found, so the whole photo was kept."))
         sh, need = p.get("sharpness"), float(cfg.get("min_sharpness", 60))
@@ -64,10 +75,14 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None):
         else:
             out += bad
         if not cuts and "covered" not in c and "not_found" not in c:
-            out.append(("ok", "Edges found", "Page edges found; the page was flattened and cropped.") if p.get("cropped")
+            out.append(("idle", "Cropped loosely", "The edges were not certain enough to straighten the page, so more "
+                        "of the photo was kept.") if p.get("how") == "box" else
+                       ("ok", "One sheet", "Cropped to the one sheet with the writing on it. More, Crop to the whole open file shows the rest.")
+                       if p.get("how") == "sheet" else
+                       ("ok", "Edges found", "Page edges found; the page was flattened and cropped.") if p.get("cropped")
                        else ("idle", "Not cropped", "The whole photo was kept."))
         if "blurry" not in c and sh is not None:
-            out.append(("ok", f"Sharp ({sh:.0f})", f"Sharpness {sh:.0f}; {need:.0f} or more counts as sharp."))
+            out.append(("ok", "Sharp", f"Sharpness {sh:.0f}; {need:.0f} or more counts as sharp."))
     if with_text:
         if pg:
             r = pg["ocr"].get("readable")
@@ -75,39 +90,37 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None):
                 out.append(("info", "Re-reading text…", "This page was read before the % read measure was improved; "
                             "it is being read again."))
             elif r is None:
-                out.append(("idle", "No text found", "Nothing that looks like writing was found (a blank page?)."))
+                out.append(("idle", "No text found", "Only writing that shows through from the back of the paper was found." if pg["ocr"].get("through") else
+                            "Nothing that looks like writing was found (a blank page?)."))
             else:
                 lv = "ok" if r >= min_readable(cfg) else "check"
                 if p and p["approved"] and lv == "check":
                     lv = "idle"
-                out.append((lv, f"{int(r * 100)}% text read", "Of the areas that look like writing, how much was read "
+                k = len(pg["ocr"].get("through") or [])
+                out.append((lv, f"{int(r * 100)}% text read", (f"{k} area{'s' if k != 1 else ''} of writing that shows through from the back of the "
+                            "paper w" + ("ere" if k != 1 else "as") + " left out. " if k else "") + "Of the areas that look like writing, how much was read "
                             f"confidently. Below {int(min_readable(cfg) * 100)}% is flagged to check. Drawings and ruled "
                             "lines are not counted."))
         elif p and not ("blurry" in p["codes"] and not p["approved"]):
-            out.append(("info", "Reading text\u2026" if cfg.get("auto_ocr", True) else "Text not read",
+            out.append(("info", "Reading text\u2026" if reading or cfg.get("auto_ocr", True) else "Text not read",
                         "The text of this page has not been read yet."))
-    if pg and "deep" in pg:
+    if pg and "deep" in pg and pg["deep"].get("part"):
         k = len(pg["deep"]["chunks"])
+        out.append(("ok", f"Your areas read ({k})", f"{k} area(s) that you drew on the photo were read by the deep reader. It is in the page text, "
+                    "marked \u25c6: check it against the photo."))
+    if pg and "deep" in pg and not pg["deep"].get("part"):
+        k, by = len(pg["deep"]["chunks"]), engine_name(pg["deep"].get("engine"))
         out.append(("ok", f"Deep read ({k})" if k else "Deep read: not needed",
-                    f"{k} hard-to-read area(s) were read again by the deep reader, which is better at handwriting. "
-                    "Its text is under the page text: check it against the photo." if k else
+                    f"{k} hard-to-read area(s) were read again by the deep reader{f' ({by})' if by else ''}, which is better at handwriting. "
+                    "Its text is in the page text, marked \u25c6: check it against the photo." if k else
                     "The fast reader read everything confidently, so nothing needed reading again."))
     elif deep_wait:
         out.append(("idle", f"Deep read waiting ({deep_wait})", f"{deep_wait} hard-to-read area(s) of this page are "
                     "waiting for the deep reader, which works in the background when the fast reader is idle."))
-    if pg:
-        m = pg["match"]
-        dm = pg.get("deep_match") or {}
-        if dm.get("status") in ("HIT", "MAYBE"):
-            extra = [t for t in dm["summary"].split(", ") if t and t not in m["summary"].split(", ")]
-            if extra:
-                out.append(("hit" if dm["status"] == "HIT" else "maybe", "Deep read found: " + ", ".join(extra)[:40],
-                            "Found only by the deep read: " + ", ".join(extra) + ". Check it against the photo."))
-        if m["status"] == "HIT":
-            out.append(("hit", "Found: " + m["summary"][:40], "Word-list match: " + m["summary"]))
-        elif m["status"] == "MAYBE":
-            out.append(("maybe", "Maybe: " + m["summary"][:40], "A weaker or uncertain word-list match: " + m["summary"]))
-    return out
+    k = corrected(pg) if pg else 0
+    if k:
+        out.append(("info", f"Text corrected ({k})", f"You have corrected, added or removed {k} line{'s' if k != 1 else ''} of this page's text."))
+    return out                               # the word-list matches have their own pills
 
 
 def checks_html(items):
@@ -120,17 +133,36 @@ def checks_tip(items):
 
 
 # ---------------------------------------------------------------- drawing a page
-def text_boxes(cfg, pg, rot, focus=-1, areas=True):
+def highlight_button(ctl):
+    """One button, three states: all (read, unread, matches), matches only, none. Key: H."""
+    b = QPushButton()
+    b.setObjectName("chip")
+    b.setIcon(icons.icon("highlight", size=16))
+    b.setAccessibleName("Highlight")
+    b.setFixedWidth(98)                      # the same whatever it says
+    b.setToolTip("<b>Highlight</b>: what is outlined on the photo (H):<br><b>all</b>: text read (<span style='color:%s'>blue</span>), "
+                 "not read (<span style='color:%s'>red</span>) and word-list matches<br><b>matches</b>: matches only"
+                 "<br><b>none</b>: nothing. The page text stays highlighted." % (theme.READ_C, theme.UNREAD_C))
+    b.clicked.connect(lambda _c=False: ctl.cycle_highlight())
+
+    def show(state=None):
+        b.setText(ctl.highlight().capitalize())
+    ctl.highlight_changed.connect(show)
+    show()
+    return b
+
+
+def text_boxes(cfg, pg, rot, focus=-1, state="all"):
     """Overlay boxes for a page's text: read lines (blue), unread text (red), matches (green / amber) and the
     match being looked at (focus yellow)."""
     boxes = []
     if not pg:
         return boxes
     o = pg["ocr"]
-    if areas and cfg.get("show_text_areas", True):
+    if state == "all":
         boxes += [(rot_box(l["box"], rot), theme.READ_C, "read") for l in o.get("lines", []) if l["conf"] >= READ_CONF]
         boxes += [(rot_box(b, rot), theme.UNREAD_C, "unread") for b in o.get("unread", [])]
-    for i, h in enumerate(all_hits(pg)):
+    for i, h in enumerate(all_hits(pg) if state != "none" else []):
         col = theme.LEVELS["hit"][0] if h["strength"] == "HIT" else theme.LEVELS["maybe"][0]
         boxes.append((rot_box(h["box"], rot), col, "hit"))
         if i == focus:
@@ -138,13 +170,17 @@ def text_boxes(cfg, pg, rot, focus=-1, areas=True):
     return boxes
 
 
-def render_page(ctl, view, ref, original=False, focus=-1, load=True, extra_boxes=(), keep_zoom=False):
+def render_page(ctl, view, ref, original=False, focus=-1, load=True, extra_boxes=(), keep_zoom=False,
+                find_boxes=(), picked=()):
     """Draw a saved page (ref from ctl.page_ref) into an ImageView. load=False only redraws the overlays."""
     p = ref["state"]
+    view.showing_original = bool(original)
+    if load:
+        view.set_pins([])                       # the notes panel draws them again for its own page
     pg = ctl.hub.get(ref["prefix"], ref["n"])
     if original and p and p.get("original"):
         if load:
-            view.set_image(load_image(p["original"], max_side=2400))
+            view.set_image(photos().get(p["original"]))
         quad = None
         if p.get("quad"):
             W, H = upright_size(p["original"])
@@ -153,8 +189,15 @@ def render_page(ctl, view, ref, original=False, focus=-1, load=True, extra_boxes
         return
     rot = ref["rotation"]
     if load:
-        view.set_image(load_image(ref["path"], rot, max_side=2400, adjust=ref.get("adjust")), keep_zoom=keep_zoom)
-    boxes = text_boxes(ctl.cfg, pg, rot, focus) + [(rot_box(b, rot), theme.SEARCH_C, "search") for b in extra_boxes]
+        view.set_image(photos().get(ref["path"], rot, ref.get("adjust")), keep_zoom=keep_zoom)
+    boxes = text_boxes(ctl.cfg, pg, rot, focus, ctl.highlight()) \
+        + [(rot_box(b, rot), theme.SEARCH_C, "search") for b in extra_boxes]
+    for b, current in find_boxes:
+        boxes.append((rot_box(b, rot), theme.SEARCH_C, "search"))
+        if current:
+            boxes.append((rot_box(b, rot), focus_colours()[0], "focus"))
+    boxes += [(rot_box(b, rot), theme.PICK_C, "wait") for b in ctl.asked_boxes(ref["prefix"], ref["n"])]
+    boxes += [(rot_box(b, rot), theme.PICK_C, "pick") for b in picked]
     if not p:
         view.set_overlay(boxes=boxes)
         return
@@ -176,27 +219,33 @@ def page_status(ctl, p):
     if lv == "check":
         return "check", "Hard to read \u2014 check the text, retake if needed"
     if lv == "maybe":
-        return "maybe", "Possible word-list match \u2014 have a look"
+        return "maybe", "Possible match"
     if lv == "hit":
-        return "hit", "Word-list match on this page"
+        return "hit", "Word-list match"
     if p["approved"] and p["codes"]:
         return "ok", "Kept"
-    return "ok", "Saved" + (" \u00b7 flattened and cropped" if p.get("cropped") else "")
+    how = {"box": "cropped loosely", "sheet": "cropped to one sheet"}.get(p.get("how"), "cropped")
+    return "ok", "Saved" + (f" \u00b7 {how}" if p.get("cropped") else "")
 
 
 # ---------------------------------------------------------------- the panel
 class PagePanel(QFrame):
     """The page photo panel. aspect: keep a 4:3 box (Capture); interactive: zoom and pan (Review);
-    text_checks: include the % read in the check row (where no text panel shows it)."""
+    text_checks: include the % read in the check row (where no text panel shows it); one_line: the check row goes beside the
+    status sentence, where there is room."""
     rotate = Signal()
 
-    def __init__(self, ctl, main, title="Page", tip="", aspect=True, interactive=False, text_checks=False):
+    def __init__(self, ctl, main, title="Page", tip="", aspect=True, interactive=False, text_checks=False, one_line=False):
         super().__init__()
         self.ctl, self.main = ctl, main
         self.text_checks = text_checks
         self.show_original = False
         self.n, self.focus = 0, -1
         self.extra = {}                  # (prefix, n) -> extra boxes (Search results)
+        self.line = None                 # the box of the line being corrected in the page text
+        self.picked = []                 # the boxes of the words selected in the page text
+        self.find = None                 # a FindBar searching this panel's pages (Review)
+        self.after_draw = lambda: None   # e.g. put the pins back
         self.setObjectName("panel")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 8)
@@ -208,10 +257,8 @@ class PagePanel(QFrame):
         self.head.addWidget(self.title)
         self.head.addWidget(info_icon(tip or self._tip()))
         self.head.addStretch()
-        self.areas_btn = icon_button("lines", "Outline the text: <b style='color:%s'>blue</b> = read, <b style='color:%s'>red</b> = "
-                                     "could not be read. Word-list matches are always shown in green." % (theme.READ_C, theme.UNREAD_C),
-                                     self._toggle_areas, checkable=True)
-        self.areas_btn.setChecked(bool(ctl.cfg.get("show_text_areas", True)))
+        self.areas_btn = highlight_button(ctl)
+        ctl.highlight_changed.connect(lambda _s: self.redraw())
         self.head.addWidget(self.areas_btn)
         self.orig_btn = QPushButton("Original")
         self.orig_btn.setObjectName("chip")
@@ -222,7 +269,8 @@ class PagePanel(QFrame):
         self.rot_btn = icon_button("rotate", "Turn the page a quarter turn clockwise. The text is read again the right way up.",
                                    lambda: ctl.rotate(self.n))
         self.head.addWidget(self.rot_btn)
-        self.head.addWidget(icon_button("expand", "Show this page bigger, next to its text (or click the page)", self.open_dialog))
+        if not interactive:                      # the photo is big enough where it can be zoomed (Review)
+            self.head.addWidget(icon_button("expand", "Show this page bigger, next to its text (or click the page)", self.open_dialog))
         lay.addLayout(self.head)
         self.body = QStackedWidget()
         self.view = ImageView("No page yet", interactive=interactive)
@@ -236,14 +284,15 @@ class PagePanel(QFrame):
         srow = QHBoxLayout()
         srow.setSpacing(8)
         self.status = status_label()
-        srow.addWidget(self.status)
+        self.status.setWordWrap(True)              # a long sentence wraps rather than being cut off
+        srow.addWidget(self.status, 0 if one_line else 4)
         self.queue_lbl = QLabel()
         self.queue_lbl.setObjectName("muted")
-        self.queue_lbl.setStyleSheet("font-size: 10pt;")
+        self.queue_lbl.setStyleSheet("font-size: 11pt;")
         # takes only the room left over (clipped, full text in the tooltip): it must never push the panel wider
         self.queue_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.queue_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        srow.addWidget(self.queue_lbl, 1)
+        srow.addWidget(self.queue_lbl, 2)
         self.next_btn = QPushButton("Priority read")
         self.next_btn.setObjectName("chip")
         self.next_btn.setIcon(icons.icon("next"))
@@ -254,21 +303,37 @@ class PagePanel(QFrame):
         self.next_btn.hide()
         srow.addWidget(self.next_btn)
         lay.addLayout(srow)
+        self.view.area_drawn.connect(lambda box: ctl.ask_area(ctl.eng.prefix, self.n, box) if ctl.page(self.n) else None)
         ctl.deep_queue.connect(lambda *_: self._queue())     # every second: keep the place in the queue up to date
         self.checks = QLabel()
         self.checks.setTextFormat(Qt.TextFormat.RichText)
         self.checks.setWordWrap(True)
-        self.checks.setStyleSheet("font-size: 10pt;")
+        self.checks.setStyleSheet("font-size: 11pt;")
         self.checks.setMinimumHeight(22)
-        lay.addWidget(self.checks)
+        if one_line:
+            srow.insertWidget(1, self.checks, 5)
+        else:
+            lay.addWidget(self.checks)
+        self.pills = QVBoxLayout()               # for a TextPanel's match pills
+        lay.addLayout(self.pills)
 
     def _tip(self):
         return ("<b>The page photo</b>, flattened and cropped to its edges.<br>"
-                f"<b style='color:{theme.LEVELS['hit'][0]}'>Green boxes</b> are word-list matches. With the "
-                f"\u2261 button on: <b style='color:{theme.READ_C}'>blue</b> = text read, "
+                f"<b style='color:{theme.LEVELS['hit'][0]}'>Green boxes</b> are word-list matches. With "
+                f"Highlight on All, <b style='color:{theme.READ_C}'>blue</b> = text read, "
                 f"<b style='color:{theme.UNREAD_C}'>red</b> = text that could not be read.<br>"
                 "The coloured tags underneath say what each check found, so you can see why a page is red or amber.<br>"
                 "Click the page (or \u2922) to see it bigger next to its text.")
+
+    AREA_TIP = ("Drag a box round writing on the photo to have the deep reader read it, for example faint writing or handwriting that was missed. "
+                "It is read next, also when deep read is off, and put in its place in the page text. Esc: give up.")
+    AREA_HINT = "Drag a box round the writing you want read. Scroll to zoom. Esc: give up."
+
+    def start_area(self, on=True):
+        """The next drag on the photo is an area to deep read."""
+        if on:
+            self.orig_btn.setChecked(False)
+        self.view.draw_area(on)
 
     def _queue(self):
         """'Text: 3rd in line' / 'Deep read: 4 areas, 6th in line, about 5 min' for the page shown."""
@@ -303,6 +368,9 @@ class PagePanel(QFrame):
     def show_page(self, n, keep_focus=False):
         if n != self.n or not keep_focus:
             self.focus = -1
+        if n != self.n:
+            self.picked = []
+            self.view.draw_area(False)
         QTimer.singleShot(0, self._queue)
         self.n = n
         p = self.ctl.page(n)
@@ -318,14 +386,24 @@ class PagePanel(QFrame):
         set_status(self.status, lv, txt)
         self.status.setToolTip(html.escape(p["notes"]) if p["notes"] else "")
         items = page_checks(self.ctl.cfg, p, self.ctl.ocr_page(n), with_text=self.text_checks,
-                            deep_wait=self.ctl.deep.waiting(self.ctl.eng.prefix, n))
+                            deep_wait=self.ctl.deep.waiting(self.ctl.eng.prefix, n), reading=self.ctl.to_read(n))
         self.checks.setText(checks_html(items))
         self.checks.setToolTip(checks_tip(items))
+        if self.view.interactive:                    # pages are turned one by one here: have the next one ready
+            photos().soon([self.ctl.page_ref(self.ctl.eng.prefix, k) for k in self.ctl.beside(n)])
 
     def _draw(self, load=False):
         ref = self.ctl.page_ref(self.ctl.eng.prefix, self.n)
         render_page(self.ctl, self.view, ref, original=self.show_original, focus=self.focus, load=load,
-                    extra_boxes=[b["box"] for b in self.extra.get((self.ctl.eng.prefix, self.n), [])])
+                    extra_boxes=[b["box"] for b in self.extra.get((self.ctl.eng.prefix, self.n), [])],
+                    find_boxes=(self.find.boxes(self.ctl.eng.prefix, self.n) if self.find else []) + ([(self.line, True)] if self.line else []),
+                    picked=self.picked)
+        self.after_draw()
+
+    def redraw(self):
+        """Redraw the outlines (not the picture)."""
+        if self.ctl.page(self.n):
+            self._draw(load=False)
 
     def set_focus(self, i):
         """Outline match i (from the text panel) on the photo."""
@@ -333,17 +411,27 @@ class PagePanel(QFrame):
         if self.ctl.page(self.n) and not self.show_original:
             self._draw(load=False)
 
+    def join(self, text):
+        """What is selected in this TextPanel is marked on the photo, and the other way round."""
+        text.picked.connect(self._mark)
+        self.view.can_pick = True
+        self.view.picked.connect(lambda a, b: text.pick_at(a, b, self.ctl.page(self.n)["rotation"]) if self.ctl.page(self.n) and not self.show_original else None)
+
+    def _mark(self, boxes):
+        self.picked = boxes
+        self.redraw()
+
+    def set_line(self, box):
+        """Outline the line being corrected and, where the photo can be zoomed, go to it. None: finished."""
+        self.line = box
+        if self.ctl.page(self.n) and not self.show_original:
+            self._draw(load=False)
+            self.view.show_box(rot_box(box, self.ctl.page(self.n)["rotation"]) if box else None)
+
     def _toggle_original(self, on):
         self.show_original = on
         if self.ctl.page(self.n):
             self._draw(load=True)
-
-    def _toggle_areas(self, on):
-        self.ctl.cfg["show_text_areas"] = bool(on)
-        if self.ctl.page(self.n):
-            self._draw(load=False)
-        if self.main.page_dlg and self.main.page_dlg.isVisible():
-            self.main.page_dlg.redraw()
 
     def open_dialog(self):
         if not self.ctl.page(self.n):
@@ -359,7 +447,7 @@ class PageDialog(QDialog):
     def __init__(self, ctl, main):
         super().__init__(main)
         self.ctl, self.main = ctl, main
-        self.keys, self.i, self.follow, self.focus = [], 0, False, -1
+        self.keys, self.i, self.follow, self.focus, self.line = [], 0, False, -1, None
         self.extra = {}
         self.setWindowTitle("Page")
         lay = QVBoxLayout(self)
@@ -380,12 +468,20 @@ class PageDialog(QDialog):
         top.addSpacing(8)
         top.addWidget(self.title)
         top.addStretch()
+        top.addWidget(highlight_button(ctl))
+        self.area_btn = icon_button("area", PagePanel.AREA_TIP, lambda: self.view.draw_area(self.area_btn.isChecked()))
+        self.area_btn.setCheckable(True)
+        self.area_btn.setAccessibleName("Read area")
+        top.addWidget(self.area_btn)
+        ctl.highlight_changed.connect(lambda _s: self.redraw() if self.isVisible() else None)
         self.review_btn = QPushButton("Open in Review")
         self.review_btn.setIcon(icons.icon("search"))
         self.review_btn.setToolTip("Fix this page's crop or rotation, keep or retake it")
         self.review_btn.clicked.connect(self._to_review)
         top.addWidget(self.review_btn)
         close = QPushButton("Close")
+        for b in (self.prev, self.next, self.review_btn, close):
+            small(b, 10)
         close.clicked.connect(self.close)
         top.addWidget(close)
         lay.addLayout(top)
@@ -396,25 +492,48 @@ class PageDialog(QDialog):
         ll.setContentsMargins(0, 0, 0, 0)
         self.view = ImageView("", interactive=True)
         ll.addWidget(self.view, 1)
+        self.pills = QVBoxLayout()
+        ll.addLayout(self.pills)
         self.checks = QLabel()
         self.checks.setTextFormat(Qt.TextFormat.RichText)
         self.checks.setWordWrap(True)
         ll.addWidget(self.checks)
-        hint = QLabel("Scroll or double-click to zoom, drag to move. \u2190 \u2192 change page. Esc closes.")
+        hint = QLabel("Click a line, or drag over words, to find them in the text. Scroll or double-click to zoom; then drag to move, Shift and "
+                      "drag to select. \u2190 \u2192 change page.")
+        hint.setWordWrap(True)
         hint.setObjectName("info")
         ll.addWidget(hint)
+        usual = hint.text()
+        self.view.area_mode.connect(lambda on: (self.area_btn.setChecked(on), hint.setText(PagePanel.AREA_HINT if on else usual)))
+        self.view.area_drawn.connect(lambda box: ctl.ask_area(*self.keys[self.i], box) if self.keys else None)
         split.addWidget(left)
         right = QFrame()
         right.setObjectName("panel")
         rl = QVBoxLayout(right)
         rl.setContentsMargins(10, 8, 10, 8)
+        self.find = FindBar(ctl, lambda: self.keys[self.i] if self.keys else (ctl.eng.prefix, 0), scope="page", closes=True)
+        self.find.go_to.connect(self._go_to)
+        self.find.changed.connect(self._found)
         t = QLabel("Page text")
         t.setObjectName("panelTitle")
         rl.addWidget(t)
-        self.text = TextPanel(ctl, stats=True)
+        self.text = TextPanel(ctl, stats=True, pills_in=self.pills)
         self.text.set_title(t)
+        self.text.add_find(self.find)
         self.text.hit_focused.connect(self._focus)
-        rl.addWidget(self.text, 1)
+        self.text.line_shown.connect(self._line)
+        self.picked = []                          # the boxes of the words selected in the text
+        self.text.picked.connect(self._mark)
+        self.view.can_pick = True
+        self.view.picked.connect(lambda a, b: self.text.pick_at(a, b, self.ctl.page_ref(*self.keys[self.i])["rotation"]) if self.keys else None)
+        self.finished.connect(lambda _r: self.text.flush())
+        self.notes = NotesPanel(ctl, self.view)
+        self.tabs = text_and_notes(self.text, self.notes, (self.text.edit_button("Correct"), self.text.copy_button(), small_button(
+            "cite", "", "Copy a citation for this page, ready to paste (Ctrl+Shift+C)", self.cite), small_button(
+                "findings", "Add to findings", "Write down what you found on this page, about a person, a place or anything else.<br>"
+                "Select words in the text first to quote them.", lambda: main.add_finding(self.keys[self.i], self.text.selected_word()) if self.keys else None)))
+        rl.addWidget(self.tabs, 1)
+        self.find.asked.connect(lambda: self.tabs.setCurrentIndex(0))
         split.addWidget(right)
         split.setSizes([700, 420])
         split.setStretchFactor(0, 3)
@@ -423,11 +542,19 @@ class PageDialog(QDialog):
         for seq, d in (("Left", -1), ("Right", 1)):
             sc = QShortcut(QKeySequence(seq), self)
             sc.activated.connect(lambda d=d: self.step(d))
+        QShortcut(QKeySequence("Ctrl+F"), self).activated.connect(self.find.focus)
+        QShortcut(QKeySequence("H"), self).activated.connect(ctl.cycle_highlight)
+        QShortcut(QKeySequence("I"), self).activated.connect(self.notes.start_item)
+        QShortcut(QKeySequence("Ctrl+Shift+C"), self).activated.connect(self.cite)
         ctl.page_updated.connect(self._updated)
+        ctl.text_changed.connect(lambda prefix, n: self._show(self.focus, keep_zoom=True) if self.isVisible() and self.keys and prefix != ctl.eng.prefix
+                                 and self.keys[self.i] == (prefix, n) else None)      # a page of another piece
+        ctl.pages_changed.connect(lambda: self._show(self.focus, keep_zoom=True) if self.isVisible() and self.keys else None)
         self.resize(1200, 820)
 
     def open(self, keys, index, focus=-1, follow=False, extra=None):
         self.keys, self.i, self.follow, self.extra = list(keys), max(0, min(index, len(keys) - 1)), follow, extra or {}
+        self.find.set_scope("page")
         self._show(focus)
         self.show()
         self.raise_()
@@ -444,6 +571,8 @@ class PageDialog(QDialog):
     def _show(self, focus=-1, keep_zoom=False):
         prefix, n = self.keys[self.i]
         self.focus = focus
+        if not keep_zoom:                            # another page
+            self.view.draw_area(False)
         ref = self.ctl.page_ref(prefix, n)
         many = len(self.keys) > 1
         piece = f"{prefix} \u00b7 " if prefix != self.ctl.eng.prefix else ""
@@ -461,6 +590,10 @@ class PageDialog(QDialog):
         self.text.show(prefix, n)
         if focus >= 0:
             self.text.focus_hit(focus)
+        self.find.page_changed()
+        self._found()
+        self.notes.show_page(prefix, n)
+        photos().soon([self.ctl.page_ref(*self.keys[k]) for k in (self.i + 1, self.i - 1) if 0 <= k < len(self.keys)])
         if self.follow and prefix == self.ctl.eng.prefix and ref["state"] is not None and self.ctl.sel != n:
             self.ctl.select(n)
 
@@ -468,7 +601,45 @@ class PageDialog(QDialog):
         if self.keys:
             prefix, n = self.keys[self.i]
             render_page(self.ctl, self.view, self.ctl.page_ref(prefix, n), focus=self.focus, load=False,
-                        extra_boxes=[b["box"] for b in self.extra.get((prefix, n), [])])
+                        extra_boxes=[b["box"] for b in self.extra.get((prefix, n), [])],
+                        find_boxes=self.find.boxes(prefix, n) + ([(self.line, True)] if self.line else []),
+                        picked=self.picked)
+
+    def _mark(self, boxes):
+        self.picked = boxes
+        self.redraw()
+
+    def _found(self):
+        if self.keys:
+            self.redraw()
+            self.text.set_search(self.find.spans(*self.keys[self.i]))
+
+    def _go_to(self, n):
+        """The search moved to another page of the same piece."""
+        prefix = self.keys[self.i][0]
+        if (prefix, n) not in self.keys:
+            self.keys = sorted(set(self.keys) | {(prefix, n)})
+        self.i = self.keys.index((prefix, n))
+        self._show()
+
+    def cite(self):
+        """Copy a citation for the page shown."""
+        if self.keys:
+            prefix, n = self.keys[self.i]
+            text = self.ctl.citation_for([n], prefix)
+            QApplication.clipboard().setText(text)
+            QToolTip.showText(self.mapToGlobal(self.rect().center()), f"Copied: {text}", self)
+
+    def _line(self, box):
+        """The line being corrected: outlined, and the photo goes to it."""
+        self.line = box
+        self.redraw()
+        self.view.show_box(rot_box(box, self.ctl.page_ref(*self.keys[self.i])["rotation"]) if box else None)
+
+    def closeEvent(self, e):
+        self.text.flush()
+        self.notes.flush()
+        super().closeEvent(e)
 
     def _focus(self, i):
         self.focus = i

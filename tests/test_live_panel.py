@@ -15,8 +15,6 @@ def app():
 
 
 def test_live_similarity_reaches_the_capture_panel(app, tmp_path):
-    from ui import theme
-    theme.use("govuk")
     import settings
     from phone import FakePhone
     from ui.controller import Controller

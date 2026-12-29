@@ -14,9 +14,9 @@ class Banner(QFrame):
         lay.setContentsMargins(22, 6, 16, 6)
         lay.setSpacing(14)
         self.icon = QLabel()
-        self.icon.setStyleSheet("font-size: 24pt; font-weight: 800; background: transparent;")
+        self.icon.setStyleSheet("font-size: 26pt; font-weight: 800; background: transparent;")
         self.text = QLabel()
-        self.text.setStyleSheet("font-size: 17pt; font-weight: 700; background: transparent;")
+        self.text.setStyleSheet("font-size: 18.5pt; font-weight: 700; background: transparent;")
         self.text.setWordWrap(False)
         lay.addWidget(self.icon)
         lay.addWidget(self.text, 1)
@@ -42,7 +42,7 @@ class Banner(QFrame):
     def _paint(self, bg):
         fg = theme.BANNER.get(self._level, theme.BANNER["idle"])[1]
         # GOV.UK notification style: a strong left edge in the level colour when the background is quiet
-        edge = theme.level_color(self._level) if self._level in ("idle", "info", "ok") and not theme.DARK and \
+        edge = theme.level_color(self._level) if self._level in ("idle", "info", "ok") and \
             bg.name().lower() == "#ffffff" else bg.name()
         self.setStyleSheet(f"Banner {{ background: {bg.name()}; border: none; border-left: 10px solid {edge};"
                            f" border-bottom: 1px solid {theme.BORDER}; }} QLabel {{ color: {fg}; }}")
@@ -71,11 +71,11 @@ class Banner(QFrame):
                 # on a strong colour: a white button for the main action, an outlined one for the other
                 if name:
                     b.setStyleSheet(f"QPushButton {{ background: white; color: {theme.level_color(level) if level != 'check' else '#0b0c0c'};"
-                                    f" border: none; border-bottom: 3px solid rgba(0,0,0,0.45); font-weight: 800; padding: 6px 20px; }}"
+                                    f" border: none; border-bottom: 3px solid rgba(0,0,0,0.45); font-weight: 800; padding: 6px 20px; min-height: 29px; max-height: 29px; }}"
                                     " QPushButton:hover { background: #f3f2f1; }")
                 else:
                     b.setStyleSheet(f"QPushButton {{ background: rgba(0,0,0,0.18); color: {fg}; border: 2px solid {fg};"
-                                    " font-weight: 700; padding: 6px 18px; } QPushButton:hover { background: rgba(0,0,0,0.32); }")
+                                    " font-weight: 700; padding: 6px 18px; min-height: 28px; max-height: 28px; } QPushButton:hover { background: rgba(0,0,0,0.32); }")
             b.clicked.connect(cb)
             self.layout().addWidget(b)
             self.btns.append(b)

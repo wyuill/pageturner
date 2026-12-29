@@ -1,11 +1,14 @@
 """The capture controls, on one line: the big next-step button, a few secondary buttons, a 'More' menu, then the
-setup choices as icon toggles (how photos are taken, how many pages per photo, overlap, how the text is read)."""
+setup choices as icon toggles (how photos are taken, how many pages per photo, overlap). On a narrow window the page
+choices lose their words."""
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QMenu, QPushButton, QSpinBox, QToolButton, QWidget
 
-import deep_read
+import waiting
 from ui import icons, theme
+from ui.split_dialog import split
+from ui.widgets.common import plain
 
 PRIMARY = {
     "no_book": ("Choose a piece", "Type or pick the piece reference in the Piece box at the top.", "next"),
@@ -16,9 +19,17 @@ PRIMARY = {
     "manual": ("Take photo (Space)", "Take a photo of the page now.", "camera"),
     "paused": ("Resume  (P)", "Carry on taking photos.", "play"),
     "problem": ("Retake page {page} (R)", "Put the page back under the camera and take it again. The bad photo is kept in _replaced.", "retake"),
+    "copy": ("Copy it again (Space)", "The photo was taken but has not been copied from the phone. Plug the phone in and unlock it, then copy it again.", "phone"),
     "retake_shoot": ("Retake {page} (Space)", "Take the replacement photo of page {page} now.", "camera"),
     "retake_wait": ("Cancel retake (R)", "Go back to capturing new pages without replacing this one.", "cancel"),
 }
+
+
+PAGES = ("1 or 2", "1 page", "2 L/R", "2 T/B")          # the first is only there if you chose it in Settings
+# what gives way as the window narrows: the page choices' words, the overlap's word and at last the words for how photos are taken
+MODES, NONE = ("Auto", "Space"), ("", "", "", "")
+FITS = ((PAGES, "% overlap", MODES), ((PAGES[0], "1", *PAGES[2:]), "% overlap", MODES), ((PAGES[0], "1", *PAGES[2:]), "%", MODES), (NONE, "%", MODES),
+        (NONE, "%", ("", "")))
 
 
 def _seg(options, icon_size=22):
@@ -36,15 +47,47 @@ def _seg(options, icon_size=22):
         b.setIconSize(QSize(icon_size, icon_size))
         b.setCheckable(True)
         b.setToolTip(tip)
+        b.setAccessibleName(plain(tip))          # it may lose its words
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         r = f"{rad}px" if len(options) == 1 else (f"{rad}px 0 0 {rad}px" if i == 0 else f"0 {rad}px {rad}px 0" if i == len(options) - 1 else "0")
         pad = "6px 8px"
         b.setStyleSheet(f"QPushButton {{ border-radius: {r}; padding: {pad}; min-height: 28px; }}"
-                        + ("" if i == 0 else " QPushButton { border-left: none; }"))
+                        + ("" if i == 0 else " QPushButton { border-left: 1px solid white; }"))
         g.addButton(b, i)
         lay.addWidget(b)
         btns.append((b, value))
     return w, g, btns
+
+
+class Stepper(QWidget):
+    """A number with big - and + buttons (a spin box's own arrows are too small to hit)."""
+
+    def __init__(self, lo, hi, suffix, tip):
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.box = QSpinBox()
+        self.box.setRange(lo, hi)
+        self.box.setSuffix(suffix)
+        self.box.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        self.box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.box.setStyleSheet("QSpinBox { padding: 5px 2px; }")           # no room is needed for arrows
+        self.box.setFixedHeight(38)
+        self.box.setToolTip(tip)
+        for icon, d, name in (("minus", -1, "Less"), ("plus", 1, "More")):
+            b = QPushButton()
+            b.setIcon(icons.icon(icon, size=16))
+            b.setFixedSize(38, 38)
+            b.setAutoRepeat(True)
+            b.setToolTip(f"{name} overlap")
+            b.setAccessibleName(f"{name} overlap")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)             # Space must go on taking photos
+            b.clicked.connect(lambda _c=False, d=d: self.box.setValue(self.box.value() + d))
+            lay.addWidget(b)
+            if d < 0:
+                lay.addWidget(self.box)
 
 
 def _divider():
@@ -57,18 +100,19 @@ def _divider():
 class ActionBar(QFrame):
     focus_book = Signal()
     adjust_crop = Signal()
+    add_photos = Signal()
 
     def __init__(self, ctl, parent=None):
         super().__init__(parent)
-        self.ctl = ctl
-        self.setObjectName("panel")
+        self.ctl, self.needs = ctl, []
+        self.setObjectName("toolbar")
         self.setStyleSheet("QPushButton, QToolButton { padding-left: 10px; padding-right: 10px; }")   # fits 1280 px
         row = QHBoxLayout(self)
         row.setContentsMargins(10, 8, 10, 8)
         row.setSpacing(4)
         self.primary = QPushButton()
         self.primary.setObjectName("primary")
-        self.primary.setMinimumHeight(50)
+        self.primary.setProperty("big", True)     # the one to press next
         self.primary.setFixedWidth(240)         # fixed: a longer label must not push the other buttons along
         self.primary.setIconSize(QSize(24, 24))
         self.primary.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -88,21 +132,33 @@ class ActionBar(QFrame):
         self.take = btn("camera", "Take photo", "<b>Take photo now</b> (Space)<br>Takes a photo straight away, without waiting for the page to be still.", ctl.take_photo)
         self.retake = btn("retake", "Retake", "<b>Retake</b> (R)<br>Take the selected page again. Press again to cancel.", lambda: ctl.retake(ctl.sel))
         self.keep = btn("keep", "Keep", "<b>Keep as it is</b> (K)<br>The warning on the selected page is wrong, or good enough: clear it.", lambda: ctl.keep(ctl.sel))
+        self.crop = btn("crop", "Crop", "<b>Crop on / off</b><br>Blue: the selected page is cropped to its edges. If the crop has cut something off, "
+                        "press it to use the whole photo; press it again to crop.<br>To set the corners yourself, use More, Adjust crop.",
+                        lambda: (ctl.toggle_crop(ctl.sel), self.refresh()))
+        self.crop.setCheckable(True)
         self.more = QToolButton()
         self.more.setIcon(icons.icon("more", size=20))
         self.more.setIconSize(QSize(20, 20))
-        self.more.setMinimumSize(44, 42)
+        self.more.setMinimumWidth(44)
+        self.more.setFixedHeight(42)
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.more.setToolTip("More fixes for the selected page: rotate, crop, read again, discard")
+        self.more.setToolTip("<b>More</b><br>For the selected page: adjust the crop, find the edges again, split it, read it again. For the piece: add photos you already have.")
         m = QMenu(self.more)
-        m.addAction(icons.icon("rotate"), "Rotate 90\u00b0", lambda: ctl.rotate(ctl.sel)).setToolTip("Turn the page a quarter turn clockwise")
         m.addAction(icons.icon("crop"), "Adjust crop\u2026", self.adjust_crop.emit)
         m.addAction(icons.icon("sync"), "Find the edges again", lambda: ctl.recrop(ctl.sel))
-        m.addAction(icons.icon("photo"), "Use the whole photo (no crop)", lambda: ctl.recrop(ctl.sel, crop=False))
+        m.addAction(icons.icon("expand"), "Crop to the whole open file", lambda: ctl.recrop(ctl.sel, whole_file=True))
+        self.split = m.addAction(icons.icon("page_tb"), "Split into two pages\u2026", lambda: split(ctl, ctl.sel, self))
+        self.join = m.addAction(icons.icon("page1"), "Make it one page again", lambda: ctl.join_page(ctl.sel))
+        m.aboutToShow.connect(lambda: (self.split.setVisible(ctl.can_split(ctl.sel)), self.join.setVisible(ctl.can_join(ctl.sel))))
         m.addAction(icons.icon("text"), "Read the text again", lambda: ctl.reread(ctl.sel))
+        of_page = [a for a in m.actions() if not a.isSeparator()]
         m.addSeparator()
-        m.addAction(icons.icon("delete"), "Discard page  (Del)", lambda: ctl.discard(ctl.sel))
+        self.add = m.addAction(icons.icon("photo"), "Add photos from this computer\u2026", self.add_photos.emit)
+        self.copy_left = m.addAction(icons.icon("phone"), "Copy photos not saved yet", lambda: ctl.copy_again())
+        m.aboutToShow.connect(lambda: [a.setEnabled(ctl.sel in ctl.pages) for a in of_page])
+        m.aboutToShow.connect(lambda: (self.add.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting),
+                                       self.copy_left.setVisible(bool(waiting.everywhere(ctl.cfg["base_dir"])))))
         m.setToolTipsVisible(True)
         self.more.setMenu(m)
         row.addWidget(self.more)
@@ -110,84 +166,86 @@ class ActionBar(QFrame):
 
         # ---- setup, as icon toggles
         self.mode_w, self.mode_g, self.mode_b = _seg([
-            ("auto", "Auto", False, "<b>Take photos automatically</b><br>A photo is taken by itself once you have turned the page and it is still."),
-            ("keyboard", "Space", True, "<b>Take photos when I press Space</b><br>Only take a photo when you press Space or Take photo.")])
+            ("auto", MODES[0], False, "<b>Take photos automatically</b><br>A photo is taken by itself once you have turned the page and it is still."),
+            ("keyboard", MODES[1], True, "<b>Take photos when I press Space</b><br>Only take a photo when you press Space or Take photo.")])
         row.addWidget(self.mode_w)
         self.lay_w, self.lay_g, self.lay_b = _seg([
-            ("page1", "", None, "<b>1 page per photo</b>"),
-            ("page_lr", "", "lr", "<b>2 pages side by side</b><br>An open book: each photo is split into a left page and a right page."),
-            ("page_tb", "", "tb", "<b>2 pages stacked</b><br>Two pages one above the other: each photo is split into a top and a bottom page.")])
+            ("page_auto", PAGES[0], "auto", "<b>Let PageTurner tell</b><br>A photo that turns out to hold two pages is split once it has been read. "
+             "Press another button to say it yourself."),
+            ("page1", PAGES[1], None, "<b>1 page per photo</b>"),
+            ("page_lr", PAGES[2], "lr", "<b>2 pages side by side</b><br>An open book: each photo is split into a left page and a right page."),
+            ("page_tb", PAGES[3], "tb", "<b>2 pages stacked</b><br>Two pages one above the other: each photo is split into a top and a bottom page.")])
         row.addWidget(self.lay_w)
-        self.ov = QSpinBox()
-        self.ov.setRange(0, 25)
-        self.ov.setSuffix("% overlap")
-        self.ov.setFixedWidth(108)
-        self.ov.setToolTip("<b>Overlap</b><br>How much of the middle to keep on both pages when splitting, so words at the fold are not lost.")
-        row.addWidget(self.ov)
-        # how the text is read: Off / Light / Deep (one choice for both readers)
-        self.read_w, self.read_g, self.read_b = _seg([
-            ("cancel", "Off", "off", "<b>Text reading off</b><br>Pages are not read, so there is no searching and no word-list "
-                                     "matches. Shown in yellow so it is not missed."),
-            ("text", "Light", "light", "<b>Light text reading</b><br>The fast reader reads each page within seconds of it being saved, "
-                                       "for searching and word-list matches."),
-            ("star", "Deep", "deep", "<b>Deep text reading</b><br>The fast reader, then a slower deep read of the hard parts "
-                                     "(handwriting, form entries) in the background. Anything new it finds pops up.")], icon_size=18)
-        self.read_off_btn = self.read_b[0][0]
-        if deep_read.engine_paths(ctl.cfg) is None:
-            deep_btn = self.read_b[2][0]
-            deep_btn.setEnabled(False)
-            deep_btn.setToolTip(deep_btn.toolTip() + "<br><br><b>Not installed.</b> Run <b>python tools/get_deep_reader.py</b> "
-                                "(downloads about 2.3 GB) and restart.")
-        row.addWidget(self.read_w)
+        self.stepper = Stepper(0, 25, "% overlap", "<b>Overlap</b><br>How much of the middle to keep on both pages when splitting, so "
+                               "words at the fold are not lost.")
+        self.ov = self.stepper.box
+        row.addWidget(self.stepper)
         row.addStretch()
 
         self._load()
         self.mode_g.idClicked.connect(lambda i: self.ctl.set_option("manual_mode", self.mode_b[i][1]))
         self.lay_g.idClicked.connect(self._set_layout)
         self.ov.valueChanged.connect(lambda v: self.ctl.set_option("spread_overlap", round(v / 100, 4)))
-        self.read_g.idClicked.connect(self._set_read)
         self.step = {"key": "no_book"}
 
     def _load(self):
         c = self.ctl.cfg
         self.mode_b[1 if c.get("manual_mode") else 0][0].setChecked(True)
-        lay = c.get("spread_axis", "lr") if c.get("split_spread") else None
+        auto = c.get("two_pages") == "auto"
+        lay = c.get("spread_axis", "lr") if c.get("split_spread") else "auto" if auto and c.get("layout_auto", True) else None
         for b, v in self.lay_b:
             b.setChecked(v == lay)
+        if self.lay_b[0][0].isHidden() == auto:
+            self.lay_b[0][0].setVisible(auto)
+            self.needs = []                      # it takes other room now
         self.ov.blockSignals(True)
         self.ov.setValue(int(round(c.get("spread_overlap", 0.03) * 100)))
         self.ov.blockSignals(False)
-        self._show_read()
-        self.ov.setEnabled(bool(c.get("split_spread")))
+        self._show_overlap(bool(c.get("split_spread")))
 
-    def _set_read(self, i):
-        self.ctl.set_text_level(self.read_b[i][1])
-        self._show_read()
+    def _show_overlap(self, two):
+        """Only for two pages in a photo. It is last in the row, so nothing moves when it comes and goes."""
+        if self.stepper.isHidden() == two:
+            self.stepper.setVisible(two)
+            self.needs = []                      # it takes other room now
 
-    def _show_read(self):
-        """Tick the current text-reading choice; Off is shaded yellow when chosen, so it is not missed."""
-        level = self.ctl.text_level()
-        if level == "deep" and not self.read_b[2][0].isEnabled():
-            level = "light"                      # the deep read is not installed: only the fast reader runs
-        for b, v in self.read_b:
-            b.setChecked(v == level)
-        bg, fg = theme.MAYBE_HL
-        off = self.read_off_btn
-        base = off.styleSheet().split(" /*off*/")[0]
-        if level == "off":
-            off.setStyleSheet(base + f" /*off*/ QPushButton:checked {{ background: {bg}; color: {fg}; border-color: {bg}; }}")
-            off.setIcon(icons.icon("cancel", fg, 18, checked_color=fg))
-        else:
-            off.setStyleSheet(base)
-            off.setIcon(icons.icon("cancel", size=18))
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.needs = []                          # measured before the fonts were set
+        self._fit()
+
+    def _fit(self):
+        """As many words as there is room for."""
+        if not self.needs:                       # how wide the bar is with each choice of words
+            for k in range(len(FITS)):
+                self._word(k)
+                self.needs.append(self.layout().sizeHint().width())
+        self._word(next((k for k, w in enumerate(self.needs) if w <= self.width()), len(FITS) - 1))
+
+    def _word(self, k):
+        texts, suffix, modes = FITS[k]
+        for (b, _v), text in zip(self.lay_b + self.mode_b, (*texts, *modes)):
+            b.setText(text)
+        self.ov.setSuffix(suffix)
+        self.ov.setFixedWidth(self.ov.fontMetrics().horizontalAdvance(f"25{suffix}") + 18)       # never cut off
+        for w in (self.lay_w, self.mode_w, self.stepper):
+            w.layout().invalidate()
+            w.updateGeometry()                   # or the bar goes on using the size it had
 
     def _set_layout(self, i):
         v = self.lay_b[i][1]
-        self.ctl.cfg["split_spread"] = v is not None
-        if v:
+        two = v in ("lr", "tb")
+        if two:
             self.ctl.cfg["spread_axis"] = v
-        self.ctl.set_option("split_spread", v is not None)
-        self.ov.setEnabled(v is not None)
+        else:
+            self.ctl.cfg["layout_auto"] = v == "auto"
+        self.ctl.set_option("split_spread", two)
+        self._show_overlap(two)
+        self._fit()
 
     def _primary(self):
         if self.step.get("key") == "no_book":
@@ -212,15 +270,21 @@ class ActionBar(QFrame):
         self.retake.setEnabled(has_pages and k not in ("problem", "retake_shoot", "retake_wait"))
         # any warning on the selected page can be cleared here, including "hard to read" / "maybe match"
         self.keep.setEnabled(bool(sel) and self.ctl.tile_level(sel) in ("problem", "check"))
-        self.more.setEnabled(bool(sel))
+        self.more.setEnabled(bool(sel or self.ctl.eng.prefix))          # photos can be added to an empty piece
+        busy = self.ctl.crop_wanted.get(self.ctl.sel) if sel else None       # not None: being done now
+        self.crop.setEnabled(bool(sel) and bool(sel["original"]) and busy is None)
+        self.crop.setChecked(bool(sel) and bool(sel["cropped"] if busy is None else busy))
         # a stray click shouldn't change how pages are split in the middle of a run: pause first
         locked = running and k == "auto"
         self.mode_w.setEnabled(not locked)
         self.lay_w.setEnabled(not locked)
-        self.ov.setEnabled(not locked and bool(self.ctl.cfg.get("split_spread")))
+        self.stepper.setEnabled(not locked)
 
     def refresh(self, *_):
         """Re-check which buttons apply, e.g. after another page is selected or a page's warning changes."""
+        if self.lay_b[0][0].isHidden() == (self.ctl.cfg.get("two_pages") == "auto"):          # changed in Settings
+            self._load()
+            self._fit()
         if getattr(self, "step", None):
             self.apply_step(self.step)
 

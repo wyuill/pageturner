@@ -1,11 +1,69 @@
 """Builds the PDF bundle (cover summary + pages) for one piece without holding every page in memory."""
 import shutil
+import textwrap
 from datetime import datetime
 from pathlib import Path
 
+from results import all_hits, best_status, hit_line
 
-def build_pdf(items, cover, out_dir, prefix, quality=85, max_side=2200, chunk=120, progress=None):
-    """items = [(photo path, rotation[, adjust])], cover = PIL image. Pages are prepared one at a time on disk, so memory stays small
+
+def notes_page(n, note, tags, pins):
+    """An A4 page (200 dpi) of the notes on page n. pins: [(x, y, text)], numbered in order."""
+    from PIL import Image, ImageDraw
+    sheet = Image.new("RGB", (1654, 2339), "white")
+    dr = ImageDraw.Draw(sheet)
+    title_font, body = _fonts()
+    dr.text((60, 60), f"Notes on page {n}", fill="#111111", font=title_font)
+    y = 140
+    blocks = ([f"Tags: {', '.join(tags)}"] if tags else []) + (note.strip().splitlines() if note.strip() else [])
+    blocks += [f"{k}. {text or '(no note)'}" for k, (_x, _y, text) in enumerate(pins, 1)]
+    for block in blocks:
+        for line in textwrap.wrap(block, 110) or [""]:
+            if y > 2260:
+                dr.text((60, y), "... (continued in notes.csv)", fill="#111111", font=body)
+                return sheet
+            dr.text((60, y), line, fill="#111111", font=body)
+            y += 30
+        y += 8
+    return sheet
+
+
+def _fonts():
+    """(headings, text): the font of the app, which comes with it."""
+    from PIL import ImageFont
+    here = Path(__file__).resolve().parent / "assets"
+    try:
+        return ImageFont.truetype(str(here / "SourceSans3-Semibold.ttf"), 42), ImageFont.truetype(str(here / "SourceSans3-Regular.ttf"), 27)
+    except OSError:
+        return ImageFont.load_default(38), ImageFont.load_default(22)
+
+
+def draw_pins(im, pins):
+    """Number the pins on a copy of a page picture. pins: [(x, y, text)] as fractions."""
+    from PIL import ImageDraw
+    dr = ImageDraw.Draw(im)
+    r = max(10, max(im.size) // 90)
+    font = _fonts()[1]
+    for k, (x, y, _text) in enumerate(pins, 1):
+        if 0 <= x <= 1 and 0 <= y <= 1:
+            cx, cy = x * im.width, y * im.height
+            dr.ellipse([cx - r, cy - r, cx + r, cy + r], fill="#ffdd00", outline="#0b0c0c", width=3)
+            dr.text((cx, cy), str(k), fill="#0b0c0c", font=font, anchor="mm")
+    return im
+
+
+def add_bookmarks(pdf, bookmarks):
+    """bookmarks: [(title, zero-based PDF page)]. img2pdf cannot write them, so they are added afterwards."""
+    import pikepdf
+    with pikepdf.open(pdf, allow_overwriting_input=True) as doc:
+        with doc.open_outline() as outline:
+            outline.root.extend(pikepdf.OutlineItem(title, page) for title, page in bookmarks)
+        doc.save(pdf)
+
+
+def build_pdf(items, cover, out_dir, prefix, quality=85, max_side=2200, chunk=120, progress=None, extras=None,
+              bookmarks=()):
+    """items = [(photo path, rotation[, adjust])], cover = PIL image, or several. Pages are prepared one at a time on disk, so memory stays small
     however many pages there are. Uses img2pdf when installed (embeds the JPEGs untouched), otherwise Pillow in parts of
     `chunk` pages. progress(done, total) is called after each page. Returns the list of PDF files written."""
     import numpy as np
@@ -16,9 +74,11 @@ def build_pdf(items, cover, out_dir, prefix, quality=85, max_side=2200, chunk=12
     tmp_dir.mkdir(parents=True, exist_ok=True)
     temps = []
     try:
-        cp = tmp_dir / "00000_cover.jpg"
-        cover.convert("RGB").save(cp, quality=90)
-        temps.append(cp)
+        for k, sheet in enumerate(cover if isinstance(cover, (list, tuple)) else [cover]):
+            cp = tmp_dir / f"00000_cover{k}.jpg"
+            sheet.convert("RGB").save(cp, quality=90)
+            temps.append(cp)
+        extras, starts = extras or {}, {}
         for i, item in enumerate(items, 1):
             path, rot, adjust = (tuple(item) + (None,))[:3]
             with Image.open(path) as im0:
@@ -33,10 +93,18 @@ def build_pdf(items, cover, out_dir, prefix, quality=85, max_side=2200, chunk=12
                 im = im.transpose(Image.Transpose.ROTATE_180)
             if max(im.size) > max_side:
                 im.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+            x = extras.get(i)
+            if x and x.get("pins"):
+                draw_pins(im, x["pins"])
             p = tmp_dir / f"{i:05d}.jpg"
             im.save(p, quality=quality)
             im.close()
+            starts[i] = len(temps)
             temps.append(p)
+            if x:
+                np_ = tmp_dir / f"{i:05d}_notes.jpg"
+                notes_page(x["n"], x["note"], x["tags"], x["pins"]).save(np_, quality=quality)
+                temps.append(np_)
             if progress:
                 progress(i, len(items))
         try:
@@ -44,6 +112,12 @@ def build_pdf(items, cover, out_dir, prefix, quality=85, max_side=2200, chunk=12
             out = out_dir / f"{prefix}_bundle.pdf"
             with open(out, "wb") as f:                       # streamed straight to disk
                 img2pdf.convert([str(t) for t in temps], layout_fun=img2pdf.get_fixed_dpi_layout_fun((200, 200)), outputstream=f)
+            marks = [(title, starts[i]) for title, i in bookmarks if i in starts]
+            if marks:
+                try:
+                    add_bookmarks(out, marks)
+                except ImportError:
+                    pass
             return [out]
         except ImportError:
             outs = []
@@ -78,47 +152,65 @@ def build_summary(prefix, pages, ocr_pages, meta=None):
     found = 0
     for p in pages:
         pg = ocr_pages.get(p["n"])
-        if pg and pg["match"]["status"] in ("HIT", "MAYBE"):
+        hits = all_hits(pg)
+        if hits:
             found += 1
-            m = pg["match"]
-            lines.append(f"Page {p['n']} [{m['status']}]: {m['summary']}")
-            for h in m["hits"]:
-                lt = pg["ocr"]["lines"][h["line"]]["text"] if h["line"] < len(pg["ocr"]["lines"]) else ""
-                lines.append(f"    - {h['term']} ({h['strength']}): \"{lt[:72]}\"")
+            terms = dict.fromkeys(h["term"] for h in sorted(hits, key=lambda h: h["strength"] != "HIT"))
+            lines.append(f"Page {p['n']} [{best_status(pg)}]: {', '.join(terms)}")
+            for h in hits:
+                line = hit_line(pg, h)
+                deep = ", deep read: check the photo" if h.get("deep") and not line.get("edited") else ""
+                lines.append(f"    - {h['term']} ({h['strength']}{deep}): \"{line['text'][:72]}\"")
     if not found:
         lines.append("  No HIT or MAYBE matches recorded.")
     return lines
 
 
+COVER_LINES, COVER_PAGES = 71, 4
+
+
 def render_cover(lines, prefix):
-    """An A4 page (200 dpi) with the summary text."""
-    from PIL import Image, ImageDraw, ImageFont
+    """A4 pages (200 dpi) with the summary text. If it is very long, the last one says how much more is in the summary file."""
+    rows = [part for ln in lines[2:] for part in (textwrap.wrap(ln, 112, subsequent_indent="      ") or [""])]
+    most = COVER_LINES * COVER_PAGES
+    if len(rows) > most:
+        rows = rows[:most - 2] + ["", f"... and {len(rows) - most + 2} more lines: the whole summary is in {prefix}_summary.txt"]
+    sheets = [rows[k:k + COVER_LINES] for k in range(0, len(rows), COVER_LINES)] or [[]]
+    return [_cover_sheet(part, prefix, f"  ({k} of {len(sheets)})" if len(sheets) > 1 else "") for k, part in enumerate(sheets, 1)]
+
+
+def _cover_sheet(lines, prefix, count):
+    from PIL import Image, ImageDraw
     cover = Image.new("RGB", (1654, 2339), "white")
     dr = ImageDraw.Draw(cover)
-    try:
-        f_title, f_body = ImageFont.truetype("segoeui.ttf", 38), ImageFont.truetype("consola.ttf", 22)
-    except Exception:
-        f_title = f_body = ImageFont.load_default()
+    f_title, f_body = _fonts()
     dr.rectangle([0, 0, 1654, 130], fill="#17181b")
     dr.rectangle([0, 126, 1654, 132], fill="#E8B04A")
-    dr.text((60, 42), f"PageTurner bundle: {prefix}", fill="white", font=f_title)
+    dr.text((60, 42), f"PageTurner bundle: {prefix}{count}", fill="white", font=f_title)
     y = 170
-    for ln in lines[2:68]:
-        dr.text((60, y), ln[:95], fill="#111111", font=f_body)
+    for ln in lines:
+        dr.text((60, y), ln, fill="#111111", font=f_body)
         y += 30
     return cover
 
 
-def export_book(cfg, prefix, pages, ocr_pages, meta=None, progress=None):
+def export_book(cfg, prefix, pages, ocr_pages, meta=None, progress=None, bookmarks=()):
     """Write <base>/<prefix>/_export/<prefix>_bundle.pdf and _summary.txt (and copy both to the backup folder).
-    pages = [{"n", "path", "rotation", "level", "advice"}] in page order. Returns (pdf paths, summary path)."""
+    pages = [{"n", "path", "rotation", "level", "advice"}] in page order, optionally with "note", "tags" and "pins".
+    bookmarks = [(item title, page number)]. Returns (pdf paths, summary path)."""
     out_dir = Path(cfg["base_dir"]) / prefix / "_export"
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = build_summary(prefix, pages, ocr_pages, meta)
+    index = {p["n"]: i for i, p in enumerate(pages, 1)}
+    if bookmarks:
+        lines += ["", "ITEMS", "-" * 64] + [f"Page {n}: {title}" for title, n in bookmarks]
+    extras = {i: {"n": p["n"], "note": p.get("note", ""), "tags": p.get("tags", []), "pins": p.get("pins", [])}
+              for i, p in enumerate(pages, 1)
+              if cfg.get("pdf_notes") and (p.get("note", "").strip() or p.get("pins"))}
     sum_path = out_dir / f"{prefix}_summary.txt"
     sum_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     pdfs = build_pdf([(p["path"], p.get("rotation", "none"), p.get("adjust")) for p in pages], render_cover(lines, prefix), out_dir, prefix,
-                     progress=progress)
+                     progress=progress, extras=extras, bookmarks=[(t, index[n]) for t, n in bookmarks if n in index])
     if cfg.get("backup_dir"):
         b_dir = Path(cfg["backup_dir"]) / prefix / "_export"
         b_dir.mkdir(parents=True, exist_ok=True)
