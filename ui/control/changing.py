@@ -113,10 +113,9 @@ class Changing:
         p["rotation"], p["rotation_set"] = next_rotation(p["rotation"]), True
         self.page_updated.emit(n)
         self.selected.emit(n)
-        self.deep_as_before(n)
-        self.hub.discard(self.eng.prefix, n)
-        self.deep.cancel(self.eng.prefix, n)
-        self.submit_ocr(self.eng.prefix, n, p["path"], force_rot=p["rotation"], force=True)
+        self.reread_after_edit(n)
+        if self.sel == n:
+            self.selected.emit(n)
 
     def _set_meta(self, n, **changes):
         """Change a page's record. If it cannot be done just now, say so and change nothing."""
@@ -142,7 +141,7 @@ class Changing:
         p["adjust"] = a
         self.page_updated.emit(n)
         if reread:
-            self.reread(n)
+            self.reread_after_edit(n)
 
     def recrop(self, n, quad=None, crop=True, whole_file=False):
         """quad: corner points in original-photo pixels (None = detect again). crop=False: use the whole photo.
@@ -160,7 +159,9 @@ class Changing:
         prefix = self.eng.prefix
         both = {n, *self.eng.made_from_same_photo(prefix, n, load_meta(self.cfg["base_dir"], prefix, n))}
         self.read_after |= {(prefix, k) for k in both if self.hub.get(prefix, k) or (prefix, k) in self.queued}
+        self.hand_edits |= {(prefix, k) for k in both}
         for k in both:
+            self.edit_wait.pop((prefix, k), None)          # its picture is about to change
             self.deep_as_before(k)
 
     def toggle_crop(self, n):

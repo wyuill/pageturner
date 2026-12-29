@@ -42,7 +42,7 @@ def _private_settings_files(tmp_path):
 @pytest.fixture
 def cfg(tmp_path):
     c = dict(settings.DEFAULTS)
-    c.update(base_dir=str(tmp_path / "out"), backup_dir="", poll_seconds=0.02,
+    c.update(base_dir=str(tmp_path / "out"), backup_dir="", poll_seconds=0.02, edit_read_seconds=0,
              deep_read_dir=str(tmp_path / "engines"))          # not the readers and models installed on this computer
     return c
 

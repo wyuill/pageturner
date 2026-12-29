@@ -29,7 +29,7 @@ p, li {{ font-size: 12.5pt; line-height: 140%; }}
 <a href='#bar'>The buttons under the pictures</a> &middot; <a href='#colours'>Colours and warnings</a> &middot;
 <a href='#text'>Reading the text</a> &middot; <a href='#correct'>Correcting the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
 <a href='#find'>Find and highlight</a> &middot; <a href='#items'>Items and covers</a> &middot; <a href='#loose'>Loose sheets and cropping</a> &middot; <a href='#two'>Two pages in one photo</a> &middot;
-<a href='#update'>Cropping and reading again</a> &middot; <a href='#analysis'>Analysis</a> &middot; <a href='#findings'>Findings</a> &middot;
+<a href='#update'>Cropping and reading again</a> &middot; <a href='#analysis'>Analysis</a> &middot; <a href='#findings'>Findings</a> &middot; <a href='#timeline'>Timeline and map</a> &middot;
 <a href='#lists'>Word list and file list</a> &middot; <a href='#phonebanner'>Phone banner</a> &middot; <a href='#keys'>Keys</a> &middot; <a href='#touch'>Tablets and touch screens</a> &middot;
 <a href='#files'>Where things are saved</a> &middot; <a href='#limits'>What to be careful about</a> &middot; <a href='#leaving'>Before you leave</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
 
@@ -155,7 +155,8 @@ at handwriting (a small AI model that runs on this computer; <a href='#readers'>
 background only while the fast reader has nothing to do, at the lowest priority and with a capped share of the computer
 (Settings, Reading the text), so it falls behind during a long session and catches up when you pause or stop.
 The same settings show how fast it has been on this computer, and can let it <b>use the graphics chip</b> (a 31 MB download the first
-time), which is often about twice as fast.</p>
+time), which is often about twice as fast. If the computer stutters while it reads, lower <b>Graphics chip use</b> there: the reader
+then pauses many times a second to let other programs draw, and takes longer.</p>
 <p><a name='readers'></a><b>Which deep reader?</b> These readers work by <b>predicting</b>. From the picture, and the words they have written so far, they work out which words are
 likely to come next. So all of them make mistakes, above all where the writing is hard to see, and a wrong name, number or date can look quite right. Each makes different
 mistakes, and how well one does depends on the handwriting, the paper and the photo. On 35 hard parts of pages we compared by eye, <b>GLM-OCR</b> (used unless you choose
@@ -215,13 +216,15 @@ a copy of your pages, so check first that the archive's rules allow it.</p>
 the page gets a <i>Text corrected</i> tag.</p>
 <p>What the reader read is kept, so nothing is lost: <b>Undo</b> takes back the last change, and <b>Put back what was read</b>, then Save, takes back all of them on that page. If the
 page is read again, your corrections are put on the same lines. Any that no longer fit are listed under the text, never put in the wrong place.</p>
+<p><b>Unread</b> in Review lists the pages with much text that could not be read. When you have done what you can with one, press
+<b>Save as final</b> below the text: it leaves that list, and what could not be read stays marked on the photo.</p>
 
 <a name='review'></a><h2>Review</h2>
 <p>Look at any page closely: scroll to zoom, drag to move, double-click to zoom in and out. Which page it is, is in the corner of the photo. The row above it
 is about <b>all pieces</b> together: how many pages there are, how many have been read and deep read, and how many are to retake, to check, may have a match or have one.
 Press one of those numbers to see the pieces they are in and go to one. Under the photo are the page's
 status, a tag for every check, and the word-list terms found; click a term to go to it. <b>Crop</b> lets you drag the four corners onto the page; <b>Original</b> shows the
-photo as taken. The filters above the pages show only pages to retake, to check, or with matches; below them you can show
+photo as taken. The filters above the pages show only pages to retake, to check, unread, or with matches; below them you can show
 one tag or one item. <b>Ctrl</b> or <b>Shift</b> + click selects several pages, to <b>Keep</b> or <b>Tag</b> them together. To discard a page,
 right-click it, or press Delete.</p>
 <p>Above the page text here and in the big page viewer are buttons to copy the page's text, copy a reference for it, and <b>Add to findings</b>
@@ -230,7 +233,7 @@ right-click it, or press Delete.</p>
 yellowed, stained or shadowed paper white so the writing stands out. The page changes as you move them; a moment after you stop,
 the text is read again with the new settings (watch the % read). They are also used in the PDF. The photo file itself is never
 changed: <b>Normal</b> puts the page back as it was taken.</p>
-<p><b>What is read again?</b> A page that has been read is always read again by itself when you change its <b>crop</b>, its <b>Image</b> settings or its <b>rotation</b>, even if
+<p><b>What is read again?</b> A page that has been read is always read again by itself, a few seconds after your last change or when you go to another page, when you change its <b>crop</b>, its <b>Image</b> settings or its <b>rotation</b>, even if
 automatic reading is switched off. If the deep read is on, or the page had been deep read before, its hard parts are then deep read again too. To read a page again
 without changing it: More, <b>Read the text again</b>.</p>
 
@@ -396,8 +399,9 @@ say <i>changed since</i>, and translating again does (or sends) only those.</p>
 period, tag or anything you like. Press <b>New subject</b>, or right-click a name in Entities and choose <b>Write up findings on this</b>.</p>
 <ul>
 <li><b>Write-up:</b> what you know, in your own words. Click it to edit; you can use <a href='#notes'>Markdown</a>. It saves by itself.</li>
-<li><b>Findings:</b> a table with the date, what you found, where it is from, and tags. It is in date order, so it is a timeline too. Type dates as you like: a
-day, a month, a year or &ldquo;about 1910&rdquo;. One with no year PageTurner can make out goes at the end. Double-click a finding to change it. Click its source to
+<li><b>Findings:</b> a table with the date, what you found, the place, where it is from, and tags. It is in date order. Type dates as you like, also rough ones:
+<i>6/6/44</i>, <i>June 1944</i>, <i>c. 1944</i>, <i>early 1944</i>, <i>summer 1944</i>, <i>6 June 1944?</i>, <i>before June 1944</i> or <i>between 6 and 8 June 1944</i>.
+The table writes them all the same way; hover over one to see what you typed. One with no year PageTurner can make out goes at the end. Double-click a finding to change it. Click its source to
 see the page, or a tag for the other pages and subjects that have it.</li>
 <li><b>Not used yet:</b> once the subject is linked to a name found on the pages, or to a tag, this lists the pages that mention it and are not in your findings.
 Press <b>Leave out</b> for one that does not matter. Names are found automatically and some are missed, so an empty list does not mean there is nothing more.</li>
@@ -407,6 +411,21 @@ reference is filled in, and the date if there is one: check it against the photo
 file that is not in PageTurner, press <b>Add finding</b> in the tab and type the source.</p>
 <p>The <b>&middot;&middot;&middot;</b> button saves the table for Excel, opens the folder with the copies to read, or deletes the subject. A copy (<b>.md</b>) opens
 in Word, Obsidian or any text editor. It is replaced when you change something, so make your changes in PageTurner.</p>
+
+<a name='timeline'></a><h2>Timeline and map</h2>
+<p>The tab after Findings shows your findings on a map and on a timeline, of all subjects or one. Type the <b>Place</b> of a finding as a town, county, region or country:
+<i>Bari</i>, <i>near Foggia</i>, <i>Apulia</i>, <i>Vasto, Italy</i>, <i>between Bari and Foggia</i>, or latitude, longitude. It needs the list of places (17 MB, offered
+in the tab), and uses today's borders.</p>
+<ul>
+<li><b>Map:</b> a town is a dot; a region or country is a dashed circle about as big as it is. A <b>hollow</b> dot is not certain (&ldquo;near&rdquo;, &ldquo;?&rdquo;, &ldquo;between&rdquo;).</li>
+<li><b>Timeline:</b> rows for tags, subjects or places. A finding with several tags is in each of their rows, with small dots for the others. A bar covers all the days
+its date can mean; it is paler with a dashed edge when rough, and fades out for &ldquo;before&rdquo; and &ldquo;after&rdquo;. Findings without a place are in rows at the bottom.</li>
+<li><b>Time:</b> <b>Play</b> shows the findings appearing in order of date. Drag the two handles of the slider to look at one stretch of time only, or drag between
+them to move it along. <b>One date at a time</b> shows what was so on each date instead of everything up to it.</li>
+<li>A finding without a date is only on the map. Drag to move either one. Zoom with <b>+</b> and <b>&minus;</b>, or by pinching. The wheel zooms the map; on the timeline it
+goes down the rows, and zooms with Ctrl or over the dates. <b>Show all</b> shows all the dates and fits everything in again. Click a mark or bar to read the finding,
+change it, or open its page.</li>
+</ul>
 
 <a name='lists'></a><h2>Word list and file list</h2>
 <p>Choose <b>Word list and file list</b> in the settings menu at the top right (or under &middot;&middot;&middot; beside Page text, or with the arrow of the Piece box while

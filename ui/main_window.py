@@ -215,7 +215,7 @@ class MainWindow(QMainWindow):
         words = " ".join(words.split())
         words = words if len(words) <= 600 else ""
         sid = sid or self.last_subject or self.workspace("Analysis").findings.sid or self.ctl.findings.latest()
-        self.findings_dialog().add(sid, {"date": self.ctl.date_for(*key, words), "text": f"\u201c{words}\u201d" if words else "",
+        self.findings_dialog().add(sid, {"date": self.ctl.date_for(*key, words), "place": self.ctl.place_for(*key, words), "text": f"\u201c{words}\u201d" if words else "",
                                                               "source": self.ctl.as_source(*key)})
 
     def show_subject(self, sid, view=1):

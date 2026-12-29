@@ -347,6 +347,13 @@ class SettingsDialog(QDialog):
                     "If it does not work here, the processor is used as before." + ("" if deep_read.graphics_server(c) else f" The first time, {language_models.GRAPHICS_MB} MB is "
                                             "downloaded from the llama.cpp project on GitHub; nothing about you or your pages is sent."))
         gpu.setChecked(bool(c.get("deep_read_graphics")))
+        share = Combo()
+        for n, words in zip(deep_read.SHARES, ("All of it: fastest", "Three quarters", "Half: about twice as long", "A quarter: about four times as long")):
+            share.addItem(words, n)
+        share.setCurrentIndex(max(0, share.findData(int(deep_read.graphics_share(c) * 100))))
+        add(s, "deep_read_share", "Graphics chip use", share,
+            "Choose less if the computer stutters while pages are deep read. The reader then pauses many times a second, so that other "
+            "programs can draw in between. It counts from the next area read, and only when the graphics chip is used.")
         cores = os.cpu_count() or 4
         thr = Spin()
         thr.setRange(1, max(1, cores))
@@ -361,6 +368,7 @@ class SettingsDialog(QDialog):
             dr.setEnabled(False)
             gpu.setEnabled(False)
             thr.setEnabled(False)
+            share.setEnabled(False)
 
         # ---- Lists
         s = section(LISTS, "Both are optional. Save the blank lists, fill them in with Excel, then choose them here.")
@@ -560,6 +568,7 @@ class SettingsDialog(QDialog):
         model, was_model = self.deep_model.currentData(), deep_read.chosen_model(c)
         c["deep_read_model"] = model
         c["deep_read_threads"] = int(w["deep_read_threads"].value())
+        c["deep_read_share"] = w["deep_read_share"].currentData()
         c["archive_name"], c["citation_format"] = w["archive_name"].text().strip(), w["citation_format"].text().strip()
         for k in ("crop_margin", "ocr_rot180_conf", "motion_threshold", "still_threshold", "still_seconds", "cooldown",
                   "duplicate_threshold"):

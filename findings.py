@@ -6,19 +6,16 @@ One file per subject, _findings/<id>.json, kept safe as your notes are (own_file
 import csv
 import re
 import time
-from datetime import date
 from pathlib import Path
 
-import dates
+import when
 from own_files import OwnFiles, new_id
 from pages import replace_file
 from settings import safe_prefix
 
 KINDS = {"person": "Person", "place": "Place", "org": "Organisation", "period": "Period", "tag": "Tag", "other": "Something else"}
-CSV_COLS = ["subject", "date", "finding", "source", "piece", "page", "tags"]
+CSV_COLS = ["subject", "date", "finding", "place", "source", "piece", "page", "tags"]
 _RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\.|$)", re.I)        # names Windows does not allow for a file
-_OLD = re.compile(r"(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(1[5-7]\d\d)(?!\d)", re.I)      # before 1800
-_YEAR = re.compile(r"(?<!\d)(1[5-9]\d\d|20\d\d)(?!\d)")
 COPY_NOTE = "*PageTurner made this copy and replaces it whenever something changes. Make changes in PageTurner, not here.*"
 
 
@@ -32,28 +29,15 @@ def one_line(text):
 
 def sort_key(text):
     """What a finding's date is put in order by, or None if no date can be made out in it. A month or a year goes before the days in it."""
-    text = one_line(text)
-    when = dates.parse(text)
-    if when:
-        return when[0], -when[1]
-    found = dates.find_dates(text)
-    if found:
-        first, last = dates.span(found[0][0])
-        return first, -last
-    old, year = _OLD.search(text), _YEAR.search(text)
-    try:
-        if old:
-            key = int(old[3]), "janfebmaraprmayjunjulaugsepoctnovdec".index(old[2].lower()) // 3 + 1, int(old[1] or 0)
-            first, last = dates.span(key)
-            return first, -last
-    except ValueError:                                       # 31 February
-        pass
-    return (date(int(year[1]), 1, 1).toordinal(), -date(int(year[1]), 12, 31).toordinal()) if year else None
+    got = when.read(text)
+    if not got:
+        return None
+    return (got.last if got.rough == "before" else got.first), -got.last      # "before August" is listed at August, not a year early
 
 
 def matches(d, words):
     """Whether all the words are somewhere in a subject: its name, write-up, findings, sources or tags."""
-    text = "\n".join([d["name"], d["text"], *(" ".join((r["date"], r["text"], r["source"].get("cite", ""), *r["tags"])) for r in d["findings"])]).casefold()
+    text = "\n".join([d["name"], d["text"], *(" ".join((r["date"], when.shown(r["date"]), r["text"], r.get("place", ""), r["source"].get("cite", ""), *r["tags"])) for r in d["findings"])]).casefold()
     return all(w in text for w in words.casefold().split())
 
 
@@ -111,7 +95,7 @@ class FindingsStore(OwnFiles):
     # ------------------------------------------------------------ findings
     def save_row(self, sid, row):
         """Add a finding, or change the one with the same id. Returns whether it was saved."""
-        row = {"date": "", "text": "", "tags": [], "source": {"cite": ""}, **row}
+        row = {"date": "", "text": "", "place": "", "tags": [], "source": {"cite": ""}, **row}
         with self.edit(sid) as d:
             at = next((i for i, r in enumerate(d["findings"]) if r["id"] == row["id"]), None)
             if at is None:
@@ -196,10 +180,10 @@ def as_markdown(d, page_of=lambda source: None):
     if d["text"].strip():
         out += [d["text"].strip(), ""]
     if d["findings"]:
-        out += ["## Findings", "", "| Date | Finding | Source | Piece and page | Tags |", "|---|---|---|---|---|"]
+        out += ["## Findings", "", "| Date | Finding | Place | Source | Piece and page | Tags |", "|---|---|---|---|---|---|"]
         for r in in_order(d["findings"]):
             piece, page = _where(r["source"], page_of)
-            out.append("| " + " | ".join(cell(x) for x in (r["date"], r["text"], r["source"].get("cite", ""),
+            out.append("| " + " | ".join(cell(x) for x in (when.shown(r["date"]), r["text"], r.get("place", ""), r["source"].get("cite", ""),
                                                             f"{piece} page {page}" if page else piece, ", ".join(r["tags"]))) + " |")
     return "\n".join(out) + "\n"
 
@@ -212,4 +196,4 @@ def write_csv(path, d, page_of=lambda source: None):
         w = csv.writer(f)
         w.writerow(CSV_COLS)
         for r in in_order(d["findings"]):
-            w.writerow([safe(x) for x in (d["name"], r["date"], r["text"], r["source"].get("cite", ""), *_where(r["source"], page_of), "; ".join(r["tags"]))])
+            w.writerow([safe(x) for x in (d["name"], when.shown(r["date"]), r["text"], r.get("place", ""), r["source"].get("cite", ""), *_where(r["source"], page_of), "; ".join(r["tags"]))])

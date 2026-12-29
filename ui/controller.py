@@ -98,6 +98,9 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
         # the slower, better reader for handwriting: only when the fast reader is idle, at idle priority
         self.read_after = set()          # (piece, page): read as soon as its new crop is saved, also if pages are not read by themselves
         self.deep_after = set()          # (piece, page): deep read again once it has been read, also if deep read is off: it had been
+        self.hand_edits = set()          # (piece, page): its crop was changed by hand, so it waits to be read (see read_later)
+        self.edit_wait = {}              # (piece, page) -> when to read it, after your changes to it
+        self._edit_timer = QTimer(self, interval=500, timeout=self.read_edited)
         self.settled = 0                 # when the slow background work may start (see start)
         self.deep = deep_read.DeepReader(cfg, self._on_deep, can_run=self._deep_can_run, can_ask=self._deep_can_ask,
                                          on_state=lambda t: self.ev.put({"type": "info", "text": t, "level": "check"}))

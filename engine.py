@@ -1274,6 +1274,7 @@ class Engine:
                 "rotation_set": bool(old_meta.get("rotation_set")) if not phone_name else False,
                 "adjust": old_meta.get("adjust") if not phone_name else None,     # brightness / contrast from Review
                 "verdicts": old_meta.get("verdicts") if same_page else None,       # accepted / removed matches
+                "text_final": bool(old_meta.get("text_final")) and not phone_name,   # you have finished with its text: not a new photo's
                 "codes": pcodes, "approved": bool(old_meta.get("approved")) if phone_name is None else False,
                 "sharpness": round(sh, 1)})
             self._backup_quiet(meta_path(self.cfg["base_dir"], prefix, page_n), prefix, "_meta")

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QComp
                                QWidget)
 
 import findings
+import when
 from settings import safe_prefix
 from ui import icons, theme
 from ui.finding_dialog import kind_box
@@ -21,7 +22,7 @@ from ui.workspaces.names_tabs import mention_rows, swatch
 
 START = ("Keep what you find out about a person, a place, a period or anything else here: a write-up, and a table of findings with their dates and "
          "sources. Press <b>New subject</b>, or <b>Add to findings</b> on any page.")
-DATE, FINDING, SOURCE, TAGS = range(4)
+DATE, FINDING, PLACE, SOURCE, TAGS = range(5)
 ID = Qt.ItemDataRole.UserRole
 
 
@@ -153,8 +154,8 @@ class FindingsTab(_Tab):
         self.told.setWordWrap(True)
         row.addWidget(self.told, 1)
         pl.addLayout(row)
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(("Date", "Finding", "Source", "Tags"))
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(("Date", "Finding", "Place", "Source", "Tags"))
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -164,7 +165,7 @@ class FindingsTab(_Tab):
         self.table.setItemDelegate(MarkdownCells(self.table))
         self.table.setTabKeyNavigation(False)
         h = self.table.horizontalHeader()
-        for c, w in ((DATE, 125), (SOURCE, 230), (TAGS, 110)):
+        for c, w in ((DATE, 125), (PLACE, 130), (SOURCE, 210), (TAGS, 110)):
             self.table.setColumnWidth(c, w)
         h.setSectionResizeMode(FINDING, QHeaderView.ResizeMode.Stretch)
         h.sectionResized.connect(lambda *_: self.fit_t.start())
@@ -340,13 +341,15 @@ class FindingsTab(_Tab):
         for i, r in enumerate(rows):
             source = r["source"]
             n = self.ctl.page_of(source)
-            for c, (text, data) in enumerate(((r["date"], r["id"]), (r["text"], r["id"]), (source.get("cite", ""), (source["prefix"], n) if n is not None else web(source.get("cite", ""))),
+            for c, (text, data) in enumerate(((when.shown(r["date"]), r["id"]), (r["text"], r["id"]), (r.get("place", ""), r["id"]), (source.get("cite", ""), (source["prefix"], n) if n is not None else web(source.get("cite", ""))),
                                               (", ".join(r["tags"]), r["tags"]))):
                 it = QTableWidgetItem(text)
                 it.setData(ID, data)
                 it.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
                 if c == DATE:
                     it.setFont(bold)
+                    if text != r["date"]:
+                        it.setToolTip(html.escape(f"Typed as: {r['date']}"))
                 elif c in (SOURCE, TAGS) and data:
                     it.setForeground(QColor(theme.GOLD))
                     it.setToolTip("See where else this is used" if c == TAGS else html.escape(f"Open page {n} of {source['prefix']}" if n is not None else f"Open {data}"))

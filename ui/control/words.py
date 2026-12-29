@@ -12,7 +12,7 @@ import search
 import textfix
 import wordlist
 from notes import page_uid
-from pages import load_meta
+from pages import load_meta, update_meta
 from settings import safe_prefix, save_cfg
 
 
@@ -117,6 +117,28 @@ class Words:
         pg, base = self.hub.get(prefix, n), base or self.text_base(prefix, n)
         lost = pg.get("lost", {}) if pg else {}
         return self._save_fixes(prefix, n, {r: textfix.compare(*base[r][:2], texts[r], base[r][2]) + lost.get(r, []) for r in texts if r in base})
+
+    def text_final(self, prefix, n):
+        """Whether you have said that the text of a page is finished with."""
+        if prefix == self.eng.prefix and n in self.pages:
+            return self.pages[n]["text_final"]
+        return bool(load_meta(self.cfg["base_dir"], prefix, n).get("text_final"))
+
+    def set_text_final(self, prefix, n, on):
+        """Say that a page's text is as good as it will get (or not), so that it is no longer listed as unread. What could not be
+        read is still marked. Returns whether it was saved."""
+        try:
+            update_meta(self.cfg["base_dir"], prefix, n, text_final=bool(on))
+        except OSError as e:
+            self._log(f"Page {n} was not changed: {e}. Try again in a moment.", "check")
+            return False
+        if prefix == self.eng.prefix and n in self.pages:
+            self.pages[n]["text_final"] = bool(on)
+            self.page_updated.emit(n)
+            if self.sel == n:
+                self.selected.emit(n)
+        self.text_changed.emit(prefix, n)
+        return True
 
     def keep_guess(self, prefix, n, lines=None):
         """Lines the deep read seemed to have made up (indexes as read, or None for all of them) are right: put them back."""

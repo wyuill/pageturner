@@ -5,7 +5,7 @@ from pathlib import Path
 
 import ocr
 import wordlist
-from pages import file_no, load_meta
+from pages import file_no, load_meta, page_path
 from settings import save_cfg
 
 
@@ -17,12 +17,52 @@ class Reading:
         """Pages waiting for the reader (not counting a live-picture text test)."""
         return max(0, self.svc.pending - (1 if self.live_ocr_busy else 0)) + len(self.again_wait)
 
+    # ------------------------------------------------------------------ waiting until a page has been edited
+    def read_later(self, prefix, n):
+        """A page you are changing (turning, cropping, brightness) is read once you have stopped, or moved to another page, not
+        after every change."""
+        wait = float(self.cfg.get("edit_read_seconds", 6))
+        key = (prefix, n)
+        self.queued.discard(key)
+        self.ocr_failed.discard(key)
+        self._again_forget(key)
+        if wait <= 0:
+            self.edit_wait.pop(key, None)
+            self._read_edited(key)
+        else:
+            self.edit_wait[key] = time.time() + wait
+            self._edit_timer.start()
+
+    def read_edited(self, now=False):
+        """Send what is due to the reader. now: all of them."""
+        here = (self.eng.prefix, self.sel)
+        for key, due in list(self.edit_wait.items()):
+            if now or key != here or time.time() >= due:
+                del self.edit_wait[key]
+                self._read_edited(key)
+        if not self.edit_wait:
+            self._edit_timer.stop()
+
+    def _read_edited(self, key):
+        path = page_path(self.cfg["base_dir"], *key)
+        if not path.exists():                        # discarded meanwhile
+            return
+        m = load_meta(self.cfg["base_dir"], *key)
+        self.submit_ocr(*key, str(path), force_rot=m.get("rotation") if m.get("rotation_set") else None, force=True)
+        if key[0] == self.eng.prefix and key[1] in self.pages:
+            self.page_updated.emit(key[1])
+
     # ------------------------------------------------------------------ OCR
     def _on_saved(self, prefix, n, path, level, codes):         # worker thread
         # many are being cropped again: they are read when that is done. Or one of them has been read, and levelled for it
         again = self.redetecting or (prefix, n) in self.again_level
         after = (prefix, n) in self.read_after
         self.read_after.discard((prefix, n))
+        by_hand = (prefix, n) in self.hand_edits
+        self.hand_edits.discard((prefix, n))
+        if by_hand and not again and (self.cfg.get("auto_ocr", True) or after) and "blurry" not in codes:
+            self.ev.put({"type": "call", "fn": lambda: self.read_later(prefix, n)})
+            return
         if (self.cfg.get("auto_ocr", True) or again or after) and "blurry" not in codes:
             m = load_meta(self.cfg["base_dir"], prefix, n)
             rot = m.get("rotation") if m.get("rotation_set") else None
@@ -90,6 +130,8 @@ class Reading:
             return
         self.queued.discard((prefix, n))
         taken = self.photo_read.pop((prefix, n), None)
+        if (prefix, n) in self.edit_wait:                  # changed again while it was being read: this is of the old picture
+            return
         with self.numbers_lock:
             self._store_ocr(prefix, n, path, taken, res, err)
         self._again_done((prefix, n))
@@ -174,7 +216,7 @@ class Reading:
         base, prefix, todo = Path(self.cfg["base_dir"]), self.eng.prefix, {}
         if not quiet:                                # asked for
             self.again_held.clear()
-        busy = lambda key: key in self.queued or key in self.ocr_failed or key in self.again_held
+        busy = lambda key: key in self.edit_wait or key in self.queued or key in self.ocr_failed or key in self.again_held
         for n, p in list(self.pages.items()):          # this piece: pages read with the old % read measure
             pg = self.hub.get(prefix, n)
             if pg and not pg["ocr"].get("rv") and not busy((prefix, n)):
@@ -243,7 +285,7 @@ class Reading:
     def to_read(self, n):
         """Whether page n is waiting to be read, or being read, or will be as soon as its new crop is saved."""
         key = (self.eng.prefix, n)
-        return key in self.queued or key in self.read_after or key in self.again_wait
+        return key in self.queued or key in self.read_after or key in self.again_wait or key in self.edit_wait
 
     def reread(self, n=None):
         n = n or self.sel
@@ -257,3 +299,15 @@ class Reading:
         self.submit_ocr(self.eng.prefix, n, p["path"], force_rot=p["rotation"] if p["rotation_set"] else None, force=True)
         self.page_updated.emit(n)
         self._log(f"Reading the text on page {n} again...")
+
+    def reread_after_edit(self, n):
+        """The same, for a page you have just changed: once you have finished with it."""
+        p = self.pages.get(n)
+        if not p:
+            return
+        self.deep_as_before(n)
+        self.hub.discard(self.eng.prefix, n)
+        self.deep.cancel(self.eng.prefix, n)
+        p.update(ocr_status=None, summary="", readable=None)
+        self.read_later(self.eng.prefix, n)
+        self.page_updated.emit(n)

@@ -11,7 +11,7 @@ SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Sett
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
                 "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
-                "deep_read_speeds", "deep_read_graphics", "ocr_seconds")
+                "deep_read_speeds", "deep_read_graphics", "deep_read_share", "ocr_seconds", "timeline_split")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device
@@ -61,6 +61,8 @@ DEFAULTS = {
     "deep_read_other": True,       # when the open piece is done, carry on with other pieces
     "deep_leave_out": True,        # leave out what the deep read seems to have made up (see deep_read.guesses)
     "deep_read_graphics": False,   # deep read on the graphics chip (needs a download, see Settings)
+    "deep_read_share": 100,        # percent of the time the graphics chip may be kept working (100, 75, 50 or 25)
+    "edit_read_seconds": 6,        # a page you turn, crop or brighten is read this long after your last change
     "deep_read_threads": 0,        # processor threads it may use (0 = a quarter of them, 1-4)
     "redo_threads": 0,             # the same for cropping and reading many pages again (0 = three eighths of them)
     "deep_read_conf": 0.85,        # fast-reader lines less sure than this are read again

@@ -5,7 +5,8 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QWidget
 
 from ui.widgets.common import small
 
-KINDS = (("problem", "To retake", "Pages with a red problem"), ("check", "To check", "Pages with an amber warning"),
+KINDS = (("problem", "To retake", "Pages with a red problem"), ("unread", "Unread", "Pages with much text that could not be read, and not marked as final"),
+         ("check", "To check", "Pages with an amber warning"),
          ("maybe", "Maybe", "Pages with possible matches still to accept or remove"), ("hit", "Matches", "Pages with word-list matches"))
 
 
