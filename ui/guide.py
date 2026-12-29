@@ -1,5 +1,5 @@
 """The two guides, a picture and a few lines for each step: how to take good photos, and how to use PageTurner.
-The pictures are in assets/guide and also in the README. Those of the app are made by tools/draw_guide.py."""
+The pictures are in assets/guide and also in GUIDE.md. Those of the app are made by tools/draw_guide.py."""
 import re
 
 from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
@@ -85,6 +85,11 @@ APP = (
       "Write up what you know, with headings, lists and <b>bold</b> if you like.",
       "Each finding has its date, place and source, in date order. Click a source to see the page. <b>Timeline and map</b>, the next tab, draws them.",
       "Link it to a name found on the pages, or a tag, to see which pages about it you have not used yet.")),
+    ("Analysis", "app-9-timeline.png", "See when and where",
+     ("Show the findings of one subject, or of all of them.",
+      "<b>Play</b> shows them appearing in order of date. Or drag the ends of the bar to look at one stretch of time.",
+      "The <b>map</b> shows each finding that has a place. The first time, use the link above it to download the list of places.",
+      "The <b>timeline</b> shows each finding that has a date. Click a mark on either to read it and open its page.")),
     ("Settings", "app-8-settings.png", "Settings worth knowing about",
      ("Not sure where a setting is? Type a word here.",
       "<b>Backup copy in</b>: a second copy of every page, for example on a USB stick.",
@@ -228,7 +233,7 @@ class Guide(QDialog):
 
 
 def markdown(which):
-    """The guide as it is in the README."""
+    """The guide as it is in GUIDE.md."""
     out = []
     for i, (part, name, title, lines) in enumerate(GUIDES[which][1], 1):
         marks = [f"{k}." if which == "app" else "-" for k in range(1, len(lines) + 1)]
