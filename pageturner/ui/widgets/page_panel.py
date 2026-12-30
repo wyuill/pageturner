@@ -474,7 +474,7 @@ class PageDialog(QDialog):
         self.area_btn.setAccessibleName("Read area")
         top.addWidget(self.area_btn)
         ctl.highlight_changed.connect(lambda _s: self.redraw() if self.isVisible() else None)
-        self.review_btn = QPushButton("Open in Review")
+        self.review_btn = QPushButton("Open in Check photos")
         self.review_btn.setIcon(icons.icon("search"))
         self.review_btn.setToolTip("Fix this page's crop or rotation, keep or retake it")
         self.review_btn.clicked.connect(self._to_review)

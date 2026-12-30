@@ -3,7 +3,7 @@
 PageTurner is a free Windows app for photographing archive documents and books with an Android phone. You turn the
 pages; it takes the photos, checks them, reads the text and tells you which pages mention what you are looking for.
 
-![The Capture screen, with the page just taken and a banner saying what to do next](assets/guide/app-2-follow.png)
+![The Take photos screen, with the page just taken and a banner saying what to do next](assets/guide/app-2-follow.png)
 
 ## Why
 
@@ -19,9 +19,9 @@ that:
 
 It runs on your own computer. No pages or text are sent anywhere, unless you set up DeepL translation and ask for it.
 
-![The Review screen, with words from your word list marked on the page](assets/guide/app-3-review.png)
+![The Check photos screen, with words from your word list marked on the page](assets/guide/app-3-review.png)
 
-![The Analysis screen, searching for a name across the pages](assets/guide/app-5-search.png)
+![The Search the text screen, searching for a name across the pages](assets/guide/app-5-search.png)
 
 Reading is not perfect, especially with handwriting. **Finding nothing does not mean nothing is there**, so check the
 photo before you quote or rule anything out.
@@ -60,7 +60,7 @@ commands, and there is no program for Windows to block.
 
 1. Plug in the phone, unlock it and open the camera app.
 2. Start **PageTurner**.
-3. Type a reference for what you are photographing (for example `ABC 12/345`) and press Enter.
+3. Press **Take photos**, type a reference for what you are photographing (for example `ABC 12/345`) and press **Next**.
 4. Press **Start capturing**. Turn a page, hold still, and turn again when the banner turns green.
 5. When you have finished, press **Export PDF**.
 

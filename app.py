@@ -92,6 +92,7 @@ def main():
     sys.setswitchinterval(0.001)              # the window gets its turn sooner while text is matched in the background
     ctl = Controller(cfg, phone, demo=a.demo)
     win = MainWindow(ctl)
+    win.show_home()
     # only now: with these in place first, building the window takes twice as long
     app.setStyleSheet(theme.QSS)
     app._touch_tips = TouchTips(app)          # press and hold for help on touch screens (no hover there)

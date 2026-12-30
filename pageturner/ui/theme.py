@@ -240,6 +240,11 @@ QProgressBar, QProgressBar::chunk {{ border-radius: 0; }}
 QPushButton#select, QPushButton#select:hover, QPushButton#select:pressed {{ background: {INPUT_BG}; border: 2px solid {TEXT}; padding: 5px 34px 5px 8px;
     min-height: 22px; text-align: left; }}
 QPushButton#select:focus {{ border: 3px solid #ffdd00; padding: 4px 33px 4px 7px; }}
+QPushButton#card {{ background: {PANEL}; border: 2px solid {BORDER}; border-bottom: 5px solid {GOLD}; text-align: left; padding: 0; }}
+QPushButton#card[across="false"] {{ min-height: 185px; }}
+QPushButton#card:hover {{ background: {PANEL2}; border-color: {GOLD}; }}
+QPushButton#card:pressed {{ background: {BTN_HI}; }}
+QPushButton#card:disabled {{ background: {PANEL2}; border: 2px solid {BTN_HI}; border-bottom: 5px solid {BTN_HI}; }}
 QFrame#toolbar QSpinBox:disabled {{ background: transparent; border: none; }}
 """
 

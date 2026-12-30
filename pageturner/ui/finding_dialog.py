@@ -166,7 +166,7 @@ class FindingDialog(QDialog):
         self.order.setVisible(bool(self.order.text()))
         place, finder = findings.one_line(self.place.text()), self.ctl.place_finder()
         found = finder.read(place) if finder and place else None
-        self.mapped.setText("" if not place else "To put places on the map, download the list of places: Analysis, Timeline and map." if not finder else
+        self.mapped.setText("" if not place else "To put places on the map, download the list of places: Search the text, Timeline and map." if not finder else
                             f"On the map: {found.label}" + (" (not certain)" if found.rough == "unsure" else "") if found else
                             "Not in the list of places, so it is not on the map. Try a town or country near it, or latitude, longitude.")
         self.mapped.setVisible(bool(self.mapped.text()))

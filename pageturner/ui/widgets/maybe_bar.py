@@ -62,7 +62,7 @@ class MaybeBar(QFrame):
             b.clicked.connect(cb)
             lay.addWidget(b)
             return b
-        self.yes = btn("Match", "keep", "Yes, this is a match: it counts as found (green), on the page, in Analysis, "
+        self.yes = btn("Match", "keep", "Yes, this is a match: it counts as found (green), on the page, in Search the text, "
                        "the CSV files and the PDF summary.", lambda: self._decide("yes"))
         self.no = btn("Not a match", "cancel", "No, not a match: remove it from this page (you can undo).",
                       lambda: self._decide("no"))

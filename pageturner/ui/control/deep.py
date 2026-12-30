@@ -336,7 +336,7 @@ class DeepReading:
         fast_maybe = {h["term"] for h in pg["match"]["hits"] if h["strength"] == "MAYBE"}
         sure = sorted(fast_maybe & {h["term"] for h in (pg.get("deep_match") or {}).get("hits", []) if h["strength"] == "HIT"})
         if sure:
-            self._log(f"{page}: the deep read backs up the possible match {', '.join(sure)} - accept it in Review", "hit")
+            self._log(f"{page}: the deep read backs up the possible match {', '.join(sure)} - accept it in Check photos", "hit")
         self.text_changed.emit(prefix, n)
         if here:                                     # page numbers in the other signals are of the open piece
             self.page_updated.emit(n)

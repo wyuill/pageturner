@@ -4,10 +4,20 @@ For what PageTurner is and how to install it, see the [README](README.md). Press
 
 ## How to use PageTurner
 
-The numbers in each picture match the lines below it. The same guide is at the top of the help (**F1**), and on the Capture screen before the first photo.
+The numbers in each picture match the lines below it. The same guide is at the top of the help (**F1**), and on the Take photos screen before the first photo.
 The documents in the pictures are made up.
 
-### Capture: Choose a piece, then start
+### Home: Choose what you would like to do
+
+![Choose what you would like to do](assets/guide/app-0-home.png)
+
+1. **Take photos**: type the reference of what you are photographing, or pick one you started before.
+2. **Check photos**: look through the pages, fix them and write notes.
+3. **Search the text**: find names, places, dates and words, in one piece or in all of them.
+4. **Carry on** takes you back to where you were.
+5. Photos from another camera, or from before, can be added too.
+
+### Take photos: Choose a piece, then start
 
 ![Choose a piece, then start](assets/guide/app-1-start.png)
 
@@ -16,7 +26,7 @@ The documents in the pictures are made up.
 3. **1 page** in each photo, or two that are split: side by side (L/R) or one above the other (T/B).
 4. **Start capturing**. This big button always shows the next thing to do.
 
-### Capture: Follow the banner
+### Take photos: Follow the banner
 
 ![Follow the banner](assets/guide/app-2-follow.png)
 
@@ -26,7 +36,7 @@ The documents in the pictures are made up.
 4. All pages so far. Click one to see it; amber and red ones have a warning.
 5. How many are still to retake and to check. Click to go to the next one.
 
-### Review: Look at each page closely
+### Check photos: Look at each page closely
 
 ![Look at each page closely](assets/guide/app-3-review.png)
 
@@ -36,7 +46,7 @@ The documents in the pictures are made up.
 4. **Read area**: drag a box round writing that was missed, to have it read.
 5. Show only the pages to **Retake**, to **Check**, **Unread**, or with **Matches**.
 
-### Review: Find words, correct the text, add notes
+### Check photos: Find words, correct the text, add notes
 
 ![Find words, correct the text, add notes](assets/guide/app-4-text.png)
 
@@ -46,7 +56,7 @@ The documents in the pictures are made up.
 4. The quotation mark copies a reference to this page, ready to paste.
 5. **Add to findings**: write down what you found here about a person, a place or anything else.
 
-### Analysis: Search everything that has been read
+### Search the text: Search everything that has been read
 
 ![Search everything that has been read](assets/guide/app-5-search.png)
 
@@ -56,16 +66,16 @@ The documents in the pictures are made up.
 4. Search by meaning: *Apulia* also finds Bari, and *March 1945* also finds 12.3.45.
 5. Choose a year, or before, after and between two dates. Leave the word out to see every date, in order.
 
-### Analysis: See what is in the piece
+### Search the text: See what is in the piece
 
 ![See what is in the piece](assets/guide/app-6-lists.png)
 
 1. **Matches**: every word on your word list, in its sentence.
 2. **Entities**: the people, places and organisations named, however they are spelled.
 3. **Network**: which documents those names join, as a picture.
-4. **Translation**: French and German pages beside their English. It is in Review too.
+4. **Translation**: French and German pages beside their English. It is in Check photos too.
 
-### Analysis: Keep what you find out
+### Search the text: Keep what you find out
 
 ![Keep what you find out](assets/guide/app-7-findings.png)
 
@@ -74,7 +84,7 @@ The documents in the pictures are made up.
 3. Each finding has its date, place and source, in date order. Click a source to see the page. **Timeline and map**, the next tab, draws them.
 4. Link it to a name found on the pages, or a tag, to see which pages about it you have not used yet.
 
-### Analysis: See when and where
+### Search the text: See when and where
 
 ![See when and where](assets/guide/app-9-timeline.png)
 
@@ -92,12 +102,12 @@ The documents in the pictures are made up.
 3. **Reading the text**: turn on the deep read, which is slower but better at handwriting.
 4. **Word list and file list**: the names, numbers and units to look out for, and the pieces to pick from in the Piece box.
 
-**This piece**, **Crop and read again** (for this piece or all of them) and **Before you leave**, the check that everything is saved, are in the settings menu at the top right. **Add photos from this computer** is under More (…) on the Capture
-screen, and splitting all pages that look like two, or reading those not read yet, is under the … beside **Pages** in Review.
+**This piece**, **Crop and read again** (for this piece or all of them) and **Before you leave**, the check that everything is saved, are in the settings menu at the top right. **Add photos from this computer** is under More (…) on the Take photos
+screen, and splitting all pages that look like two, or reading those not read yet, is under the … beside **Pages** in Check photos.
 
 ## How to take good photos
 
-Eight steps, also at the top of the help (**F1**) and on the Capture screen before the first photo.
+Eight steps, also at the top of the help (**F1**) and on the Take photos screen before the first photo.
 The one that helps most is step 2, the plain paper between the pages.
 
 ### 1. Put the phone on a stand, straight above the table
@@ -145,7 +155,7 @@ The one that helps most is step 2, the plain paper between the pages.
 
 - In Auto, the photo is taken once the page is still. Keep your hands out of the picture until the banner turns green.
 - If you would rather decide yourself, choose Space and press it for each page.
-- Take the first page, then look at it closely in Review before you go on: is it sharp right into the corners?
+- Take the first page, then look at it closely in Check photos before you go on: is it sharp right into the corners?
 
 ### 7. Put red pages right straight away
 
@@ -180,13 +190,13 @@ there.** Check the photo before you quote, cite or rule anything out.
 
 - **Reading the text (OCR).** Good with clear print and typing; poor with handwriting, faint carbon copies, stains and
   tables. "% read" is how sure the reader was, not how much is right. Writing that shows through from the back of the paper is
-  left out; very faint writing on the same page can be left out with it (use **Read area** in Review to have it read).
+  left out; very faint writing on the same page can be left out with it (use **Read area** in Check photos to have it read).
 - **Deep read.** Better with handwriting, but it guesses, and can write fluent words, names and dates that are not on the
   page. Most of this is noticed and left out, not all of it. Correct or remove what is wrong.
 - **Matches and search** look in the text that was read, so a misread name can be missed.
 - **Photo checks and cropping.** Page edges, blur, glare, hands and unturned pages are judged by rules of thumb. A green
   page can still have a fault, and a crop can be wrong. The whole photo is always kept. If there is no text where a
-  page was cropped but there is some elsewhere on the photo, the whole photo is used; set the edges with **Crop** in Review.
+  page was cropped but there is some elsewhere on the photo, the whole photo is used; set the edges with **Crop** in Check photos.
 - **Two pages in one photo** are only noticed when there is print on both. In a trial 15 of 20 were, with no false alarms on 78 others.
 - **Splitting a page you have cited:** image 3 is then `3_1` and `3_2`, so say which of the two you meant. All other numbers stay right.
 - **Entities.** Some names are missed, some are wrong, and two people with the same name are put together. Unusual spellings
@@ -196,7 +206,7 @@ there.** Check the photo before you quote, cite or rule anything out.
   Counties, regions and countries are today's, not those of the time, and are areas, not distances: two villages either
   side of a border only meet at a wider setting.
 - **Dates** are read as day before month, and a missing year is taken from the page if it gives only one.
-- **Translation** is made when you ask for it, in Review or Analysis, or by itself once a page has been read (Settings, Entities and
+- **Translation** is made when you ask for it, in Check photos or Search the text, or by itself once a page has been read (Settings, Entities and
   translation). It is for getting the gist, not for quoting. It is done a sentence at a time by a small model, and misread
   words are translated as they stand.
 - **Citations** use PageTurner's image numbers, not the archive's folio numbers.
@@ -209,9 +219,9 @@ These are optional, and are downloaded from inside PageTurner:
 | | Where | Size |
 | --- | --- | --- |
 | The deep read, for handwriting | Settings, Reading the text | 1.4 GB (GLM-OCR) or 2.3 GB (Qwen3-VL 2B) |
-| Names and places | Analysis, Entities | 130 MB |
-| The list of places, for the map | Analysis, Timeline and map | 17 MB |
-| French and German into English | Analysis, Translation | 225 MB |
+| Names and places | Search the text, Entities | 130 MB |
+| The list of places, for the map | Search the text, Timeline and map | 17 MB |
+| French and German into English | Search the text, Translation | 225 MB |
 | Cropping an open file to one sheet | Settings, Saving | 40 MB |
 
 They are fixed versions, checked against their published fingerprints, and go to `%LOCALAPPDATA%\PageTurner\engines`, outside the project folder, so that a

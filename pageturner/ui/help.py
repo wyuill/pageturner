@@ -25,19 +25,21 @@ h2 {{ margin-top: 18px; }} h3 {{ margin-top: 12px; }} td {{ padding: 3px 6px; ve
 p, li {{ font-size: 12.5pt; line-height: 140%; }}
 </style>
 <h1>PageTurner help <span style="font-size:small; font-weight:normal">version {VERSION}</span></h1>
-<p><a href='#start'>Getting started</a> &middot; <a href='#photos'>Taking better photos</a> &middot; <a href='#capture'>The Capture screen</a> &middot;
+<p><a href='#start'>Getting started</a> &middot; <a href='#photos'>Taking better photos</a> &middot; <a href='#capture'>The Take photos screen</a> &middot;
 <a href='#bar'>The buttons under the pictures</a> &middot; <a href='#colours'>Colours and warnings</a> &middot;
-<a href='#text'>Reading the text</a> &middot; <a href='#correct'>Correcting the text</a> &middot; <a href='#review'>Review</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
+<a href='#text'>Reading the text</a> &middot; <a href='#correct'>Correcting the text</a> &middot; <a href='#review'>Check photos</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
 <a href='#find'>Find and highlight</a> &middot; <a href='#items'>Items and covers</a> &middot; <a href='#loose'>Loose sheets and cropping</a> &middot; <a href='#two'>Two pages in one photo</a> &middot;
-<a href='#update'>Cropping and reading again</a> &middot; <a href='#analysis'>Analysis</a> &middot; <a href='#findings'>Findings</a> &middot; <a href='#timeline'>Timeline and map</a> &middot;
+<a href='#update'>Cropping and reading again</a> &middot; <a href='#analysis'>Search the text</a> &middot; <a href='#findings'>Findings</a> &middot; <a href='#timeline'>Timeline and map</a> &middot;
 <a href='#lists'>Word list and file list</a> &middot; <a href='#phonebanner'>Phone banner</a> &middot; <a href='#keys'>Keys</a> &middot; <a href='#touch'>Tablets and touch screens</a> &middot;
 <a href='#files'>Where things are saved</a> &middot; <a href='#limits'>What to be careful about</a> &middot; <a href='#leaving'>Before you leave</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
 
 <a name='start'></a><h2>Getting started</h2>
 <ol>
-<li><b>Connect the phone</b> with the USB cable, unlock it and open the camera app. The banner on the Capture screen says when it is ready.</li>
-<li><b>Type the piece reference</b> in the <i>Piece</i> box at the top and press Enter (or pick it from the list if you have added
-    a file list). A <i>piece</i> is what you order from the archive, e.g. <b>ABC 12/345</b>; the documents inside it are its items.</li>
+<li>PageTurner opens on <b>Home</b>. Press <b>Take photos</b>, type the reference of the piece and press <b>Next</b>. A <i>piece</i> is what you order from the archive,
+    e.g. <b>ABC 12/345</b>; the documents inside it are its items. To go on with one you started before, pick it from the list, or press <b>Carry on</b> on Home.</li>
+<li><b>Connect the phone</b> with the USB cable, unlock it and open the camera app. The banner on the Take photos screen says when it is ready.</li>
+<li>For the next piece, type its reference in the <i>Piece</i> box at the top and press Enter (or pick it from the list if you have added
+    a file list), or go back to Home.</li>
 <li>Optional: <b>add a word list</b>, the names and words to look for on every page, and <b>a file list</b>, the pieces to pick from in the <i>Piece</i> box.
     Both are under <b>Word list and file list</b> in the settings menu at the top right: see <a href='#lists'>Word list and file list</a>.</li>
 <li>In the bar under the pictures choose <b>Auto</b> (a photo is taken by itself) or <b>Space</b> (you press Space), and how
@@ -55,7 +57,7 @@ still the same page the outline turns <b style='color:{L['check'][0]}'>amber</b>
 was closed, its page is <b>red</b> and keeps its number, also after a restart. Plug the phone in and unlock it: the photos are then copied by themselves. Or press <b>Copy it again</b>, or for all of them <b>&middot;&middot;&middot; More</b>, <b>Copy photos not saved yet</b>.
 <b>Don't delete photos from the phone until <a href='#leaving'>Before you leave</a> says that all are saved.</b></p>
 <p><b>Closing.</b> If photos are still being copied, PageTurner asks whether to save them first. If you close anyway, they are copied the next time.</p>
-<p><b>Photos you already have</b>, from another camera or from before, can be added as new pages: <b>&middot;&middot;&middot; More</b> on the Capture screen, <b>Add photos from this computer&hellip;</b> They are copied; the files
+<p><b>Photos you already have</b>, from another camera or from before, can be added as new pages: <b>Add photos that are already on this computer</b> on Home, or <b>&middot;&middot;&middot; More</b> on the Take photos screen, <b>Add photos from this computer&hellip;</b> They are copied; the files
 themselves are not touched.</p>
 
 <a name='photos'></a><h2>Taking better photos</h2>
@@ -71,7 +73,7 @@ another colour: dark under white paper, light under brown or blue.</li>
 </ul>
 <p>Ask the reading room staff first what is allowed, and never force a page that is bound or fastened.</p>
 
-<a name='capture'></a><h2>The Capture screen</h2>
+<a name='capture'></a><h2>The Take photos screen</h2>
 <table>
 <tr><td><b>Live camera</b></td><td>What the phone sees now. The outline is green when the whole page is in view, red when part is cut
 off (follow the arrow). The line underneath is about the live picture only: {_tag('ok', 'STILL')} or moving, whether the light is
@@ -122,7 +124,7 @@ Colour is always shown with a sign and a word.</p>
 <tr><td>{_tag('problem', 'The photo is still only on the phone')}</td><td>It couldn't be copied. Check the cable and press <b>Copy it again</b>: see <a href='#lost'>Photos that are still on the phone</a>.</td></tr>
 <tr><td>{_tag('check', 'Blurry')}</td><td>The text looks soft. Hold still (or check the focus) and retake &mdash; or keep it if it reads fine.</td></tr>
 <tr><td>{_tag('check', 'Same as the page before?')}</td><td>Did the page turn? Retake, or keep it if it really is a new page.</td></tr>
-<tr><td>{_tag('check', 'Edges not found')}</td><td>The whole photo was kept. Use <b>Crop</b> in Review to set the corners. If it happens often,
+<tr><td>{_tag('check', 'Edges not found')}</td><td>The whole photo was kept. Use <b>Crop</b> in Check photos to set the corners. If it happens often,
 slide <a href='#photos'>plain paper of another colour</a> under the page.</td></tr>
 <tr><td>{_tag('check', 'Two pages?')}</td><td>One page was expected, but the photo looks like two. <a href='#two'>Split it</a>, or keep it.</td></tr>
 <tr><td>{_tag('check', '30% text read')}</td><td>Most of the writing couldn't be read. Look at the red outlines on the photo; retake if
@@ -138,13 +140,13 @@ and the edge of the book are not counted. Below 50% the page is marked amber to 
 and <b style='color:{L['hit'][0]}'>green</b> boxes (always shown, drawn strongest) are word-list matches. The match you jumped to
 from a pill is outlined in yellow.</p>
 <p><b>Which words are these?</b> Select words in the page text and they are marked in <b style='color:{theme.PICK_C}'>purple</b> on the photo. It works the
-other way too: in Review and in the big view, click a line on the photo, or drag over some words, and they are selected in the text (in the deep read, where there is one), ready to copy. When you have zoomed
+other way too: in Check photos and in the big view, click a line on the photo, or drag over some words, and they are selected in the text (in the deep read, where there is one), ready to copy. When you have zoomed
 in, dragging moves the photo: hold Shift to select. Where a word is within its line is worked out from the length of the line, so it can be a little off. The deep read does not know exactly where its lines are: where the fast
 reader did not see the same words, the mark is only roughly right.</p>
 <p><b>Writing that shows through the paper.</b> On thin paper the reader also picks up the writing on the back, which is backwards. When an area reads well only once it
 is flipped, it is left out: it is not outlined, not deep read and does not lower the % read. Hover over the % read to see how many areas were left out. Very faint scraps
 on the same page are left out too, so now and then real writing can be missed. If so, use <b>Read area</b>.</p>
-<p><b>Read area.</b> To have a part of a page read that was missed, press <b>Read area</b> above the photo in Review (or its sign in the big view) and drag a box round the
+<p><b>Read area.</b> To have a part of a page read that was missed, press <b>Read area</b> above the photo in Check photos (or its sign in the big view) and drag a box round the
 writing. The deep reader reads it next, also when the deep read is switched off, and the text is put in its place in the page text. Areas you choose are kept when the page's text
 is read again, but not when the page is cropped again or retaken.</p>
 <p>Text is read in the background, a page at a time, without slowing the camera. If the reader ever stops, it is restarted and
@@ -170,11 +172,11 @@ photographed first. It can find word-list terms there too; the pop-up names the 
 rather it only did the open piece.</p>
 <p><b>Possible matches.</b> A {_tag('maybe', '? Maybe')} match is a word close to a term on your list (a letter or two
 different, or without its context words). The deep read always re-reads the lines these are on. If it finds the word itself,
-it counts as a match and you are not asked; otherwise hover over the word to see what it made of it. In Review, a line above the page text asks about each one (it is only there when there is something to decide): <b>Match</b> makes it a definite
-match (green, and counted in Analysis, the CSV files and the PDF summary), <b>Not a match</b> removes it from the page, and
+it counts as a match and you are not asked; otherwise hover over the word to see what it made of it. In Check photos, a line above the page text asks about each one (it is only there when there is something to decide): <b>Match</b> makes it a definite
+match (green, and counted in Search the text, the CSV files and the PDF summary), <b>Not a match</b> removes it from the page, and
 <b>Undo</b> puts it back. The arrows go to the possible match before or after it, also on other pages. Click a ? pill to pick which word; the <b>Maybe</b> filter above the pages lists the pages still to
 decide. Your decisions are kept if the page is re-cropped, read again or retaken.</p>
-<p><b>How far reading has got.</b> Two bars at the bottom right of Capture, above the to-retake and to-check counts, show
+<p><b>How far reading has got.</b> Two bars at the bottom right of Take photos, above the to-retake and to-check counts, show
 how many pages each reader has finished and roughly how long is left, e.g. <i>Deep read: 63/126 (approx 4hr 30min)</i>. Under the photo, a line says where that page is in the queue (for example &ldquo;&#9670; 6th in line &middot; about
 5 min&rdquo; for the deep read). <b>Priority read</b> beside it moves that page to the front of the deep-read
 queue. A page already being read pauses after the area it is on and carries on afterwards. The times are estimates. They
@@ -188,7 +190,7 @@ a loading bar shows in its place. You can carry on working meanwhile.</p>
 <p>The deep read's text takes the place of what the fast reader made of the same part of the page. It has a grey background and begins with &#9670;. <b>Hover over it</b> to see
 what the fast reader made of the same part, as the deep read can be the one that is wrong. A line of the fast reader with a match or a search result that the deep read does not have
 is shown as well, in [brackets]. Copying and saving the text give the same. Matches it finds are in the pills (&#9670; =
-found only by the deep read), on the photo, and in Analysis. <b>When it finds a word-list term the fast reader missed, a small
+found only by the deep read), on the photo, and in Search the text. <b>When it finds a word-list term the fast reader missed, a small
 window pops up</b> listing the page; press Show to see it. It doesn't take the keyboard, so you can keep capturing. This model
 can guess plausibly but wrongly (e.g. a place name), so always check a deep-read find against the photo.</p>
 <p><b>Made-up text.</b> Where the writing is too small, too faint or upside down, this kind of reader does not stop: it writes something
@@ -216,10 +218,10 @@ a copy of your pages, so check first that the archive's rules allow it.</p>
 the page gets a <i>Text corrected</i> tag.</p>
 <p>What the reader read is kept, so nothing is lost: <b>Undo</b> takes back the last change, and <b>Put back what was read</b>, then Save, takes back all of them on that page. If the
 page is read again, your corrections are put on the same lines. Any that no longer fit are listed under the text, never put in the wrong place.</p>
-<p><b>Unread</b> in Review lists the pages with much text that could not be read. When you have done what you can with one, press
+<p><b>Unread</b> in Check photos lists the pages with much text that could not be read. When you have done what you can with one, press
 <b>Save as final</b> below the text: it leaves that list, and what could not be read stays marked on the photo.</p>
 
-<a name='review'></a><h2>Review</h2>
+<a name='review'></a><h2>Check photos</h2>
 <p>Look at any page closely: scroll to zoom, drag to move, double-click to zoom in and out. Which page it is, is in the corner of the photo. The row above it
 is about <b>all pieces</b> together: how many pages there are, how many have been read and deep read, and how many are to retake, to check, may have a match or have one.
 Press one of those numbers to see the pieces they are in and go to one. Under the photo are the page's
@@ -238,7 +240,7 @@ automatic reading is switched off. If the deep read is on, or the page had been 
 without changing it: More, <b>Read the text again</b>.</p>
 
 <a name='notes'></a><h2>Notes, tags and pins</h2>
-<p>Beside <b>Page text</b> (in Review and the big page viewer) is a <b>Notes</b> tab. Type a note and tags (separated by commas);
+<p>Beside <b>Page text</b> (in Check photos and the big page viewer) is a <b>Notes</b> tab. Type a note and tags (separated by commas);
 they save by themselves. As you type a tag, ones you have used before in any piece are suggested. A &#9998; on the page's picture shows it has a note or pins.</p>
 <p><b>Markdown.</b> A note is shown formatted; click it to edit what you typed. Press the button in the corner of the box for buttons that make words bold or italic
 (Ctrl+B, Ctrl+I) or a link (Ctrl+K), and lines into a heading or a list; press again to undo that. Or type it: <b># </b> for a heading, <b>**bold**</b>, <i>*italic*</i>,
@@ -248,12 +250,12 @@ you typed it. The PDF, notes.csv and Search have the text as typed.</p>
 <p><b>Pins:</b> press <b>Add pin</b>, then click the photo. Write what it marks in the list; drag the marker to move it. Pins stay
 on the same spot of the photo when the page is re-cropped or rotated. After a retake you are asked to check them.</p>
 <p>Notes stay with the page through retake, rotate, and cropping again. Discarding a page takes them with it, and Undo brings
-them back. They are searched by Analysis and listed in <b>notes.csv</b>. To put them in the PDF, turn that on in Settings.</p>
+them back. <b>Search the text</b> looks through them too, and they are listed in <b>notes.csv</b>. To put them in the PDF, turn that on in Settings.</p>
 
 <a name='find'></a><h2>Find and highlight</h2>
 <p>The <b>highlight</b> button (a pen; key <b>H</b>) has three settings: <b>all</b> (text read, not read, and matches), <b>matches</b> only, and
 <b>none</b> (just the photo).</p>
-<p><b>Find</b> (Ctrl+F in Capture, Review and the big viewer, or the magnifying glass in the corner of the text) outlines every hit on the photo and in the text, shows &ldquo;3 of 7&rdquo;,
+<p><b>Find</b> (Ctrl+F in Take photos, Check photos and the big viewer, or the magnifying glass in the corner of the text) outlines every hit on the photo and in the text, shows &ldquo;3 of 7&rdquo;,
 and steps through them with the arrows or Enter, across the whole piece or one page. The <b>&middot;&middot;&middot;</b> button beside it chooses this page or the whole piece, and similar spellings or exactly what you type. The big viewer starts with the page you opened. <b>Similar spellings</b> also finds words read with
 small mistakes or that sound alike (Smith / Smyth); turn it off for exact words only.</p>
 <p><b>New words:</b> select a word in the page text and right-click. <i>Highlight on this piece</i> marks it on every page of the
@@ -262,13 +264,13 @@ piece; <i>Add to the word list</i> also writes it into your CSV (close it in Exc
 <a name='items'></a><h2>Items and covers</h2>
 <p>A piece often holds several items, such as monthly diaries. On an item's first page press <b>Start item here</b> (Notes tab,
 right-click on the page, or key <b>I</b>). The title then shows on that page, you can filter the pages by item, and the PDF gets
-a bookmark for each. When a page <i>looks</i> like a cover, Review asks &ldquo;Looks like a cover. Start a new item here?&rdquo;
+a bookmark for each. When a page <i>looks</i> like a cover, you are asked in Check photos: &ldquo;Looks like a cover. Start a new item here?&rdquo;
 It is only a guess: answer <b>Yes</b> or <b>Not a cover</b>.</p>
 
 <a name='loose'></a><h2>Loose sheets and cropping</h2>
 <p>A page is only straightened (perspective corrected) when its edges are clearly found. Otherwise it is cropped loosely or left
 whole. Where one side of the outline looks like a fold rather than the paper's edge, everything beyond it is kept.
-Thin or see-through paper can still be cropped wrongly: the photo is kept, so use <b>Crop</b> in Review. From the &#9881; menu, <b>This piece&hellip;</b> sets, for the current piece only: <b>Loose
+Thin or see-through paper can still be cropped wrongly: the photo is kept, so use <b>Crop</b> in Check photos. From the &#9881; menu, <b>This piece&hellip;</b> sets, for the current piece only: <b>Loose
 sheets</b> (no cut-off, edge or ragged warnings; real problems still pause), how to crop, and warnings that are fine for the whole piece.</p>
 <p><b>One sheet of an open file.</b> Turn on <b>In an open file, crop to the one sheet with the writing on it</b> in Settings (a
 40 MB download the first time; it runs on this computer). Once a page has been read, the papers turned over above it are left out, and
@@ -281,9 +283,9 @@ they all slope the same way). This can be turned off in Settings. Corners you se
 <p>To crop all pages again from the photos as they were taken, see <a href='#update'>Cropping and reading again</a>.</p>
 
 <a name='two'></a><h2>Two pages in one photo</h2>
-<p>When every photo shows two pages, choose <b>2 L/R</b> or <b>2 T/B</b> on the Capture screen and each is split as it is taken. If you forget, or only some do:</p>
+<p>When every photo shows two pages, choose <b>2 L/R</b> or <b>2 T/B</b> on the Take photos screen and each is split as it is taken. If you forget, or only some do:</p>
 <ul>
-<li><b>PageTurner tells you.</b> When a photo taken as one page turns out to hold two, it gets an amber warning, and Review asks. <b>Split it</b> cuts it where
+<li><b>PageTurner tells you.</b> When a photo taken as one page turns out to hold two, it gets an amber warning, and you are asked in Check photos. <b>Split it</b> cuts it where
 the pages meet; <b>Choose where&hellip;</b> lets you drag the line; <b>It is one page</b> stops it asking. To do all of them at once: the <b>&middot;&middot;&middot;</b> beside <b>Pages</b>, <b>Split pages that look
 like two&hellip;</b> Pages from before this was added are looked at when you open the piece.</li>
 <li><b>Or it splits them itself.</b> Choose <b>Split them for me</b> in Settings (Two pages in one photo). The page buttons then start with <b>1 or 2</b>: PageTurner
@@ -322,7 +324,7 @@ until all is done.</p>
 the number of <b>processor threads</b> there. <b>Hide</b> puts the window away; to see it again, choose <b>Crop and read again&hellip;</b> in the settings menu and there, while pages are being read, <b>See progress</b>.
 While pages are being read you can choose more: they are added to those waiting, so there is no need to stop it first.</p>
 
-<a name='analysis'></a><h2>Analysis</h2>
+<a name='analysis'></a><h2>Search the text</h2>
 <table>
 <tr><td><b>Search</b></td><td>Find a name, number or word in the text (Ctrl+F). <i>Similar spellings</i> also finds words read with
 small mistakes or that sound alike (Smith / Smyth). <i>All pieces</i> searches everything in the save folder.
@@ -351,7 +353,7 @@ together, and your tags. Click one to see every mention.</td></tr>
 </table>
 <p>Every page in these lists has <b>Copy text</b>, <b>Tag&hellip;</b>, <b>Cite</b> and <b>Add to findings&hellip;</b> under it.</p>
 <p>Click a page picture or name to open it big, with its text beside it. Use <b>Previous</b> / <b>Next</b> (or &larr; &rarr;) to move
-through the list, and <b>Open in Review</b> to fix it.</p>
+through the list, and <b>Open in Check photos</b> to fix it.</p>
 
 <h3>Entities</h3>
 <p>Names are looked for in the background when nothing is waiting to be read, about a second a page. A small language model finds
@@ -381,12 +383,12 @@ both Apulia; at <i>Wider region</i>, both are Southern Europe. Today's borders a
 Yugoslavia at <i>Wider region</i>. Dates go from <i>same day</i>
 to within a week, a month, 3 months and a year. This is the time between them, not the calendar: at <i>within a month</i>, 20 December
 1944 and 5 January 1945 go together, and no group covers more than a month. The dates it covers are its name.</li>
-<li><b>By</b>: what counts as one document: pieces, the items you marked in Review, or single pages.</li>
+<li><b>By</b>: what counts as one document: pieces, the items you marked in Check photos, or single pages.</li>
 <li><b>Joined to each other</b>: a thicker line means more pages with both names on them.</li>
 <li><b>Only names in 2 or more documents</b>: untick it to see names that join nothing. Your tags always show, even in one document.</li>
 </ul>
 <h3>Translation</h3>
-<p>Translate a page where you read it, in the <b>Translation</b> tab beside its text in Review, or here with the two languages side by side. In Settings, Entities and
+<p>Translate a page where you read it, in the <b>Translation</b> tab beside its text in Check photos, or here with the two languages side by side. In Settings, Entities and
 translation, you can have French and German pages translated <b>by themselves</b>, in the background, once they have been read and deep read.</p>
 <p>French and German are translated <b>on this computer</b>, after one download (about 225 MB). For other languages, add a <b>DeepL</b>
 key in Settings, Entities and translation. DeepL is a website with a free allowance: when you press <b>Send to DeepL</b>, <b>the
@@ -395,7 +397,7 @@ Misread words give odd translations, so check anything you rely on. If you then 
 say <i>changed since</i>, and translating again does (or sends) only those.</p>
 
 <a name='findings'></a><h2>Findings</h2>
-<p>The last tab of Analysis is for what you find out, from these pages or from anywhere else. <b>Find in findings</b> looks through all of it. Each <b>subject</b> is a person, place, organisation,
+<p>The last tab of Search the text is for what you find out, from these pages or from anywhere else. <b>Find in findings</b> looks through all of it. Each <b>subject</b> is a person, place, organisation,
 period, tag or anything you like. Press <b>New subject</b>, or right-click a name in Entities and choose <b>Write up findings on this</b>.</p>
 <ul>
 <li><b>Write-up:</b> what you know, in your own words. Click it to edit; you can use <a href='#notes'>Markdown</a>. It saves by itself.</li>
@@ -406,7 +408,7 @@ see the page, or a tag for the other pages and subjects that have it.</li>
 <li><b>Not used yet:</b> once the subject is linked to a name found on the pages, or to a tag, this lists the pages that mention it and are not in your findings.
 Press <b>Leave out</b> for one that does not matter. Names are found automatically and some are missed, so an empty list does not mean there is nothing more.</li>
 </ul>
-<p><b>Adding a finding.</b> Press <b>Add to findings</b> beside a page's text, or under a page in any list in Analysis. Select words in the text first to quote them. The
+<p><b>Adding a finding.</b> Press <b>Add to findings</b> beside a page's text, or under a page in any list in Search the text. Select words in the text first to quote them. The
 reference is filled in, and the date if there is one: check it against the photo, which you can still open while the window is there. For a book, or a
 file that is not in PageTurner, press <b>Add finding</b> in the tab and type the source.</p>
 <p>The <b>&middot;&middot;&middot;</b> button saves the table for Excel, opens the folder with the copies to read, or deletes the subject. A copy (<b>.md</b>) opens
@@ -475,7 +477,7 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 
 <a name='keys'></a><h2>Keys</h2>
 <table>
-<tr><td colspan='2'>Those for a page or the camera work in Capture and Review, not in Analysis.</td></tr>
+<tr><td colspan='2'>Those for a page or the camera work in Take photos and Check photos, not on Home or in Search the text.</td></tr>
 <tr><td><b>Space</b></td><td>Take a photo now / resume</td></tr>
 <tr><td><b>P</b></td><td>Pause or resume</td></tr>
 <tr><td><b>R</b></td><td>Retake the selected page (again to cancel)</td></tr>
@@ -483,14 +485,15 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 <tr><td><b>Delete</b></td><td>Discard the selected page (can be undone)</td></tr>
 <tr><td><b>N</b></td><td>Go to the next page that needs attention</td></tr>
 <tr><td><b>&larr; &rarr;</b></td><td>Previous / next page</td></tr>
-<tr><td><b>Ctrl+1, 2, 3</b></td><td>Capture, Review, Analysis</td></tr>
-<tr><td><b>Ctrl+F</b></td><td>Find in Capture, Review or the big viewer, in this help and in Settings; in Analysis, search</td></tr>
+<tr><td><b>Ctrl+0</b></td><td>Home</td></tr>
+<tr><td><b>Ctrl+1, 2, 3</b></td><td>Take photos, Check photos, Search the text</td></tr>
+<tr><td><b>Ctrl+F</b></td><td>Find in Take photos, Check photos or the big viewer, in this help and in Settings; in Search the text, search</td></tr>
 <tr><td><b>H</b></td><td>Highlight: all / matches / none</td></tr>
 <tr><td><b>I</b></td><td>Start an item on this page</td></tr>
 <tr><td><b>Ctrl+E</b></td><td>Export PDF</td></tr>
 <tr><td><b>Ctrl+S</b>, <b>Esc</b></td><td>While correcting the text: save, or leave it as it was</td></tr>
 <tr><td><b>Tab</b></td><td>To the next button or box; a yellow edge shows where you are</td></tr>
-<tr><td><b>Ctrl+Shift+C</b></td><td>Copy a citation for the page (or the pages selected in Review), like <b>Cite</b> under a page in Analysis, e.g. &ldquo;TNA, ABC 12/345,
+<tr><td><b>Ctrl+Shift+C</b></td><td>Copy a citation for the page (or the pages selected in Check photos), like <b>Cite</b> under a page in Search the text, e.g. &ldquo;TNA, ABC 12/345,
 War Diary, images 4&ndash;6&rdquo;. Type the reference with its slash (WO 170/692) once, or load a file list, so
 it is quoted properly. The numbers are PageTurner's image numbers, not folio numbers on the documents. Set the
 archive name and layout in Settings.</td></tr>
@@ -564,7 +567,7 @@ overwritten.</p>
 <a name='trouble'></a><h2>If something goes wrong</h2>
 <table>
 <tr><td><b>Phone not connected</b></td><td>Check the cable, unlock the phone, and tap <i>Allow</i> on the USB debugging question.
-The Capture screen shows whether it is connected; press the big button there to check again.</td></tr>
+The Take photos screen shows whether it is connected; press the big button there to check again.</td></tr>
 <tr><td><b>No photos in Auto</b></td><td>Hold the page still until the outline is green. If the live line says the page is cut off,
 the camera waits for the whole page &mdash; move the page or the phone. Or press Space to take one anyway.</td></tr>
 <tr><td><b>It paused by itself</b></td><td>Either a page needs you (it says which), or the camera took no photo three times in a row. Then check that the camera app
@@ -576,7 +579,7 @@ the page.</td></tr>
 unread pages are read then.</td></tr>
 <tr><td><b>Low % read</b></td><td>Look at the red outlines: blurry, in shadow or very faint writing reads badly. More even light
 and holding still help; handwriting is often hard to read whatever you do. For faint or stained pages, try
-<b>Image</b> in Review.</td></tr>
+<b>Image</b> in Check photos.</td></tr>
 <tr><td><b>The text is wrong</b></td><td><a href='#correct'>Correct it</a>.</td></tr>
 <tr><td><b>&ldquo;Something went wrong&rdquo;</b></td><td>PageTurner carries on where it can. What happened is written in a log: <b>Show the log of errors</b>, at the bottom of this window
 (<i>pageturner.log</i> in <code>%LOCALAPPDATA%\\PageTurner</code>). It holds error messages and file names, not the text of your pages, and is not sent

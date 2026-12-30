@@ -2,14 +2,14 @@
 import re
 
 from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout,
+from PySide6.QtGui import QCursor, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QComboBox, QCompleter, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
 from pageturner.findings import KINDS
 from pageturner.pages import half, ranges
-from pageturner.settings import VERSION, save_cfg
+from pageturner.settings import VERSION, safe_prefix, save_cfg
 from pageturner.ui import icons, theme
 from pageturner.ui.guide import Guide
 from pageturner.ui.help_dialog import HelpDialog
@@ -23,6 +23,7 @@ from pageturner.ui.widgets.notes_panel import ask_item
 from pageturner.ui.widgets.toast import Toast
 from pageturner.ui.widgets.work_signs import WorkSigns
 from pageturner.ui.workspaces import WORKSPACES
+from pageturner.ui.workspaces.home import ANALYSIS, HOME
 
 
 def in_order(path):
@@ -78,7 +79,7 @@ class MainWindow(QMainWindow):
         name.setStyleSheet("font-size: 16pt; font-weight: 800;")
         hl.addWidget(name)
         hl.addSpacing(16)
-        bl = QLabel("Piece")
+        self.book_label = bl = QLabel("Piece")
         bl.setObjectName("bookLabel")
         hl.addWidget(bl)
         self.book = PieceBox()
@@ -92,7 +93,7 @@ class MainWindow(QMainWindow):
                              "Pages are saved as REFERENCE_0001.jpg in a folder of the same name.")
         self.book.lineEdit().returnPressed.connect(self._book_entered)
         self.book.activated.connect(self._book_picked)
-        self.book.lineEdit().editingFinished.connect(self._book_entered)
+        self.book.lineEdit().editingFinished.connect(self._book_left)
         # long labels (reference + title): always show the start (e.g. "ABC 12..."), in the box and in the list
         self.book.view().setTextElideMode(Qt.TextElideMode.ElideRight)
         self.book.currentIndexChanged.connect(lambda _i: self._book_to_start())
@@ -106,13 +107,17 @@ class MainWindow(QMainWindow):
         self.workspaces = []
         self.stack = QStackedWidget()
         for i, cls in enumerate(WORKSPACES):
-            b = QPushButton(cls.title)
+            b = QPushButton(cls.label)
             b.setObjectName("tab")
             b.setCheckable(True)
             b.setToolTip(cls.tooltip)
             self.tabs.addButton(b, i)
-            hl.addWidget(b)
-        self.tabs.idClicked.connect(self.show_workspace)
+            hl.insertWidget(hl.indexOf(self.tabs.button(0)), b) if i == HOME else hl.addWidget(b)
+        self.tabs.idClicked.connect(lambda i: self.show_home() if i == HOME else self.show_workspace(i))
+        for w in (bl, self.book):                   # not on Home, which asks for the piece itself; the tabs stay where they are
+            keeps = w.sizePolicy()
+            keeps.setRetainSizeWhenHidden(True)
+            w.setSizePolicy(keeps)
         hl.addStretch(1)
         self._last_step = None
         self.busy_lbl = QLabel()
@@ -186,6 +191,12 @@ class MainWindow(QMainWindow):
             return
         self.workspaces[self.current].deactivated()
         self.current = i
+        if i != HOME:
+            self.ctl.cfg["last_screen"] = i       # saved with the next change, or on closing
+        if i == HOME and self.book.lineEdit().hasFocus():
+            self._show_book()                     # a reference that is only half typed is not a piece
+        for w in (self.book_label, self.book):
+            w.setVisible(i != HOME)
         self.ctl.follow_latest = i == 0           # Capture follows new pages; Review/Analysis stay where you are
         if i == 0 and self.ctl.missed_latest and self.ctl.pages:
             self.ctl.missed_latest = False
@@ -195,6 +206,13 @@ class MainWindow(QMainWindow):
         self.workspaces[i].activated()
         if self._last_step:
             self._step(self._last_step)
+        elif i == HOME:
+            self.banner.hide()
+
+    def show_home(self):
+        if self.current == HOME:
+            self.workspaces[HOME].back()          # from choosing a piece to choosing what to do
+        self.show_workspace(HOME)
 
     def open_page(self, keys, index, focus=-1, follow=False, extra=None):
         """The big page viewer: photo and text side by side, moving through `keys` [(piece, page)]."""
@@ -267,13 +285,22 @@ class MainWindow(QMainWindow):
         self.book.lineEdit().selectAll()
         self.toast.show_message("Type the piece's reference, then press Enter")
 
+    def _show_book(self):
+        """The box always says which piece is open, however it was opened: as it is in the file list, or else as it was typed."""
+        prefix = self.ctl.eng.prefix
+        i = next((i for i in range(self.book.count()) if safe_prefix(self.book.itemData(i) or "").lower() == prefix.lower()), -1) if prefix else -1
+        was = self.book.blockSignals(True)
+        self.book.setCurrentIndex(i)
+        self.book.setEditText(self.book.itemText(i) if i >= 0 else prefix)
+        self.book.blockSignals(was)
+
     def _book_to_start(self):
         """Scroll the piece box back to the beginning of its text (Qt leaves it at the end, hiding the reference)."""
         def go():
             le = self.book.lineEdit()
             if not (le.hasFocus() and le.isModified()):      # never while the person is typing in it
                 le.setCursorPosition(0)
-        QTimer.singleShot(0, go)
+        QTimer.singleShot(0, self, go)
 
     def _fill_books(self):
         cur = self.book.currentText()
@@ -281,7 +308,7 @@ class MainWindow(QMainWindow):
         self.book.clear()
         for label, ref in self.ctl.file_entries():
             self.book.addItem(label, ref)
-        self.book.setEditText(self.ctl.eng.prefix or cur)
+        self._show_book() if self.ctl.eng.prefix else self.book.setEditText(cur)
         comp = QCompleter([self.book.itemText(i) for i in range(self.book.count())], self.book)
         comp.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         comp.setFilterMode(Qt.MatchFlag.MatchContains)
@@ -296,6 +323,14 @@ class MainWindow(QMainWindow):
         if ref:
             self.ctl.set_book(ref)
 
+    def _book_left(self):
+        """What was typed counts when you go on to something else, but not on the way Home, where the piece is asked for."""
+        self._show_book() if self._pressing_home() else self._book_entered()
+
+    def _pressing_home(self):
+        b = self.tabs.button(HOME)
+        return bool(QApplication.mouseButtons()) and b.rect().contains(b.mapFromGlobal(QCursor.pos()))
+
     def _book_picked(self, i):
         ref = self.book.itemData(i)
         if ref:
@@ -303,8 +338,7 @@ class MainWindow(QMainWindow):
             self.setFocus()
 
     def _book_changed(self, prefix):
-        if self.book.findText(self.book.currentText()) < 0:      # keep a picked file-list label as it is
-            self.book.setEditText(prefix)
+        self._show_book()
         if self.book.lineEdit().hasFocus():
             self.setFocus()
         self._book_to_start()             # done typing: Space, P, R... now work at once instead of typing into the box
@@ -320,7 +354,7 @@ class MainWindow(QMainWindow):
         self._last_step = s
         k, level = s["key"], s["level"]
         # outside Capture the banner is about photos being taken while you look at other things: nothing about the phone
-        self.banner.setVisible(self.current == 0 or k == "no_book" or (ctl.eng.running and k not in ("phone", "camera")))
+        self.banner.setVisible(self.current == 0 or (k == "no_book" and self.current != HOME) or (ctl.eng.running and k not in ("phone", "camera")))
         acts = []
         if k == "problem":
             n = s["page"]
@@ -379,7 +413,7 @@ class MainWindow(QMainWindow):
         first = self.ctl.eng.counter
         last = first + len(files) * (1 + two) - 1
         if QMessageBox.question(self, "Add photos", f"Add {len(files)} photo{'s' if len(files) != 1 else ''} to {self.ctl.eng.prefix} as page{'s' if last > first else ''} "
-                                f"{ranges(range(first, last + 1))}, in the order of their names?\n\n" + ("Each is split into two pages, as chosen on the Capture screen. " if two else "")
+                                f"{ranges(range(first, last + 1))}, in the order of their names?\n\n" + ("Each is split into two pages, as chosen on the Take photos screen. " if two else "")
                                 + "They are cropped, checked and read like any other page. The files themselves are left as they are.") == QMessageBox.StandardButton.Yes:
             self.ctl.add_photos(files)
 
@@ -449,7 +483,9 @@ class MainWindow(QMainWindow):
     def _delete(self):
         """Delete removes the selected pin when you are working with pins, otherwise discards the page. In Analysis no page is chosen: there
         it is only for the list of findings."""
-        if self.current == 2:
+        if self.current == HOME:
+            return
+        if self.current == ANALYSIS:
             self.workspace("Analysis").delete_key()
             return
         if self.current == 1:
@@ -468,15 +504,20 @@ class MainWindow(QMainWindow):
         ctl = self.ctl
 
         def key(seq, fn, typing_ok=False, page=False):
-            """page: it does something to the page chosen in Capture and Review, which cannot be seen in Analysis: there it does nothing."""
+            """page: it does something to the page chosen in Capture and Review, which cannot be seen in Analysis and Home: there it does nothing."""
             if page:
-                fn = (lambda act: lambda: act() if self.current != 2 else None)(fn)
+                fn = (lambda act: lambda: act() if self.current not in (ANALYSIS, HOME) else None)(fn)
             sc = QShortcut(QKeySequence(seq), self)
             sc.setContext(Qt.ShortcutContext.WindowShortcut)
             sc.setAutoRepeat(seq in ("Left", "Right"))            # Space or Del held a moment too long must not do it again
             sc.activated.connect(lambda: None if (not typing_ok and self._typing()) else fn())
 
         def space():
+            if self.current in (ANALYSIS, HOME):                  # no photos are taken there: it presses the button the keyboard is on
+                w = QApplication.focusWidget()
+                if isinstance(w, QAbstractButton):
+                    w.click()
+                return
             s = ctl.compute_step()["key"]
             if s == "paused":
                 ctl.resume()
@@ -484,7 +525,7 @@ class MainWindow(QMainWindow):
                 ctl.primary()
             else:
                 ctl.take_photo()
-        key("Space", space, page=True)
+        key("Space", space)
         key("P", lambda: ctl.toggle_pause() if ctl.eng.running else ctl.start_capture(), page=True)
         key("R", lambda: (ctl.eng.cancel_retake(), ctl._emit_step(force=True)) if ctl.eng.retake and not ctl.problem
             else ctl.retake(ctl.problem or ctl.sel), page=True)
@@ -499,8 +540,9 @@ class MainWindow(QMainWindow):
         key("Ctrl+Shift+C", self.copy_citation, typing_ok=True)
         key("Ctrl+E", ctl.export, typing_ok=True)
         key("F1", self.quick_start, typing_ok=True)
-        key("Escape", lambda: (self.setFocus(), self.workspace("Review").view.draw_area(False), self.workspace("Review").cancel_crop() if self.workspace("Review").cropping else None), typing_ok=True)
-        for i in range(len(self.workspaces)):
+        key("Escape", lambda: self.workspaces[HOME].back() if self.current == HOME else (self.setFocus(), self.workspace("Review").view.draw_area(False), self.workspace("Review").cancel_crop() if self.workspace("Review").cropping else None), typing_ok=True)
+        key("Ctrl+0", self.show_home, typing_ok=True)
+        for i in range(HOME):
             key(f"Ctrl+{i + 1}", lambda i=i: self.show_workspace(i), typing_ok=True)
 
     # ------------------------------------------------------------ closing

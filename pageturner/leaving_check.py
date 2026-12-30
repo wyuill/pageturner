@@ -73,7 +73,7 @@ def check(base, backup, prefix, red=(), unread=(), numbers=(), amber=(), waiting
             left.setdefault(s.prefix, set()).update(s.pages)
         if left:
             out.append(("problem", "Taken, but not saved on this computer yet: " + "; ".join(f"{p} page(s) {ranges(ns)}" for p, ns in sorted(left.items()))
-                        + ". Connect the phone and choose Copy photos not saved yet, in Capture under \u2026 (More). Don't delete them from the phone."))
+                        + ". Connect the phone and choose Copy photos not saved yet, in Take photos under \u2026 (More). Don't delete them from the phone."))
     if not backup:
         out.append(("problem", "No backup folder is set, so these photos exist in one place only. Choose one in Settings."))
     elif not Path(backup).exists():

@@ -90,7 +90,7 @@ class TwoPages:
                     self.ev.put({"type": "match", "prefix": prefix, "n": n, "fresh": False})
             if found:
                 self.ev.put({"type": "info", "level": "check", "text": f"{found} page{'s' if found != 1 else ''} of this piece may be two pages in "
-                             "one photo. See To check in Review, or Split pages that look like two in the \u2026 menu there."})
+                             "one photo. See To check in Check photos, or Split pages that look like two in the \u2026 menu there."})
         threading.Thread(target=go, daemon=True, name="two").start()
 
     def suggested(self):

@@ -13,7 +13,7 @@ SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Sett
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
                 "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "side_split", "live_ratio", "deepl_agreed",
-                "deep_read_speeds", "deep_read_graphics", "deep_read_share", "ocr_seconds", "timeline_split")
+                "deep_read_speeds", "deep_read_graphics", "deep_read_share", "ocr_seconds", "timeline_split", "recent", "last_screen", "had_pages")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device
@@ -25,6 +25,9 @@ DEFAULTS = {
     "base_dir": str(Path.home() / "PageTurner/output"),
     "backup_dir": "",
     "last_prefix": "",
+    "recent": [],                  # the pieces opened, the last one first (see recent.py)
+    "had_pages": False,            # there have been pages in the save folder: if it is gone, say so (see recent.lost)
+    "last_screen": 0,              # where "Carry on" on the Home screen goes: 0 = Take photos, 1 = Check photos, 2 = Search the text
     "poll_seconds": 0.10,
     "motion_threshold": 8.0,       # mean pixel change that counts as "page moved"
     "still_threshold": 1.5,        # below this the picture counts as still

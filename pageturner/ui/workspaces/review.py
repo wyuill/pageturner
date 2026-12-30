@@ -23,7 +23,7 @@ from pageturner.ui.workspaces.base import Workspace
 
 
 class ReviewWorkspace(Workspace):
-    title = "Review"
+    title, label = "Review", "Check photos"
     tooltip = "Check pages closely, see why a page is flagged, fix crops and rotation, read the text"
 
     def __init__(self, ctl, main):

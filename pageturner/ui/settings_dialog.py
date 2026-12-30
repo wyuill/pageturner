@@ -205,7 +205,7 @@ class SettingsDialog(QDialog):
         two.setCurrentIndex(max(0, two.findData(c.get("two_pages", "warn"))))
         add(s, "two_pages", "Two pages in one photo", two,
             "For photos taken with 1 page chosen that turn out to show two, side by side or one above the other. <b>Warn me</b>: an amber warning, and in "
-            "Review a button to split it. <b>Split them for me</b>: a 1 or 2 button joins the page buttons on the Capture screen; pressing one of the "
+            "Check photos a button to split it. <b>Split them for me</b>: a 1 or 2 button joins the page buttons on the Take photos screen; pressing one of the "
             "others says it yourself. PageTurner sees it once the page has been read, and only if there is print on both pages, so it misses some.")
         check(s, "straighten", "Level the lines of writing",
               "Writing is often not square to its paper. Once the page has been read it is turned so that the lines are level.")
@@ -226,7 +226,7 @@ class SettingsDialog(QDialog):
         sh.setCurrentIndex(0 if c.get("shutter") != "tap" else 1)
         add(s, "shutter", "Take photos by", sh, "How PageTurner presses the shutter on the phone. To try another choice, save it first.")
         test = QPushButton("Try the shutter")
-        test.setToolTip("Take one photo on the phone, to see that it works. What happened is in Activity on the Capture screen.")
+        test.setToolTip("Take one photo on the phone, to see that it works. What happened is in Activity on the Take photos screen.")
         test.setAutoDefault(False)
         test.clicked.connect(ctl.test_shutter)
         s.lay.addWidget(test, 0, Qt.AlignmentFlag.AlignLeft)
@@ -387,15 +387,15 @@ class SettingsDialog(QDialog):
         # ---- Entities and translation
         s = section("Entities and translation")
         fn = check(s, "find_names", "Find people, places, organisations and dates in the background",
-                   "For Analysis: Entities, Network and searching by meaning. Runs on this computer, when it has nothing else to read.")
+                   "For Search the text: Entities, Network and searching by meaning. Runs on this computer, when it has nothing else to read.")
         fn.setChecked(bool(c.get("find_names", True)))
         when = Combo()
         for key, label in TRANSLATE:
             when.addItem(label, key)
         when.setCurrentIndex(max(0, when.findData(c.get("translate", "manual"))))
         add(s, "translate", "Translate French and German pages", when,
-            "Into English, on this computer (one download, about 225 MB). <b>When I ask</b>: with the button in Review, next to the page text, or in "
-            "Analysis. <b>By themselves</b>: in the background, once a page has been read and deep read, the open piece first.")
+            "Into English, on this computer (one download, about 225 MB). <b>When I ask</b>: with the button in Check photos, next to the page text, or in "
+            "Search the text. <b>By themselves</b>: in the background, once a page has been read and deep read, the open piece first.")
         self.deepl = QLineEdit()
         self.deepl.setEchoMode(QLineEdit.EchoMode.Password)
         self.had_key = bool(secret.load("deepl"))

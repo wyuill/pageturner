@@ -25,7 +25,7 @@ def apply_verdicts(m, verdicts):
                 removed.append(h["term"])
             continue
         if v == "yes" and h["strength"] == "MAYBE":
-            h = {**h, "strength": "HIT", "notes": "; ".join(x for x in (h["notes"], "accepted in Review") if x)}
+            h = {**h, "strength": "HIT", "notes": "; ".join(x for x in (h["notes"], "accepted by you") if x)}
         hits.append(h)
     status = "HIT" if any(h["strength"] == "HIT" for h in hits) else "MAYBE" if hits else "NONE"
     order = sorted(hits, key=lambda h: -RANK[h["strength"]])

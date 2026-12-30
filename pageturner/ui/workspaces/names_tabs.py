@@ -525,7 +525,7 @@ class NetworkTab(_NamesBase):
         self.docs = QComboBox()
         for label, data in (("Pieces", "piece"), ("Items in pieces", "item"), ("Pages", "page")):
             self.docs.addItem(label, data)
-        self.docs.setToolTip("What counts as one document. Items are the ones you marked in Review (e.g. each war diary in a piece).")
+        self.docs.setToolTip("What counts as one document. Items are the ones you marked in Check photos (e.g. each war diary in a piece).")
         self.mode = QComboBox()
         self.mode.addItem("Joined to documents", False)
         self.mode.addItem("Joined to each other", True)

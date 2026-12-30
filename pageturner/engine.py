@@ -24,6 +24,7 @@ import numpy as np
 from pageturner import backup
 from pageturner import geometry
 from pageturner import page_detect as pd
+from pageturner import recent
 from pageturner import rename_page
 from pageturner import sheets
 from pageturner import waiting
@@ -52,7 +53,7 @@ CHECK_TEXT = {
     "duplicate": "Looks the same as the last page - did the page turn? Retake or keep",
     "not_found": "Couldn't find the page edges - the whole photo was saved",
     "uneven": "The page outline is very ragged - check nothing is covering it",
-    "two_pages": "Looks like two pages in one photo - split it in Review, or keep it if it is one page",
+    "two_pages": "Looks like two pages in one photo - split it in Check photos, or keep it if it is one page",
 }
 
 
@@ -234,6 +235,7 @@ class Engine:
         self.ev.put({"type": "prefix", "prefix": self.prefix})
         if self.prefix:
             self.cfg["last_prefix"] = text
+            recent.opened(self.cfg, self.prefix)
             save_cfg(self.cfg)
             self.info(f"Piece {self.prefix}: next page is {self.counter} (saved in {self.folder()})")
         return self.prefix
@@ -1570,7 +1572,7 @@ class Engine:
         self._as_redetected(prefix, n, change)
         self.log(prefix, n, f"{prefix}_{n:04d}.jpg", "", "RECROPPED", "", "uncropped: no text where it was cropped", "", "")
         self.info(f"{self.named(prefix, n)}: no text where it was cropped, but there is some elsewhere on the photo, so the whole photo is used. "
-                  "Use Crop in Review to set the edges.", "check")
+                  "Use Crop in Check photos to set the edges.", "check")
 
     def _do_tidy(self, prefix, n, original, read):
         m = load_meta(self.cfg["base_dir"], prefix, n)

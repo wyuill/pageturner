@@ -67,6 +67,7 @@ def main():
     from pageturner.ui.controller import Controller
     from pageturner.ui.main_window import MainWindow
     from pageturner.ui.settings_dialog import SettingsDialog
+    from pageturner.ui.workspaces.home import HOME
     ocr.OcrService.start = engine.Engine.start = lambda _self: None           # nothing goes on by itself
     app = QApplication([])
     app.setStyle("Fusion")
@@ -140,6 +141,16 @@ def main():
         ctl.ev.put({"type": "phone", "connected": True, "camera": True})
         ctl.ev.put({"type": "dev_stats", "stats": (84, 28.0, 57)})
         ctl._pump()
+    home = win.workspaces[HOME]
+    home._looked([{"prefix": ctl.eng.prefix, "pages": 5, "thumb": None}])      # as it is once there are some
+    win.show_home()
+    home.look = lambda: None
+    home._pages = lambda _p: 5
+    home._carry_on_words()
+    settle()
+    home._looked([{"prefix": ctl.eng.prefix, "pages": 5, "thumb": None}])
+    save("app-0-home.png", win, [(home.photos, "top"), (home.check, "top"), (home.search, "top"), (home.carry_on, "top"), (home.add, "left")])
+    win.show_workspace(0)
     camera(0)
     ctl._emit_step(force=True)
     settle()

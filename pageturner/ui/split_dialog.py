@@ -87,7 +87,7 @@ class SplitDialog(QDialog):
             row.addWidget(b)
         row.addStretch()
         lay.addLayout(row)
-        hint = QLabel("Drag the line to where the two pages meet. The overlap set on the Capture screen is kept on both.")
+        hint = QLabel("Drag the line to where the two pages meet. The overlap set on the Take photos screen is kept on both.")
         hint.setObjectName("muted")
         lay.addWidget(hint)
         self.photo = _Photo(load_image(p["path"], self.rot, max_side=1400))

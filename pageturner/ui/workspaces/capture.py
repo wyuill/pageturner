@@ -55,7 +55,7 @@ class ViewDialog(QDialog):
 
 
 class CaptureWorkspace(Workspace):
-    title = "Capture"
+    title, label = "Capture", "Take photos"
     tooltip = "Take photos of the pages"
 
     def __init__(self, ctl, main):

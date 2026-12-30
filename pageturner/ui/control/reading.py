@@ -155,7 +155,7 @@ class Reading:
                 self.ev.put({"type": "call", "fn": lambda: self.read_again({(prefix, n): rot})})
             elif err not in self.seen_errors:
                 self.seen_errors.add(err)
-                why = "the computer had no memory left. To try again: Review, \u2026 beside Pages, Read text on unread pages" if ocr.short_of_memory(err) else err
+                why = "the computer had no memory left. To try again: Check photos, \u2026 beside Pages, Read text on unread pages" if ocr.short_of_memory(err) else err
                 self.ev.put({"type": "info", "text": f"{self.eng.named(prefix, n)}: its text could not be read: {why}", "level": "check"})
             return
         self.short_tries.pop((prefix, n), None)
