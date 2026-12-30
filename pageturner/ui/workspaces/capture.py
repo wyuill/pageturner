@@ -1,12 +1,11 @@
 """Capture: live camera and last page side by side (both 4:3), text + activity beside them, the action bar and
 the page strip below. The three columns, and text vs activity, can be resized by dragging the gaps between them."""
 import html
-import threading
 import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout
 
 from pageturner import deep_read
 from pageturner import page_detect as pd
@@ -22,6 +21,7 @@ from pageturner.ui.widgets.filmstrip import Filmstrip
 from pageturner.ui.widgets.find_bar import FindPopup
 from pageturner.ui.widgets.image_view import ImageView
 from pageturner.ui.widgets.phone_chip import PhoneChip
+from pageturner.ui.widgets.phone_steps import PhoneSteps
 from pageturner.ui.widgets.switch import Switch
 from pageturner.ui.widgets.page_panel import PagePanel
 from pageturner.ui.widgets.text_panel import TextPanel
@@ -88,13 +88,18 @@ class CaptureWorkspace(Workspace):
         lh.insertWidget(lh.count() - 1, self.phone_status)          # before the stretch; its status word may give way
         lh.addWidget(self.rot_btn)
         lh.addWidget(icon_button("expand", "Show the live picture bigger", self._pop_out))
-        self.live = ImageView("Waiting for the camera...\n\nIs the phone connected and the camera app open?", interactive=False)
+        self.live = ImageView("Waiting for the camera\u2026", interactive=False)
         self.live.setCursor(Qt.CursorShape.PointingHandCursor)
         self.live.clicked.connect(self._pop_out)
         # the shape of the camera's picture last time, so nothing changes size when the camera is found
         ratio = float(ctl.cfg.get("live_ratio") or 4 / 3)
         self.live_box = AspectBox(self.live, ratio)
-        ll.addWidget(self.live_box, 1)
+        self.steps = PhoneSteps()                # until there is a picture
+        self.steps.asked.connect(self._phone_step)
+        self.live_or_steps = QStackedWidget()
+        self.live_or_steps.addWidget(self.live_box)
+        self.live_or_steps.addWidget(self.steps)
+        ll.addWidget(self.live_or_steps, 1)
         self.live_status = OneLine(26)           # these change all the time: they must not move the picture
         ll.addWidget(self.live_status)
         self.live_line = OneLine(24)
@@ -519,20 +524,22 @@ class CaptureWorkspace(Workspace):
 
     def _checklist(self):
         i = self.ctl.phone_info
-        self.check.ask_for_tool(getattr(self.ctl.eng.phone, "no_adb", False))
-        self.check.set_state("phone", i.get("connected"))
-        self.check.set_state("camera", i.get("camera") if i.get("connected") else None)
         self.check.set_state("book", bool(self.ctl.eng.prefix))
+        there = i.get("connected")
+        # a photo is not held up because the camera app is not known: only before starting is that said
+        step = ("tool" if getattr(self.ctl.eng.phone, "no_adb", False) else "looking" if there is None else (i.get("seen") or "none") if not there
+                else "camera" if i.get("camera") is False and not self.ctl.eng.running else "")
+        if step:
+            self.steps.show_step("none" if step == "ready" else step)             # "ready", but it stopped answering just after
+        self.live_or_steps.setCurrentIndex(bool(step))
+        for w in (self.live_status, self.live_line):
+            w.setVisible(not step)
+
+    def _phone_step(self, what):
+        {"tool": self.ctl.install_phone_tool, "camera": self.ctl.launch_camera, "settings": lambda: self.main.open_settings("Phone and camera")}[what]()
 
     def _fix(self, key):
         if key == "book":
             self.main.focus_book()
-        elif key == "camera":
-            self.ctl.launch_camera()
-        elif key == "phone" and getattr(self.ctl.eng.phone, "no_adb", False):
-            self.ctl.install_phone_tool()
-        elif key == "phone":
-            self.main.toast.show_message("Plug in the USB cable, unlock the phone and tap Allow. Checking again...")
-            threading.Thread(target=self.ctl.eng.preflight, daemon=True).start()
         elif key == "page":
             self._pop_out()

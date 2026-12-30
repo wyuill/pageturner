@@ -46,6 +46,7 @@ class Phone:
         self.cfg = cfg
         self._adb, self._adb_for = None, None
         self.no_adb = False                                    # it was looked for and is not there
+        self.seen = "none"                                     # what connected() found, see there
 
     def adb_exe(self):
         setting = self.cfg.get("adb_path", "adb")
@@ -152,13 +153,19 @@ class Phone:
         raise PhoneError("no new photo appeared on the phone: the shutter did not fire")
 
     def connected(self):
-        """Whether the phone is there and has allowed USB debugging: the one chosen in Settings, if one is."""
+        """Whether the phone is there and has allowed USB debugging: the one chosen in Settings, if one is. In seen it says more: "ready",
+        "unauthorized" (it asks whether to allow this computer), "offline" (it does not answer), "other" (only another phone is there) or "none"
+        (no phone, a cable that only charges, or USB debugging is off: these cannot be told apart)."""
+        self.seen = "none"
         try:
             rows = [l.split() for l in self.adb("devices", timeout=5).decode(errors="replace").splitlines()[1:]]
         except PhoneError:
             return False
         wanted = (self.cfg.get("serial") or "").strip()
-        return any(len(r) >= 2 and r[1] == "device" and wanted in ("", r[0]) for r in rows)
+        there = [r for r in rows if len(r) >= 2]
+        said = [r[1] for r in there if wanted in ("", r[0])]
+        self.seen = "ready" if "device" in said else "unauthorized" if "unauthorized" in said else "offline" if said else "other" if there else "none"
+        return self.seen == "ready"
 
     def camera_in_front(self):
         fg = self.foreground().lower()

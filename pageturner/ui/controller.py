@@ -128,7 +128,7 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
         self.missed_latest = False       # a page was saved while not following
         self.bar_state, self.bar_text = "", ""
         self.live_info = {}
-        self.phone_info = {"connected": None, "camera": None, "battery": None, "temp": None, "free_gb": None}
+        self.phone_info = {"connected": None, "camera": None, "seen": None, "battery": None, "temp": None, "free_gb": None}
         self.files = []
         self.exporting = False
         self.live_ocr_busy = False       # a live-picture text test is with the reader
@@ -335,7 +335,7 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
         if not e.prefix:
             return {"key": "no_book", "level": "idle", "banner": "Type or pick the piece reference to begin"}
         if e.phone_ok is False:
-            return {"key": "phone", "level": "check", "banner": "The phone is not connected"}
+            return {"key": "phone", "level": "check", "banner": "Tap Allow on your phone" if self.phone_info.get("seen") == "unauthorized" else "The phone is not connected"}
         if e.retake:
             return {"key": "retake", "level": "info", "page": e.retake,
                     "banner": f"Retaking page {e.retake} \u2014 put it back under the camera" +
@@ -448,7 +448,7 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
         elif t == "match":
             self._on_match(e)
         elif t == "phone":
-            self.phone_info.update(connected=e["connected"], camera=e["camera"])
+            self.phone_info.update(connected=e["connected"], camera=e["camera"], seen=e.get("seen"))
             self.phone.emit(dict(self.phone_info))
             return True
         elif t == "dev_stats":

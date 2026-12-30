@@ -7,13 +7,12 @@ from pageturner.ui.guide import GUIDES
 
 
 class Checklist(QFrame):
-    fix = Signal(str)      # "phone", "camera", "book", "page"
+    fix = Signal(str)      # "book", "page"
     guide = Signal(str)    # "photos", "app": see guide.py
     lists = Signal()       # to choose a word list or a file list
 
-    ITEMS = (("phone", "Phone connected", "Plug in the USB cable, unlock the phone and tap Allow on the prompt."),
-             ("camera", "Camera app open", "The camera app must be open and showing the page."),
-             ("book", "Piece chosen", "Type or pick the piece reference in the Piece box at the top."),
+    # connecting the phone has its own steps, beside this (see phone_steps.py)
+    ITEMS = (("book", "Piece chosen", "Type or pick the piece reference in the Piece box at the top."),
              ("page", "Whole page in view", "Move the page until a green outline goes all the way round it."))
 
     def __init__(self, parent=None):
@@ -63,18 +62,6 @@ class Checklist(QFrame):
         lists.linkActivated.connect(lambda _l: self.lists.emit())
         lay.addWidget(lists)
         lay.addStretch()
-
-    def ask_for_tool(self, missing):
-        """The phone's line, while the program that talks to it is not there yet."""
-        _icon, text, btn = self.rows["phone"]
-        _key, label, tip = self.ITEMS[0]
-        if missing:
-            label, tip = "Phone tool (8 MB, from Google)", ("PageTurner talks to the phone with a small program from Google, called adb. By downloading it "
-                                                          "you accept Google's terms for the Android SDK: developer.android.com/studio/terms")
-        text.setText(label)
-        btn.setText("Download" if missing else "Fix")
-        for w in (text, btn):
-            w.setToolTip(tip)
 
     def set_state(self, key, ok):
         icon, text, btn = self.rows[key]

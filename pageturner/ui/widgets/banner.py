@@ -60,6 +60,7 @@ class Banner(QFrame):
         self.text.setToolTip(tooltip)
         self.setToolTip(tooltip)
         for b in self.btns:
+            b.hide()
             b.deleteLater()
         self.btns = []
         for label, cb, name in actions:

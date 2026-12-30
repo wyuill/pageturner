@@ -23,7 +23,7 @@ def test_settings_are_kept_outside_the_program(tmp_path):
     assert Path(said[0]) == tmp_path / "PageTurner" / "capture_config.json" and Path(said[1]) == ROOT / "config.json"
 
 
-def test_the_phone_tool_is_fetched_from_the_checklist(window, tmp_path, monkeypatch):
+def test_the_phone_tool_is_fetched_from_the_steps(window, tmp_path, monkeypatch):
     app, ctl, win = window
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as z:
@@ -40,14 +40,13 @@ def test_the_phone_tool_is_fetched_from_the_checklist(window, tmp_path, monkeypa
     looked = []
     monkeypatch.setattr(ctl.eng, "preflight", lambda: looked.append(phone.find_adb("adb")))
     cap = win.workspace("Capture")
-    _icon, text, button = cap.check.rows["phone"]
     ctl.eng.phone.no_adb = True
     ctl.phone_info = {"connected": False}
     cap._checklist()
-    assert "Google" in text.text() and button.text() == "Download"
-    button.click()
+    assert "Google" in cap.steps.says.text() and cap.steps.button.text() == "Download"
+    cap.steps.button.click()
     ctl._pump()
     assert looked == [str(tmp_path / "local" / "PageTurner" / "platform-tools" / "adb.exe")] and not ctl.installing
     ctl.eng.phone.no_adb = False
     cap._checklist()
-    assert text.text() == "Phone connected" and button.text() == "Fix"
+    assert cap.steps.now == "none"

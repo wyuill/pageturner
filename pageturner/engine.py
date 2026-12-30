@@ -8,7 +8,7 @@ UI only through `events` (a queue of plain dicts):
   {"type": "motion", "value": float}
   {"type": "page", "prefix", "n", "level": ok|check|problem, "codes": [...], "advice": str, "notes": str,
                    "path": str | None, "original": str | None}
-  {"type": "phone", "connected": bool, "camera": bool}
+  {"type": "phone", "connected": bool, "camera": bool, "seen": what was found (see Phone.connected)}
   {"type": "dev_stats", "stats": (battery %, temp C, free GB)}
   {"type": "info", "text": str, "level": "info"|"ok"|"check"|"problem"}
   {"type": "prefix", "prefix": str}
@@ -579,12 +579,12 @@ class Engine:
                 self.info(f"Phone check failed: {e}", "check")
                 ok = False
         elif was or was is None:
-            self.info("No phone found. Connect the USB cable, unlock the phone and allow USB debugging.", "check")
+            self.info("No phone found. Take photos says how to connect it.", "check")
         if ok and not cam and self.camera_ok is not False:
             app = "Pixel Camera" if self.cfg.get("camera_app") == "pixel" else "Open Camera"
             self.info(f"{app} does not seem to be open on the phone.", "check")
         self.phone_ok, self.camera_ok = ok, cam
-        self.ev.put({"type": "phone", "connected": ok, "camera": cam})
+        self.ev.put({"type": "phone", "connected": ok, "camera": cam, "seen": getattr(self.phone, "seen", "ready" if ok else "none")})
         if ok and not was and (left := self.copy_again()):
             self.info(f"Copying {left} photo(s) that were taken earlier but not saved yet.")
         if was is None and not self.cfg.get("backup_dir"):
