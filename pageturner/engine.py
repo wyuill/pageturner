@@ -159,6 +159,7 @@ class Engine:
         self.state = threading.RLock()
         self.shooting, self.dropped = None, False       # the Shot being taken now, and whether its retake was cancelled meanwhile
         self.queued = {}                # (piece, key) -> Shot: photos in the queue or being worked on
+        self.shot_in = set()            # the pieces photographed since PageTurner was started
         self._worker = None
         self.failed_shots = 0           # photos in a row that the camera did not take
         self._busy_checks, self._said = set(), {}       # background checks that are running; what has been said already
@@ -893,6 +894,7 @@ class Engine:
             self.shooting = None
             raise
         self.failed_shots = 0
+        self.shot_in.add(shot.prefix)
         with self.state:
             self.shooting, shot = None, shot._replace(name=name, taken=time.time())
             self.armed = False

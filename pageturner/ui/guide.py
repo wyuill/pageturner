@@ -39,7 +39,7 @@ PHOTOS = (
      ("Green is fine. Amber is worth a look: press K to keep it. Red has to be taken again: press R.",
       "Do it while the page is still in front of you. Finding it again tomorrow takes far longer.")),
     ("", "8-before-you-go.svg", "Before you leave, check that everything is saved",
-     ("Choose Before you leave in the settings menu. It looks for pages still to retake, gaps, and photos that are only on the phone.",
+     ("Press I've finished on the Take photos screen. It looks for pages to take again, in every piece, and photos that are only on the phone.",
       "If the cable came loose, plug it in again: photos that were missed are copied by themselves.",
       "Delete photos from the phone only after that.")),
 )

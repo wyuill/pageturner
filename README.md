@@ -42,8 +42,8 @@ You only do this once.
 3. **Start it.** Open the folder and double-click **PageTurner**. Windows may say that it protected your PC, because the
    program is not signed: choose **More info**, then **Run anyway**. To find it easily next time, right-click its icon in
    the taskbar and pin it.
-4. **Get the phone tool.** On the first screen, press **Download** beside *Phone tool*. It is a small program from Google
-   that lets PageTurner talk to the phone.
+4. **Connect the phone.** Choose **Take photos**, and follow the steps where the camera's picture will be. The first time you
+   download a small program from Google that lets PageTurner talk to the phone.
 5. **Prepare the phone.** In its Settings, open *About phone* and tap *Build number* seven times. Then, under
    *System → Developer options*, turn on **USB debugging**. (The names differ a little between phones.) When you plug it
    into the computer, allow the connection on the phone.
@@ -62,7 +62,7 @@ commands, and there is no program for Windows to block.
 2. Start **PageTurner**.
 3. Press **Take photos**, type a reference for what you are photographing (for example `ABC 12/345`) and press **Next**.
 4. Press **Start capturing**. Turn a page, hold still, and turn again when the banner turns green.
-5. When you have finished, press **Export PDF**.
+5. Press **I've finished**. It checks that every photo is saved and tells you which pages to take again, and it can make a PDF.
 
 One tip makes the most difference: slide a plain sheet of another colour under the page you are photographing.
 

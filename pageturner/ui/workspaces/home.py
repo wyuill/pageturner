@@ -108,21 +108,11 @@ class HomeWorkspace(Workspace):
         about.linkActivated.connect(self.main.open_guide)
         top.addWidget(about)
         lay.addLayout(top)
-        self.gone = QWidget()                            # the save folder is not there
-        self.gone.setObjectName("gone")
-        self.gone.setStyleSheet(f"QWidget#gone {{ border-left: 8px solid {theme.LEVELS['problem'][0]}; background: {theme.LEVELS['problem'][1]}; }}")
-        gl = QHBoxLayout(self.gone)
-        gl.setContentsMargins(18, 12, 12, 12)
-        self.gone_says = QLabel()
-        self.gone_says.setWordWrap(True)
-        self.gone_says.setStyleSheet("font-size: 13pt;")
-        gl.addWidget(self.gone_says, 1)
-        for words, fn in (("Look again", self.look), ("Choose the folder\u2026", lambda: self.main.open_settings("Saving"))):
-            b = QPushButton(words)
-            b.clicked.connect(lambda _c=False, fn=fn: fn())
-            gl.addWidget(b)
-        self.gone.hide()
-        lay.addWidget(self.gone)
+        self.gone, self.gone_says = self._notice("problem", ("Look again", self.look), ("Choose the folder\u2026", lambda: self.main.open_settings("Saving")))
+        self.once, says = self._notice("maybe", ("Choose a folder\u2026", self._backup), ("Not now", self._no_backup))       # a second copy: asked once
+        says.setText("<b>Your photos are in one place only.</b> Choose a second folder, for example on a USB stick, and every page is copied there too.")
+        for notice in (self.gone, self.once):
+            lay.addWidget(notice)
         row = QHBoxLayout()
         row.setSpacing(18)
         self.photos = Card("camera", "Take photos", "Photograph documents with your phone")
@@ -149,6 +139,33 @@ class HomeWorkspace(Workspace):
         self._choices()
         self._carry_on_words()
 
+    def _notice(self, level, *buttons):
+        """A coloured strip with a sentence and buttons, hidden at first. Returns it and its sentence."""
+        w, says = QWidget(), QLabel()
+        w.setObjectName("notice")
+        w.setStyleSheet(f"QWidget#notice {{ border-left: 8px solid {theme.LEVELS[level][0]}; background: {theme.LEVELS[level][1]}; }}")
+        lay = QHBoxLayout(w)
+        lay.setContentsMargins(18, 12, 12, 12)
+        says.setWordWrap(True)
+        says.setStyleSheet("font-size: 13pt;")
+        lay.addWidget(says, 1)
+        for words, fn in buttons:
+            b = QPushButton(words)
+            b.clicked.connect(lambda _c=False, fn=fn: fn())
+            lay.addWidget(b)
+        w.hide()
+        return w, says
+
+    def _backup(self):
+        if self.main.choose_backup():
+            self.ctl.sync_backup()
+            self.main.toast.show_message("Your photos are being copied to the second folder")
+            self._choices()
+
+    def _no_backup(self):
+        self.ctl.set_option("backup_asked", True)
+        self._choices()
+
     def _heading(self, words):
         t = QLabel(words)
         t.setStyleSheet("font-size: 24pt; font-weight: 700;")
@@ -170,6 +187,8 @@ class HomeWorkspace(Workspace):
         self.gone_says.setText(f"<b>The folder with your photos cannot be found:</b> {html.escape(str(self.ctl.cfg['base_dir']))}<br>"
                                "If it is on a USB drive, plug it in and press Look again.")
         self.gone.setVisible(self.lost)
+        cfg = self.ctl.cfg
+        self.once.setVisible(bool(self.found) and not self.lost and not cfg.get("backup_dir") and not cfg.get("backup_asked"))
         self.folder.setVisible(bool(self.found))
         self.check.set_words("Check photos", first if none else "Look through the pages, fix them and write notes")
         self.search.set_words("Explore the text", first if none else "Find names, places, dates and words in your photos")
@@ -345,7 +364,7 @@ class HomeWorkspace(Workspace):
     def _name(self, prefix, listed=None):
         """A piece as people write it (WO 170/692), with its title if it is in the file list."""
         it = self.ctl._listed(prefix) if listed is None else listed.get(prefix.lower())
-        return _titled(it) if it else self.ctl.notes.settings(prefix).get("reference") or prefix
+        return _titled(it) if it else self.ctl.piece_name(prefix)
 
     def _picked(self, item):
         if self.steps.currentIndex() == 1:               # a double click comes twice

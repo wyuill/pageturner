@@ -18,7 +18,7 @@ def text(*lines):
 def test_the_settings_menu_is_short_and_nothing_is_lost(window):
     _app, ctl, win = window
     cog = next(b for b in win.findChildren(QToolButton) if b.toolTip() == "Settings and tools").menu()
-    assert words(cog) == ["Settings\u2026", "Word list and file list\u2026", "This piece\u2026", "Open the piece's folder", "Crop and read again\u2026", "Before you leave\u2026"]
+    assert words(cog) == ["Settings\u2026", "Word list and file list\u2026", "This piece\u2026", "Open the piece's folder", "Crop and read again\u2026"]
     cap, review = win.workspace("Capture"), win.workspace("Review")
     assert {"Add photos from this computer\u2026", "Copy photos not saved yet"} <= set(words(cap.actions.more.menu()))
     assert not [w for w in words(cap.actions.more.menu()) if "Rotate" in w or "Discard" in w]       # they have buttons and keys

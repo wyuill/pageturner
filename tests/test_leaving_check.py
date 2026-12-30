@@ -29,11 +29,22 @@ def test_missing_and_changed_copies_are_found(tmp_path):
 
 def test_report(tmp_path):
     base, backup = piece(tmp_path)
-    out = lc.check(base, "", "P", red=[3], unread=[1], numbers=[1, 3])
+    out = lc.check(base, "", "P")
     text = " ".join(t for _l, t in out)
-    assert out[0][0] == "problem" and "one place only" in text
-    assert "retake: page(s) 3" in text and "No page numbered 2" in text and "not read yet: page(s) 1" in text
-    assert "cannot be found" in lc.check(base, str(tmp_path / "gone"), "P", numbers=[1])[0][1]
+    assert "one place only" in text and "P has no page 2." in text
+    assert not any("has no" in t for _l, t in lc.check(base, "", "Q"))                  # gaps are only looked for in the open piece
+    level, said = lc.check(base, str(tmp_path / "gone"), "P")[0]
+    assert level == "problem" and "cannot be found" in said
+
+
+def test_every_piece_is_looked_at_and_the_open_one_comes_first():
+    none = {"problem": [], "check": [], "pages": 4, "read": 4}
+    found = {"A": {**none, "problem": [2]}, "B": {**none, "check": [1, 2]}, "C": {**none, "problem": [3, 4], "read": 3}, "D": none}
+    (red, take, a), (amber, look, b), (_l, unread, _none) = lc.to_do(found, "C")
+    assert (red, take, a) == ("problem", "Take again", [("C", [3, 4]), ("A", [2])])
+    assert (amber, look, b) == ("check", "Worth a look", [("B", [1, 2])]) and "of 1 page has not" in unread
+    assert lc.to_do({"D": none}) == []
+    assert lc.pages([3]) == "page 3" and lc.pages([1, 2, 5]) == "pages 1-2, 5"
 
 
 def test_ranges_and_gaps():
@@ -62,5 +73,5 @@ def test_other_pieces_lost_files_and_a_backup_inside_the_save_folder(tmp_path):
     (base / "P" / "_meta" / "P_0001.json").write_text('{"original": "_originals/a.jpg"}')
     (base / "P" / "_meta" / "P_0002.json").write_text('{"original": "_originals/gone.jpg"}')
     assert lc.lost_files(base, "P") == ["P_0002.jpg", "gone.jpg"]
-    text = " ".join(t for _l, t in lc.check(base, str(base), "P", numbers=[1], amber=[1], waiting=True))
-    assert "not a second copy" in text and "Worth a look" in text and "still being processed" in text
+    text = " ".join(t for _l, t in lc.check(base, str(base), "Q", waiting=True))
+    assert "not a second copy" in text and "still being saved" in text and "gone.jpg" in text              # lost in P, though Q is open

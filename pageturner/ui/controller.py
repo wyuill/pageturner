@@ -320,6 +320,10 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
         if prefix and ref != prefix and ref != self.notes.settings(prefix).get("reference"):
             self.notes.set_setting(prefix, "reference", ref)
 
+    def piece_name(self, prefix):
+        """A piece as people write it (WO 170/692), not as its folder is called."""
+        return self.notes.settings(prefix).get("reference") or prefix
+
     def file_meta(self):
         return self._listed(self.eng.prefix)
 

@@ -1,5 +1,6 @@
 """Main window: header (logo, piece, tabs, menu), the status banner, and the workspaces."""
 import re
+from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QKeySequence, QPixmap, QShortcut
@@ -7,6 +8,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QCom
                                QLabel, QMainWindow, QMessageBox, QMenu, QProgressBar, QPushButton, QSizePolicy, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
+from pageturner import leaving_check
 from pageturner.findings import KINDS
 from pageturner.pages import half, ranges
 from pageturner.settings import VERSION, safe_prefix, save_cfg
@@ -143,7 +145,7 @@ class MainWindow(QMainWindow):
         m.addAction("Settings\u2026", self.open_settings)
         m.addAction(f"{LISTS}\u2026", self.open_lists)
         here = [m.addAction("This piece\u2026", self._piece_settings), m.addAction("Open the piece's folder", ctl.open_folder),
-                m.addAction(f"{AGAIN}\u2026", self._again), m.addAction("Before you leave\u2026", self._leaving_check)]
+                m.addAction(f"{AGAIN}\u2026", self._again)]
         m.aboutToShow.connect(lambda: [a.setEnabled(bool(ctl.eng.prefix) and (not ctl.redetecting or a is here[2])) for a in here])
         menu_btn.setMenu(m)
         hl.addWidget(menu_btn)
@@ -454,10 +456,37 @@ class MainWindow(QMainWindow):
         if d.see_progress:
             self.show_redoing()
 
-    def _leaving_check(self):
+    def finished(self):
+        """"I've finished": is everything saved, and is there a page to take again? Then a PDF, if you want one."""
         from pageturner.ui.leaving_dialog import LeavingDialog
+        if self.ctl.redetecting:
+            self.toast.show_message("Please wait: pages are still being cropped.")
+            return
+        if self.ctl.eng.running:
+            self.ctl.stop_capture()
         self.workspace("Review").notes.flush()
-        LeavingDialog(self.ctl, self).exec()
+        d = LeavingDialog(self.ctl, self)
+        d.exec()
+        d.deleteLater()
+        if d.go:
+            self.go_to(*d.go)
+
+    def go_to(self, piece, n):
+        """Show a page of any piece, where it can be taken again."""
+        self.show_workspace(0)
+        self.workspace("Review").go_to(piece, n)
+
+    def choose_backup(self, parent=None):
+        """Ask for the folder for the second copy. Returns whether one was chosen; copying what there is, is up to the caller."""
+        folder = QFileDialog.getExistingDirectory(parent or self, "Choose a folder for the second copy of your photos")
+        if not folder:
+            return False
+        if leaving_check.inside(folder, self.ctl.cfg["base_dir"]):
+            QMessageBox.warning(parent or self, "Backup folder", "Your photos are in that folder already, so it would not be a second copy. Choose a folder in another "
+                                "place, for example on a USB stick.")
+            return False
+        self.ctl.set_option("backup_dir", str(Path(folder)))
+        return True
 
     def copy_citation(self):
         """Copy a reference for the selected page (in Review, for all the pages selected there)."""
@@ -561,6 +590,18 @@ class MainWindow(QMainWindow):
         box.exec()
         return {wait: "wait", now: "now"}.get(box.clickedButton(), "stay")
 
+    def _ask_retake(self, left):
+        """Pages photographed today have to be taken again. Returns "now" or "stay"."""
+        n = sum(len(ns) for ns in left.values())
+        box = QMessageBox(QMessageBox.Icon.Warning, "Pages to take again", f"{n} page{'s have' if n != 1 else ' has'} to be taken again: "
+                          + "; ".join(f"{self.ctl.piece_name(p)}, {leaving_check.pages(ns)}" for p, ns in left.items()) + ".", parent=self)
+        box.setInformativeText("It is easiest while you still have the documents. If you close now, they stay marked in red.")
+        show = box.addButton("Show me", QMessageBox.ButtonRole.RejectRole)
+        now = box.addButton("Close anyway", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(show)
+        box.exec()
+        return "now" if box.clickedButton() is now else "stay"
+
     def _ask_notes(self):
         """Something you typed cannot be saved. True to close all the same."""
         box = QMessageBox(QMessageBox.Icon.Warning, "Some of your work is not saved", "Another program is using the file it is kept in.", parent=self)
@@ -594,6 +635,12 @@ class MainWindow(QMainWindow):
                     self._close_when_saved()
                 return
         self.closing = False
+        left = self.ctl.left_to_retake()
+        if left and self._ask_retake(left) != "now":
+            e.ignore()
+            piece = self.ctl.eng.prefix if self.ctl.eng.prefix in left else next(iter(left))
+            self.go_to(piece, left[piece][0])
+            return
         self.workspace("Review").notes.flush()          # anything typed in the last moment
         self.workspace("Analysis").findings.flush()
         for w in (self.workspace("Review"), self.workspace("Capture"), self.page_dlg):

@@ -138,7 +138,7 @@ def test_a_photo_that_was_not_copied_is_remembered_and_copied_when_the_phone_is_
     p = pages(ev)[-1]
     assert p["n"] == 2 and p["codes"] == ["copy_failed"] and p["level"] == "problem"
     out = leaving_check.check(cfg["base_dir"], "", "OTHER")
-    assert any(lv == "problem" and "BOOK page(s) 2" in t for lv, t in out)
+    assert any(lv == "problem" and "BOOK page 2" in t for lv, t in out)
 
     again, ev = engine(cfg, [])                                      # PageTurner is started again
     again.phone.shots = e.phone.shots

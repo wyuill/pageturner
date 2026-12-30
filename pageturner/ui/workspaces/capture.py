@@ -232,13 +232,12 @@ class CaptureWorkspace(Workspace):
         chips.addWidget(self.red_chip)
         chips.addWidget(self.amber_chip)
         right.addLayout(chips)
-        self.export_btn = QPushButton("Export PDF")
-        self.export_btn.setIcon(icons.icon("export", "white", 18))
-        self.export_btn.setObjectName("good")
-        self.export_btn.setToolTip("Make one PDF of this piece (with a cover summary of warnings and word-list matches).\n"
-                                   "Saved in the piece's _export folder. Ctrl+E")
-        self.export_btn.clicked.connect(ctl.export)
-        right.addWidget(self.export_btn)
+        self.done_btn = QPushButton("I've finished")
+        self.done_btn.setIcon(icons.icon("keep", "white", 18))
+        self.done_btn.setObjectName("good")
+        self.done_btn.setToolTip("Before you leave: are all photos saved, and does any page have to be taken again? You can make a PDF there too.")
+        self.done_btn.clicked.connect(main.finished)
+        right.addWidget(self.done_btn)
         right.addStretch()
         strip.addLayout(right)
         root.addLayout(strip)
@@ -514,7 +513,7 @@ class CaptureWorkspace(Workspace):
                                    f" border: none; border-bottom: 3px solid {shadow}; }}")
             else:
                 chip.setStyleSheet("")
-        self.export_btn.setEnabled(bool(self.ctl.pages))
+        self.done_btn.setEnabled(bool(self.ctl.pages))
         if not self.ctl.pages:
             self._show_page(0)
 

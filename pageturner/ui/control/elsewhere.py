@@ -55,6 +55,18 @@ class Elsewhere:
                            "hit": sorted(n for n, p in self.pages.items() if p["ocr_status"] == "HIT"), **self._how_far(pgs)}
         return out
 
+    def left_to_retake(self):
+        """{piece: [page]} of the pages to take again in the pieces photographed since PageTurner was started."""
+        out = {}
+        for piece in sorted(self.eng.shot_in):
+            if piece == self.eng.prefix:
+                red = self.issues()[0]
+            else:
+                red = self._review_of(piece)["problem"] if (Path(self.cfg["base_dir"]) / piece).exists() else []
+            if red:
+                out[piece] = red
+        return out
+
     def _how_far(self, pgs):
         return {"pages": len(pgs), "read": sum(bool(pg and pg["ocr"].get("rv")) for pg in pgs), "deep": sum(bool(pg and not self.not_deep_read(pg)) for pg in pgs)}
 

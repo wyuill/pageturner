@@ -46,16 +46,13 @@ class Totals(QWidget):
         pages, read, deep = (sum(by[k] for by in found.values()) for k in ("pages", "read", "deep"))
         known = self.ctl.counted_elsewhere
         self.read.setText(f"{pages} pages \u00b7 {read} read \u00b7 {deep} deep read" if known else "Counting\u2026")
-        left = [f"{self._name(piece)}: {by['pages'] - by['read']} not read, {by['read'] - by['deep']} not deep read" for piece, by in found.items() if by["deep"] < by["pages"]]
+        left = [f"{self.ctl.piece_name(piece)}: {by['pages'] - by['read']} not read, {by['read'] - by['deep']} not deep read" for piece, by in found.items() if by["deep"] < by["pages"]]
         self.read.setToolTip("\n".join(left) if left else "Every page has been read and deep read")
         for key, words, _tip in KINDS:
             b, k = self.buttons[key], sum(len(by[key]) for by in found.values())
             b.setText(f"{words}: {k}" if known else words)
             b.setMinimumWidth(b.fontMetrics().horizontalAdvance(b.text()) + 46)
             b.setEnabled(bool(k) and known)
-
-    def _name(self, piece):
-        return self.ctl.notes.settings(piece).get("reference") or piece
 
     def fill(self, key):
         m, here = self.buttons[key].menu(), self.ctl.eng.prefix
@@ -64,4 +61,4 @@ class Totals(QWidget):
             if by[key]:
                 ns = by[key]
                 n = next((n for n in ns if n > self.ctl.sel), ns[0]) if piece == here else ns[0]           # in the open piece: the next one
-                m.addAction(f"{self._name(piece)}:  {len(ns)}" + ("  (open now)" if piece == here else ""), lambda piece=piece, n=n: self.go_to.emit(piece, n))
+                m.addAction(f"{self.ctl.piece_name(piece)}:  {len(ns)}" + ("  (open now)" if piece == here else ""), lambda piece=piece, n=n: self.go_to.emit(piece, n))

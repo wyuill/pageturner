@@ -152,6 +152,7 @@ def test_before_you_leave_repairs_the_backup(window, tmp_path):
     def wait(d):
         deadline = time.time() + 20
         while not d.again.isEnabled() and time.time() < deadline:
+            ctl._pump()
             app.processEvents()
             time.sleep(0.02)
         return " ".join(t for _l, t in d.results)

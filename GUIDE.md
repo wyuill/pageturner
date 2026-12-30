@@ -102,7 +102,7 @@ The documents in the pictures are made up.
 3. **Reading the text**: turn on the deep read, which is slower but better at handwriting.
 4. **Word list and file list**: the names, numbers and units to look out for, and the pieces to pick from in the Piece box.
 
-**This piece**, **Crop and read again** (for this piece or all of them) and **Before you leave**, the check that everything is saved, are in the settings menu at the top right. **Add photos from this computer** is under More (…) on the Take photos
+**This piece** and **Crop and read again** (for this piece or all of them) are in the settings menu at the top right. **Add photos from this computer** is under More (…) on the Take photos
 screen, and splitting all pages that look like two, or reading those not read yet, is under the … beside **Pages** in Check photos.
 
 ## How to take good photos
@@ -168,7 +168,7 @@ The one that helps most is step 2, the plain paper between the pages.
 
 ![Before you leave, check that everything is saved](assets/guide/8-before-you-go.svg)
 
-- Choose Before you leave in the settings menu. It looks for pages still to retake, gaps, and photos that are only on the phone.
+- Press I've finished on the Take photos screen. It looks for pages to take again, in every piece, and photos that are only on the phone.
 - If the cable came loose, plug it in again: photos that were missed are copied by themselves.
 - Delete photos from the phone only after that.
 

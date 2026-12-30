@@ -100,6 +100,7 @@ def window(cfg, tmp_path, monkeypatch):
     cfg.update(auto_ocr=False, live_ocr=False, deep_read=False)
     ctl = Controller(cfg, Phone2(cfg, make_photos(tmp_path)), demo=True)
     win = MainWindow(ctl)
+    win._ask_retake = lambda _left: "now"           # nobody is there to answer
     ctl.set_book("BOOK")
     originals = tmp_path / "out" / "BOOK" / "_originals"
     originals.mkdir(parents=True, exist_ok=True)

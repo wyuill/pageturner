@@ -33,7 +33,7 @@ class ReviewWorkspace(Workspace):
         root.setContentsMargins(12, 8, 12, 10)
         root.setSpacing(8)
         self.totals = Totals(ctl)
-        self.totals.go_to.connect(self._go_to)
+        self.totals.go_to.connect(self.go_to)
         root.addWidget(self.totals)
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setHandleWidth(10)
@@ -281,7 +281,8 @@ class ReviewWorkspace(Workspace):
         if self.showing() and not self.ctl.count_elsewhere():
             self._others_t.start()               # still loading, or counting already
 
-    def _go_to(self, piece, n):
+    def go_to(self, piece, n):
+        """Show a page, of any piece."""
         if piece == self.ctl.eng.prefix:
             self.ctl.select(n)
         else:

@@ -48,7 +48,7 @@ p, li {{ font-size: 12.5pt; line-height: 140%; }}
 <li><b>Turn a page and hold still.</b> The photo is taken when the page is still and the outline in the live picture is green. While the banner is
     <b>grey</b> the photo is being taken: don't touch the page. When it turns <b style='color:{L['ok'][0]}'>green</b> (&ldquo;Page 12 saved &mdash; turn the page&rdquo;), turn to the next.</li>
 <li>If the banner turns {red}, do what it says, then press <b>Retake</b> &mdash; or <b>Keep anyway</b> if the page is fine. If it says the photo is still on the phone, see <a href='#lost'>below</a>.</li>
-<li>When the piece is done, press <b>Export PDF</b>.</li>
+<li>Press <b>I've finished</b>: it checks that everything is saved, and can make a PDF.</li>
 </ol>
 <p><b>Did the page turn?</b> Under the live picture, &ldquo;42% like page 12&rdquo; says how alike the page in view is to the last one photographed. If it is
 still the same page the outline turns <b style='color:{L['check'][0]}'>amber</b>, and Auto waits up to 8 seconds before it takes it again. Both can be changed in Settings, Automatic photos.</p>
@@ -558,9 +558,10 @@ are translated as they stand. The language is guessed from common words, so shor
 </table>
 
 <a name='leaving'></a><h2>Before you leave</h2>
-<p>From the &#9881; menu, <b>Before you leave&hellip;</b> checks your work while you can still photograph pages again. Every
+<p><b>I've finished</b>, on the Take photos screen, checks your work while you can still photograph pages again. Every
 page, original photo, note, correction and translation of <b>every piece</b> is compared, byte for byte, with the backup copy. It also lists photos
-of any piece that are still only on the phone. For the <b>open piece</b> it lists red and amber pages, files missing from the computer, gaps in the page numbers and pages not yet read.
+of any piece that are still only on the phone. It names the red and amber pages of every piece: press one to go to it. It also says if files are missing from the computer, if pages have not been read yet, and if there are gaps in the
+page numbers of the open piece.
 <b>Copy to the backup</b> copies what is missing or different; a backup copy that differs is renamed and kept, never
 overwritten.</p>
 
