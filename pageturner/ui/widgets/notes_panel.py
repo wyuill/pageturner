@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QCompleter, QFrame, QHBoxLayout, QInputDialog, QL
                                QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
 
 from pageturner.ui import theme
+from pageturner.ui.widgets.common import OneLine, small
 from pageturner.ui.widgets.markdown import MarkdownBox, MarkdownCells
 
 PIN_ROLE = Qt.ItemDataRole.UserRole
@@ -68,6 +69,7 @@ class NotesPanel(QWidget):
         self.note_box = MarkdownBox("Your notes on this page\u2026")
         self.note = self.note_box.edit
         self.note.textChanged.connect(self._edited)
+        self.note.setMinimumHeight(70)           # what is under it stays in view
         b.addWidget(self.note_box.bar())
         b.addWidget(self.note_box, 2)
         row = QHBoxLayout()
@@ -92,7 +94,19 @@ class NotesPanel(QWidget):
         self.del_btn.clicked.connect(self._delete_pin)
         row.addWidget(self.del_btn)
         row.addStretch()
+        self.item_btn = QPushButton()
+        self.item_btn.setToolTip("Mark this page as the first of a new item (e.g. the next monthly diary). Key: I")
+        self.item_btn.clicked.connect(self.start_item)
+        row.addWidget(self.item_btn)
+        self.unitem_btn = QPushButton("Remove item")
+        self.unitem_btn.clicked.connect(lambda: ctl.remove_item(self.n))
+        row.addWidget(self.unitem_btn)
+        for w in (self.add_btn, self.del_btn, self.item_btn, self.unitem_btn):       # all four fit beside each other
+            small(w, 8)
         b.addLayout(row)
+        self.item_lbl = OneLine()
+        self.item_lbl.setObjectName("muted")
+        b.addWidget(self.item_lbl)
         self.review_btn = QPushButton("The page was retaken: check the pins, then press here")
         self.review_btn.clicked.connect(self._reviewed)
         self.review_btn.setStyleSheet(f"background: {theme.MAYBE_HL[0]}; color: {theme.MAYBE_HL[1]};")
@@ -103,21 +117,8 @@ class NotesPanel(QWidget):
         self.pins.setToolTip("Double-click a pin to write its note")
         self.pins.currentItemChanged.connect(lambda *_: self._draw())
         self.pins.itemChanged.connect(self._pin_text)
+        self.pins.setMinimumHeight(64)
         b.addWidget(self.pins, 2)
-
-        row = QHBoxLayout()
-        self.item_lbl = QLabel()
-        self.item_lbl.setObjectName("muted")
-        self.item_lbl.setWordWrap(True)
-        row.addWidget(self.item_lbl, 1)
-        self.item_btn = QPushButton()
-        self.item_btn.setToolTip("Mark this page as the first of a new item (e.g. the next monthly diary). Key: I")
-        self.item_btn.clicked.connect(self.start_item)
-        row.addWidget(self.item_btn)
-        self.unitem_btn = QPushButton("Remove item")
-        self.unitem_btn.clicked.connect(lambda: ctl.remove_item(self.n))
-        row.addWidget(self.unitem_btn)
-        b.addLayout(row)
 
         self._save_t = QTimer(self, singleShot=True, interval=700, timeout=self.flush)
         for box in (self.note, self.tags):           # save at once on leaving the box, e.g. to switch piece
@@ -174,12 +175,14 @@ class NotesPanel(QWidget):
             if p["id"] == current:
                 self.pins.setCurrentItem(it)
         self.pins.setVisible(bool(e["pins"]))            # the note has the room while there are none
-        self.del_btn.setEnabled(bool(e["pins"]))
+        self.del_btn.setVisible(bool(e["pins"]))
         self.review_btn.setVisible(bool(e["needs_review"] and e["pins"]))
         item = self.ctl.item_at(self.n) if self.n else None
         inside = self.ctl.item_of(self.n) if self.n else None
         self.item_lbl.setText(f"Starts item: {item['title']}" if item else
-                              f"In item: {inside['title']}" if inside else "Not in an item")
+                              f"In item: {inside['title']}" if inside else "")
+        self.item_lbl.setToolTip(self.item_lbl.text())
+        self.item_lbl.setVisible(bool(inside))
         self.item_btn.setText("Rename item" if item else "Start item here")
         self.unitem_btn.setVisible(bool(item))
         self.add_btn.setEnabled(bool(self.n and self.ctl.page(self.n).get("original")))

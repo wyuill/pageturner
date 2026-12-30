@@ -130,12 +130,17 @@ def test_the_buttons_for_a_page_are_with_the_page(window):
 
 
 def test_how_two_pages_lie_is_only_asked_when_there_are_two(window):
-    _app, ctl, win = window
+    app, ctl, win = window
     bar = win.workspace("Capture").actions
     one, two = (next(b for b, v in bar.lay_b if v == w) for w in ("one", "two"))
     beside, above = (b for b, _v in bar.way_b)
+    win.show_workspace(0)
+    app.processEvents()
+    was = bar.geometry(), win.workspace("Capture").log.geometry()
     assert one.isChecked() and bar.way_w.isHidden() and bar.stepper.isHidden()
     two.click()
+    app.processEvents()
+    assert was == (bar.geometry(), win.workspace("Capture").log.geometry()) and bar.layout().sizeHint().width() <= bar.width()        # nothing jumps
     assert ctl.cfg["split_spread"] and beside.isChecked() and not bar.way_w.isHidden() and not bar.stepper.isHidden()
     above.click()
     assert ctl.cfg["spread_axis"] == "tb" and ctl.cfg["split_spread"]

@@ -95,7 +95,7 @@ class Stepper(QWidget):
         for icon, d, name in (("minus", -1, "Less"), ("plus", 1, "More")):
             b = QPushButton()
             b.setIcon(icons.icon(icon, size=16))
-            b.setFixedWidth(38)
+            b.setFixedWidth(34)
             b.setAutoRepeat(True)
             b.setToolTip(f"{name} overlap")
             b.setAccessibleName(f"{name} overlap")
@@ -169,6 +169,7 @@ class ActionBar(QFrame):
         rows.setContentsMargins(8, 7, 8, 7)
         rows.setSpacing(6)
         pages, low = QHBoxLayout(), QHBoxLayout()
+        self.top_row = pages
         for r in (pages, low):
             r.setSpacing(8)
             rows.addLayout(r, 1)
@@ -182,10 +183,10 @@ class ActionBar(QFrame):
         low.addWidget(self.done)
 
         self.lay_w, self.lay_g, self.lay_b = seg([
-            ("page_auto", "1 or 2", "auto", "<b>Let PageTurner tell</b><br>A photo that turns out to hold two pages is split once it has been read. "      # only there if you chose it in Settings
+            ("", "1 or 2", "auto", "<b>Let PageTurner tell</b><br>A photo that turns out to hold two pages is split once it has been read. "      # only there if you chose it in Settings
              "Press another button to say it yourself."),
-            ("page1", "1 page", "one", "<b>1 page in each photo</b>"),
-            ("page_lr", "2 pages", "two", "<b>2 pages in each photo</b><br>Each photo is split into two pages. Say beside it how they lie.")])
+            ("", "1 page", "one", "<b>1 page in each photo</b>"),
+            ("", "2 pages", "two", "<b>2 pages in each photo</b><br>Each photo is split into two pages. Say beside it how they lie.")])
         pages.addWidget(self.lay_w)
         self.way_w, self.way_g, self.way_b = seg([                               # only with two pages, as is the overlap
             ("page_lr", WAYS[0], "lr", "<b>Side by side</b><br>Like an open book: each photo is split into a left page and a right page."),
@@ -218,11 +219,10 @@ class ActionBar(QFrame):
         self._show_two(bool(c.get("split_spread")))
 
     def _show_two(self, two):
-        """How the pages lie, and the overlap: only for two pages in a photo. They are last in the row, so nothing moves when they come and go."""
-        if self.stepper.isHidden() == two:
-            self.way_w.setVisible(two)
-            self.stepper.setVisible(two)
-            self.needs = []                      # it takes other room now
+        """How the pages lie, and the overlap: only for two pages in a photo. They are last in the row, and there is always room for them (_fit), so
+        nothing moves when they come and go."""
+        self.way_w.setVisible(two)
+        self.stepper.setVisible(two)
 
     def fit(self, room):
         """There is so much room for it."""
@@ -236,11 +236,16 @@ class ActionBar(QFrame):
 
     def _fit(self):
         """As many words as there is room for."""
-        if not self.needs:                       # how wide the bar is with each choice of words
+        if not self.needs:                       # how wide the bar is with each choice of words, and all there can be in it
+            two = not self.stepper.isHidden()
+            self._show_two(True)
             for k in range(len(FITS)):
                 self._word(k)
                 self.needs.append(self.layout().sizeHint().width())
-        self._word(next((k for k, w in enumerate(self.needs) if w <= self.room), len(FITS) - 1))
+            self._show_two(two)
+        k = next((k for k, w in enumerate(self.needs) if w <= self.room), len(FITS) - 1)
+        self._word(k)
+        self.setFixedWidth(self.needs[k])
 
     def _word(self, k):
         texts, suffix = FITS[k]
@@ -251,6 +256,8 @@ class ActionBar(QFrame):
         for w in (self.way_w, self.stepper):
             w.layout().invalidate()
             w.updateGeometry()                   # or the bar goes on using the size it had
+        self.top_row.invalidate()
+        self.layout().invalidate()
 
     def _set_layout(self, i):
         v = self.lay_b[i][1]
@@ -258,7 +265,6 @@ class ActionBar(QFrame):
             self.ctl.cfg["layout_auto"] = v == "auto"
         self.ctl.set_option("split_spread", v == "two")
         self._show_two(v == "two")
-        self._fit()
 
     def apply_step(self, s):
         self.step = s
