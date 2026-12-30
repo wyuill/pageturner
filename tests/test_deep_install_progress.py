@@ -82,7 +82,8 @@ def test_closing_pageturner_stops_it_at_once(net, tmp_path):
     assert len(asked) == 1
 
 
-def test_it_says_how_far_it_is(net, tmp_path):
+def test_it_says_how_far_it_is(net, tmp_path, monkeypatch):
+    monkeypatch.setattr(g.time, "monotonic", lambda: 100.0)          # no speed is shown in the first 2 seconds, however busy the computer is
     big, seen = b"x" * 40_000_000, []
     net[1].append(Line([big], len(big)))
     g.download("http://x/f", tmp_path / "f", hashlib.sha256(big).hexdigest(), lambda *a: seen.append(a), "the model")

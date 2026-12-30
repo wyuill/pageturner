@@ -122,10 +122,18 @@ correctly.
 
 ```bat
 .venv\Scripts\pip install -r requirements-dev.txt
-.venv\Scripts\python -m pytest -q -n 3
+.venv\Scripts\python -m pytest -q -n 4
 ```
 
-`-n 3` runs three at a time. If pytest does not know `-n`, run the first line: it installs what the tests need. Some tests use the example photos in `.examples\` and are
+`-n 4` runs four at a time: about as many as the computer has real cores is quickest, and with more some tests can fail for lack of time or memory.
+
+While you work on something, run its own test file, and these, which leave out the tests that open the whole window and take under a minute:
+
+```bat
+.venv\Scripts\python -m pytest -q -n 4 -m "not window"
+```
+
+Run all of them before you commit. If pytest does not know `-n`, run the first line: it installs what the tests need. Some tests use the example photos in `.examples\` and are
 skipped if that folder is missing. GitHub runs them for every push and pull request (`.github/workflows/tests.yml`).
 
 ## Project layout

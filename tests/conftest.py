@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 EXAMPLES = ROOT / ".examples"
 
+from pageturner import page_detect  # noqa: E402
 from pageturner import secret  # noqa: E402
 from pageturner import settings  # noqa: E402
 
@@ -28,6 +29,13 @@ settings.CFG_PATH, settings.SHARED_PATH = AWAY / "cfg.json", AWAY / "shared_conf
 secret._path = lambda name: AWAY / "keys" / f"{name}.key"
 
 
+def pytest_collection_modifyitems(items):
+    """Tests that open the whole window take most of the time: -m "not window" leaves them out while you work on something else."""
+    for item in items:
+        if "window" in getattr(item, "fixturenames", ()):
+            item.add_marker("window")
+
+
 @pytest.fixture(autouse=True)
 def _private_settings_files(tmp_path):
     """Every test saves settings in its own temp folder. Not with the monkeypatch of the test: a test that calls its undo() would undo
@@ -36,6 +44,25 @@ def _private_settings_files(tmp_path):
         mp.setattr(settings, "CFG_PATH", tmp_path / "cfg.json")
         mp.setattr(settings, "SHARED_PATH", tmp_path / "shared_config.json")
         mp.setattr(secret, "_path", lambda name: tmp_path / "keys" / f"{name}.key")
+        yield
+
+
+_edges = {}
+
+
+@pytest.fixture(autouse=True)
+def _edges_found_once():
+    """The page's edges in a photo seen before are the same again: finding them took most of the time of many tests. A photo or a setting
+    that is new is looked at for real."""
+    find = page_detect.find_page
+
+    def once(img, *a, **kw):
+        key = img.shape, hashlib.sha1(img.tobytes()).hexdigest(), repr((a, kw))
+        if key not in _edges:
+            _edges[key] = find(img, *a, **kw)
+        return copy.deepcopy(_edges[key])
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(page_detect, "find_page", once)
         yield
 
 
@@ -62,23 +89,11 @@ def held(monkeypatch):
 
 
 # ---------------------------------------------------------------- the real window, offscreen
-_edges = {}
-
-
 @pytest.fixture
 def window(cfg, tmp_path, monkeypatch):
-    from pageturner import page_detect
-    find = page_detect.find_page
-
-    def once(img, *a, **kw):
-        """The page's edges in a photo seen before are the same again: finding them takes most of the time of these tests."""
-        key = hashlib.sha1(img.tobytes()).hexdigest(), repr((a, kw))
-        if key not in _edges:
-            _edges[key] = find(img, *a, **kw)
-        return copy.deepcopy(_edges[key])
-    monkeypatch.setattr(page_detect, "find_page", once)
     from test_engine import Phone2, make_photos
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from PySide6 import QtCore
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     from pageturner.ui.controller import Controller
     from pageturner.ui.main_window import MainWindow
@@ -99,6 +114,8 @@ def window(cfg, tmp_path, monkeypatch):
     yield app, ctl, win
     win._ask_unsaved = lambda _n: "now"             # nobody is there to answer
     win.close()
+    win.deleteLater()                               # a closed window is still there, and slows down all tests after it
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture
