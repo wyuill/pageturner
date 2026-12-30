@@ -17,7 +17,7 @@ GLYPH = {
     "people": 0xE716, "translate": 0xE8C1, "minus": 0xE738, "plus": 0xE710, "up": 0xE70E, "down": 0xE70D, "edit": 0xE70F,
     "bold": 0xE8DD, "italic": 0xE8DB, "list": 0xE8FD, "link": 0xE71B,
 }
-DRAWN = ("page_auto", "page1", "page_lr", "page_tb", "network", "deep", "area", "heading", "numbers", "table")
+DRAWN = ("page_auto", "page1", "page_lr", "page_tb", "network", "deep", "area", "heading", "numbers", "table", "maybe")
 _font = None
 
 
@@ -86,6 +86,14 @@ def _draw(p, name, col, s):
         p.drawRect(QRectF(s * .1, s * .18, s * .8, s * .64))
         p.drawLine(QPointF(s * .1, s * .4), QPointF(s * .9, s * .4))
         p.drawLine(QPointF(s * .5, s * .18), QPointF(s * .5, s * .82))
+    elif name == "maybe":                           # the ? of a maybe match, on its yellow
+        p.fillRect(QRectF(s * .06, s * .06, s * .88, s * .88), QColor(col))
+        f = QFont(theme.FONT.split(",")[0].strip('" '))
+        f.setBold(True)
+        f.setPixelSize(round(s * .8))
+        p.setFont(f)
+        p.setPen(QColor(theme.on("maybe") if col == theme.level_color("maybe") else "white"))
+        p.drawText(QRectF(0, 0, s, s), Qt.AlignmentFlag.AlignCenter, "?")
     elif name == "deep":                            # the deep read's diamond
         p.setBrush(QColor(col))
         p.drawPolygon([QPointF(s * 0.5, s * 0.16), QPointF(s * 0.84, s * 0.5), QPointF(s * 0.5, s * 0.84), QPointF(s * 0.16, s * 0.5)])

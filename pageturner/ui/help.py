@@ -264,7 +264,7 @@ still, whether the light is good, and a quick test of whether the text can be re
     ("Crop", "<a href='#crop'>Set the corners</a> yourself, or use the whole photo."),
     ("Split", "Makes two pages of it. On a page that was split it says <b>Join</b>."))}
 <h2>This piece so far</h2>
-<p>Every page. Click one to show it, or right-click it for everything you can do with it. The counts above go to the next page to retake, to check, or with a word you are looking for.</p>
+<p>Every page. Click one to show it, or right-click it for everything you can do with it. The counts above go to the next page to retake, to check, or with a match or a maybe match.</p>
 <h2>The buttons at the bottom</h2>
 {_table(
     ("Auto, Space", "Photos by themselves, or only when you press the space bar."),

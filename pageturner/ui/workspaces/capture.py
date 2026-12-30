@@ -127,18 +127,22 @@ class CaptureWorkspace(Workspace):
         self.split.addWidget(self.page)
 
         # ---------------- the pages so far, the newest at the bottom
-        col, cl, _, _ = panel("This piece so far", "")
+        # how many have a match or a maybe match is beside the title (a sign and a number); what there is to do has a row of its own, half for each
+        col, cl, found, _ = panel("This piece so far", "")
         cl.setContentsMargins(8, 8, 8, 8)
         chips = QHBoxLayout()
         chips.setSpacing(4)
         self.chips = {}
         for kind, tip in (("problem", "Pages that need to be taken again."), ("check", "Pages worth a quick look (blurry, maybe a duplicate, text hard to read)."),
-                          ("hit", "Pages with a word from your word list.")):
+                          ("hit", "Pages with a word from your word list."), ("maybe", "Pages with a word that looks like one on your word list.")):
             chip = QPushButton()
             chip.setObjectName("quiet")
-            chip.setToolTip(f"{tip} Press to go to the next one.")
+            chip.tip = f"{tip} Press to go to the next one."
             chip.clicked.connect(lambda _c=False, kind=kind: ctl.next_issue(kind))
-            chips.addWidget(chip, 1)
+            if kind in ("problem", "check"):
+                chips.addWidget(chip, 1)
+            else:
+                found.addWidget(chip)
             self.chips[kind] = chip
         cl.addLayout(chips)
         self.strip = Filmstrip(ctl, main.thumbs, size=145)
@@ -382,12 +386,16 @@ class CaptureWorkspace(Workspace):
     def _counts(self):
         red, amber = self.ctl.issues()
         hits = [n for n, p in self.ctl.pages.items() if p["ocr_status"] == "HIT"]
+        maybe = [n for n, p in self.ctl.pages.items() if self.ctl.tile_level(p) == "maybe"]
         self.reading.refresh()
         for level, items, word, icon in (("problem", red, "to retake", "cancel"), ("check", amber, "to check", "warn"),
-                                         ("hit", hits, "match" if len(hits) == 1 else "matches", "star")):
+                                         ("hit", hits, "match" if len(hits) == 1 else "matches", "star"), ("maybe", maybe, "maybe match" if len(maybe) == 1 else "maybe matches", "maybe")):
             chip = self.chips[level]
-            chip.setText(f"{len(items)} {word}")
-            loud = level if items and level != "hit" else ""                     # there is something to do
+            words = f"{len(items)} {word}"
+            chip.setText(words if level in ("problem", "check") else str(len(items)))
+            chip.setAccessibleName(words)
+            chip.setToolTip(f"<b>{words}</b><br>{chip.tip}")
+            loud = level if items and level in ("problem", "check") else ""                     # there is something to do
             chip.setIcon(icons.icon(icon, theme.on(level) if loud else theme.level_color(level) if items else theme.MUTED, 16))
             chip.setStyleSheet(f"QPushButton {{ background: {theme.level_color(level)}; color: {theme.on(level)}; font-weight: 700; }}" if loud else "")
             chip.setEnabled(bool(items))         # always shown (no shifting); grey at 0

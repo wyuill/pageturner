@@ -1,7 +1,6 @@
 """Settings: one list under headings, with what each one does written beside it. Under each heading come the ones most people
 need; the others open with "More options". The list on the left goes to a heading, and the box at the top shows only the settings
 that mention what is typed, wherever they are."""
-import html
 import os
 import shutil
 import threading
@@ -435,7 +434,7 @@ class SettingsDialog(QDialog):
         self.typed.setPlaceholderText("One on each line, for example:\nSmith\nBari\n13 Corps")
         self.typed.setTabChangesFocus(True)
         self.typed.setFixedHeight(150)
-        s.add("Words to look for", self.typed, f"These are added to your own word list, {html.escape(Path(self.own).name)}, when you press Save." if self.own else
+        s.add("Words to look for", self.typed, "These are added to your own word list, chosen below, when you press Save." if self.own else
               "Names, places, units or anything else, one on each line. Every page is checked for them, and a page that has one is marked green. "
               "A word read with a letter or two wrong is still found, as a <b>Maybe</b>.")
         self.words = QLineEdit(self.own)

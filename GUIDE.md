@@ -34,7 +34,7 @@ The documents in the pictures are made up.
 2. The **page just taken**, as it was saved. Look at it now and then. Under it you can take it again, or **Keep** it (K) if the warning doesn't matter.
 3. The green button is always what to do next. Here it takes the page again.
 4. **This piece so far**: all its pages. Click one to see it; amber and red ones have a warning.
-5. How many are still to retake and to check, and how many have a word you are looking for. Press one to go to the next such page.
+5. How many are still to retake and to check. Above that, how many have a word you are looking for (the star), or maybe have one (the question mark). Press one to go to the next such page.
 
 ### Check photos: Look at each page closely
 

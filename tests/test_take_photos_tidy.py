@@ -54,13 +54,31 @@ def test_the_coloured_buttons_go_round_the_pages(window):
     for n, p in ctl.pages.items():
         p.update(level="ok", approved=True, ocr_status="HIT" if n in (first, last) else "NONE")
     cap._counts()
-    assert cap.chips["hit"].text() == "2 matches" and not cap.chips["problem"].isEnabled()
+    assert cap.chips["hit"].text() == "2" and "2 matches" in cap.chips["hit"].toolTip() and not cap.chips["problem"].isEnabled()
     ctl.select(first)
     seen = []
     for _ in range(3):
         cap.chips["hit"].click()
         seen.append(ctl.sel)
     assert seen == [last, first, last]
+
+
+def test_matches_and_maybes_are_beside_the_title(window):
+    app, ctl, win = window
+    cap = win.workspace("Capture")
+    win.show_workspace(0)
+    first, last = min(ctl.pages), max(ctl.pages)
+    for n, p in ctl.pages.items():
+        p.update(level="ok", codes=[], approved=False, readable=.9, text_final=False, ocr_status="MAYBE" if n == last else "NONE")
+    cap._counts()
+    app.processEvents()
+    c = cap.chips
+    assert c["maybe"].text() == "1" and "1 maybe match<" in c["maybe"].toolTip() and not c["hit"].isEnabled()
+    ctl.select(first)
+    c["maybe"].click()
+    assert ctl.sel == last
+    assert c["maybe"].y() < c["problem"].y() == c["check"].y()
+    assert c["problem"].width() + c["check"].width() > .9 * cap.strip.width()              # the whole row is theirs
 
 
 def test_the_reading_choice(window):
