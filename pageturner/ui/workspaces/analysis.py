@@ -21,6 +21,7 @@ from pageturner.deep_read import in_place
 from pageturner.results import all_hits, only_fast
 from pageturner.search import page_text, search_pages, sentence_context, span_box
 from pageturner.ui import icons, theme
+from pageturner.ui.widgets.common import small
 from pageturner.ui.widgets.filmstrip import ThumbCache
 from pageturner.ui.widgets.granularity import Granularity
 from pageturner.ui.widgets.notes_panel import split_tags
@@ -278,21 +279,49 @@ class SearchTab(_Tab):
                                 "everywhere in Apulia.")
         ways = QHBoxLayout()
         ways.setSpacing(18)
-        for w in (self.fuzzy, self.all, self.meaning):
+        for w in (self.fuzzy, self.all):
             ways.addWidget(w)
-        self.place, self.date = Granularity("place", "town"), Granularity("date", "day")
-        for w in (self.place, self.date):
-            ways.addWidget(w)
-            w.changed.connect(lambda _v: self.timer.start())
-            self.meaning.toggled.connect(w.setEnabled)
+        self.more = QPushButton()                          # searching by meaning, and how widely
+        self.more.setCheckable(True)
+        self.more.setToolTip("Search by meaning: Apulia also finds Bari, and March 1945 also finds 12.3.45. Choose how widely.")
+        small(self.more, 9)
+        ways.addWidget(self.more)
         ways.addStretch()
         self.lay.insertLayout(1, ways)
+        self.meanings = QWidget()
+        by = QHBoxLayout(self.meanings)
+        by.setContentsMargins(0, 0, 0, 0)
+        by.setSpacing(18)
+        by.addWidget(self.meaning)
+        self.place, self.date = Granularity("place", "town"), Granularity("date", "day")
+        self.usual = {self.place: self.place.value(), self.date: self.date.value()}
+        for w in (self.place, self.date):
+            by.addWidget(w)
+            w.changed.connect(lambda _v: (self._more_says(), self.timer.start()))
+            self.meaning.toggled.connect(w.setEnabled)
+        by.addStretch()
+        self.meaning.toggled.connect(lambda _b: self._more_says())
+        self.more.toggled.connect(lambda _b: self._more_says())
+        self.lay.insertWidget(2, self.meanings)
+        self._more_says()
+        self.wider = QPushButton("Search all pieces")      # offered when this piece has nothing
+        self.wider.setIcon(icons.icon("search"))
+        self.wider.clicked.connect(lambda: self.all.setChecked(True))
+        self.wider.hide()
+        self.lay.insertWidget(self.lay.indexOf(self.info) + 1, self.wider, 0, Qt.AlignmentFlag.AlignLeft)
         self.info.setText(SEARCHES)
         self.q.textChanged.connect(lambda _t: self.timer.start())
         self.q.returnPressed.connect(self._show)
         self.fuzzy.toggled.connect(lambda _b: self._show())
         self.meaning.toggled.connect(lambda _b: self._show())
         self.all.toggled.connect(lambda _b: self.refresh())
+
+    def _more_says(self):
+        """What is under "More options" is shown or not; if it is not as usual, the button says so."""
+        n = (not self.meaning.isChecked()) + sum(w.value() != v for w, v in self.usual.items())
+        self.meanings.setVisible(self.more.isChecked())
+        self.more.setIcon(icons.icon("up" if self.more.isChecked() else "down"))
+        self.more.setText("Fewer options" if self.more.isChecked() else f"More options ({n} changed)" if n else "More options")
 
     def _add_dates(self):
         """The choice of dates, beside the search box."""
@@ -361,6 +390,7 @@ class SearchTab(_Tab):
         """Search with what is chosen now. The dates on the pages are not looked for again unless the pages have changed."""
         self.timer.stop()
         self.start_rows()
+        self.wider.hide()
         q = self.q.text().strip()
         if self.dates_old and (not q or self.how.currentData() != "all"):
             self._find_dates()
@@ -481,6 +511,12 @@ class SearchTab(_Tab):
                           + (" with a date in this time" if timed else "")
                           + (f", {yours} of them in what you added (notes, tags and titles)." if (
                               yours := sum(any(s in ADDED for s in r["sources"]) for r in res)) else ".") + note)
+        if not res:
+            read = f"the {len(pages)} pages" if len(pages) != 1 else "the only page"
+            self.info.setText(f"\u201c{q}\u201d was not found in {read}{' with a date in this time' if timed else ''} "
+                              f"{'read so far' if self.all.isChecked() else 'of this piece read so far'}.{note}" if pages else
+                              f"No page has a date in this time.{note}" if timed else "None of the pages have been read yet, so there is nothing to search.")
+            self.wider.setVisible(not self.all.isChecked() and any(pfx != self.ctl.eng.prefix for pfx, _n in list(self.ctl.hub.pages)))
         out = []
         for r in res:
             key = (r["prefix"], r["n"])
@@ -568,7 +604,7 @@ class MatchesTab(_Tab):
         ctl = self.ctl
         self.start_rows()
         if not ctl.hub.terms:
-            self.info.setText("No word list is loaded. Load one from the \u2699 menu to find matches.")
+            self.info.setText("There are no words to look for yet. Type some in Settings, Word list and file list.")
             self.list.set_rows("")
             return
         with ctl.hub.lock:

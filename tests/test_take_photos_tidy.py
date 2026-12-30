@@ -13,11 +13,13 @@ def test_a_warning_that_nothing_else_says_stays_until_it_was_seen(window):
     ctl.eng._say_once("disk", True, "The disk is nearly full.", "problem")
     ctl.eng.info("Page 4 saved.", "ok")
     assert "disk is nearly full" in said() and not line.ok.isHidden()
-    ctl.eng.info("Backup of a.jpg failed.", "check", stay=True)
-    ctl.eng.info("Backup of a.jpg failed.", "check", stay=True)            # once is enough
-    assert "Backup" in said() and "1 more" in line.says.text()
+    ctl.eng.info("Backup of A_0001.jpg failed.", "check", stay=True)
+    ctl.eng.info("Backup of A_0002.jpg failed.", "check", stay=True)       # the same about another page takes its place
+    assert "A_0002" in said() and "next (1)" in line.ok.text()
     line.ok.click()
-    assert line.ok.isHidden() and not line.stays
+    assert "disk is nearly full" in said() and line.ok.text() == "OK"
+    line.ok.click()
+    assert line.ok.isHidden() and "Page 4 saved" not in line.stays
     ctl.eng.info("Page 5: blurry", "check")                               # about a page: the banner and the strip say it too
     assert "Page 5" in said() and line.ok.isHidden()
 

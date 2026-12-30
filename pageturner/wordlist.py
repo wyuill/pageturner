@@ -177,6 +177,34 @@ def append_term(path, word, group="added", strength="HIT"):
     return True
 
 
+def typed_path(base):
+    """Where the words are kept that were typed in, rather than in a list of your own."""
+    return Path(base) / "_notes" / "words to look for.csv"
+
+
+def typed(path):
+    """The words in a list that was typed in, in order."""
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            return [r[0] for r in list(csv.reader(f))[1:] if r and r[0].strip()]
+    except OSError:
+        return []
+
+
+def save_typed(path, words):
+    """Make the list from words typed in. Each counts as a match when it is found, also if a letter or two was read wrongly."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+        csv.writer(f).writerows([("term", "strength"), *((w, "HIT") for w in words)])
+    try:
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 # ---------------------------------------------------------------- matching
 class Line:
     def __init__(self, i, text, box):

@@ -136,6 +136,8 @@ class TextPanel(QWidget):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.browser)
         self.stack.addWidget(self.editor)
+        self.stack.setMinimumHeight(90)                    # the editor needs more, but only while it is there
+        self.stack.currentChanged.connect(lambda i: self.stack.setMinimumHeight(0 if i else 90))
         lay.addWidget(self.stack, 1)
         self.show_left_out = False       # the lines the deep read seemed to make up are listed only when asked for
         self.words_lbl = QLabel()        # words highlighted while working, with remove / save links

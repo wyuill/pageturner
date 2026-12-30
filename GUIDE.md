@@ -34,17 +34,17 @@ The documents in the pictures are made up.
 2. The **page just taken**, as it was saved. Look at it now and then.
 3. This button, or R, takes the page again. **Keep** (K) says that the warning doesn't matter.
 4. All pages so far. Click one to see it; amber and red ones have a warning.
-5. How many are still to retake and to check, and have a word from your list. Click to go to the next one.
+5. How many are still to retake and to check, and how many have a word you are looking for. Click to go to the next one.
 
 ### Check photos: Look at each page closely
 
 ![Look at each page closely](assets/guide/app-3-review.png)
 
 1. Go from page to page with the arrows, or the arrow keys.
-2. Scroll to zoom in. Words on your word list are marked. Double-click a spot to look closer.
+2. Scroll to zoom in. The words you are looking for are marked. Double-click a spot to look closer.
 3. **Crop**: set the corners of the page yourself. The buttons after it take the page again, or keep it as it is.
 4. **Read area**: drag a box round writing that was missed, to have it read.
-5. Show only the pages to **Retake**, to **Check**, **Unread**, or with **Matches**.
+5. Show only the pages to **Retake**, to **Check**, or with **Matches**. The green button under them goes to the next one that needs a look, and **Export PDF** makes one file of the piece.
 
 ### Check photos: Find words, correct the text, add notes
 
@@ -63,14 +63,14 @@ The documents in the pictures are made up.
 1. Type a name, number or word. Click a result to open its page.
 2. Also find similar spellings, such as Smith and Smyth.
 3. Search every piece you have photographed, not just this one.
-4. Search by meaning: *Apulia* also finds Bari, and *March 1945* also finds 12.3.45.
+4. **More options**: search by meaning, so that *Apulia* also finds Bari, and *March 1945* also finds 12.3.45. It is on unless you turn it off.
 5. Choose a year, or before, after and between two dates. Leave the word out to see every date, in order.
 
 ### Explore the text: See what is in the piece
 
 ![See what is in the piece](assets/guide/app-6-lists.png)
 
-1. **Matches**: every word on your word list, in its sentence.
+1. **Matches**: every word you are looking for, in its sentence.
 2. **Entities**: the people, places and organisations named, however they are spelled.
 3. **Network**: which documents those names join, as a picture.
 4. **Translation**: French and German pages beside their English. It is in Check photos too.
@@ -100,7 +100,7 @@ The documents in the pictures are made up.
 1. Not sure where a setting is? Type a word here.
 2. **Backup copy in**: a second copy of every page, for example on a USB stick.
 3. **Reading the text**: turn on the deep read, which is slower but better at handwriting.
-4. **Word list and file list**: the names, numbers and units to look out for, and the pieces to pick from in the Piece box.
+4. **Word list and file list**: type in the names and words to look for on every page. You can also choose a list of the pieces to pick from in the Piece box.
 
 **This piece** and **Crop and read again** (for this piece or all of them) are in the settings menu at the top right. **Add photos from this computer** is under More (…) on the Take photos
 screen, and splitting all pages that look like two, or reading those not read yet, is under the … beside **Pages** in Check photos.
@@ -222,7 +222,7 @@ These are optional, and are downloaded from inside PageTurner:
 | Names and places | Explore the text, Entities | 130 MB |
 | The list of places, for the map | Explore the text, Timeline and map | 17 MB |
 | French and German into English | Explore the text, Translation | 225 MB |
-| Cropping an open file to one sheet | Settings, Saving | 40 MB |
+| Cropping an open file to one sheet | Settings, Saving, More options | 40 MB |
 
 They are fixed versions, checked against their published fingerprints, and go to `%LOCALAPPDATA%\PageTurner\engines`, outside the project folder, so that a
 synced folder does not have to sync them. `tools\get_deep_reader.py` and `tools\get_language_models.py` do the same from a terminal; the first can also

@@ -196,7 +196,7 @@ def main():
 
     win.show_workspace(2)
     ana.search.q.setText("Smith")
-    save("app-5-search.png", win, [(ana.search.q, "end"), (ana.search.fuzzy, "top"), (ana.search.all, "top"), (ana.search.meaning, "top"),
+    save("app-5-search.png", win, [(ana.search.q, "end"), (ana.search.fuzzy, "top"), (ana.search.all, "top"), (ana.search.more, "top"),
                                      (ana.search.how, "top")])
     ana.tabs.setCurrentWidget(ana.matches)
     tabs = ana.tabs.tabBar()

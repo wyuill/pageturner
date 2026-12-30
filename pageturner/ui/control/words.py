@@ -5,6 +5,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from pageturner import backup
 from pageturner import deep_read
 from pageturner import file_list
 from pageturner import results
@@ -64,18 +65,27 @@ class Words:
         self.cfg["word_list"] = str(path)
         save_cfg(self.cfg)
         c = Counter(t["strength"] for t in terms)
-        self._log(f"Word list loaded: {len(terms)} terms ({c['HIT']} strong, {c['MAYBE']} weaker, {c['INFO']} page labels).", "ok")
+        self._log(f"Word list loaded: {len(terms)} terms ({c['HIT']} strong, {c['MAYBE']} weaker, {c['INFO']} page labels)." if self.own_list() else
+                  f"Looking for {len(terms)} word{'s' if len(terms) != 1 else ''} on every page.", "ok")
         if self.hub.loading and self.hub.terms is None:           # starting up: the text is matched as it is loaded
             self.hub.terms = terms
             return True
 
+        self._look_for(terms)
+        return True
+
+    def _look_for(self, terms):
+        """Look on every page again, in the background, without reading them again."""
+        self._wanted = terms
+
         def go():
             while self.hub.loading and not self._stopping:       # a list chosen while the saved text is still loading
                 time.sleep(0.1)
+            if self._wanted is not terms:                        # another list was chosen since
+                return
             self.hub.rematch(terms, notify=lambda pg: self.ev.put({"type": "match", "prefix": pg["prefix"], "n": pg["n"], "fresh": False}))
             self.ev.put({"type": "call", "fn": self.deep_backlog})     # new possible matches: deep read their lines
         threading.Thread(target=go, daemon=True).start()
-        return True
 
     def leave_out_again(self):
         """The setting for text the deep read seems to have made up was changed: use it on every page."""
@@ -267,12 +277,53 @@ class Words:
         self.notes.remove_word(self.eng.prefix, word)
         self._rematch_piece()
 
+    def own_list(self):
+        """The word list of your own that is used (a CSV file), or "" if there is none or the words were typed in."""
+        now = self.cfg.get("word_list") or ""
+        return "" if now and Path(now).parts[-2:] == wordlist.typed_path("").parts[-2:] else now
+
+    def typed_words(self):
+        """The words typed in to look for, if there is no list of your own; None if there is one."""
+        return None if self.own_list() else wordlist.typed(self.cfg.get("word_list") or wordlist.typed_path(self.cfg["base_dir"]))
+
+    def look_for(self, words):
+        """Look for these words, typed in, on every page. With a list of your own (a CSV file) they are added to it. Returns whether they are saved."""
+        words = list(dict.fromkeys(w for w in (" ".join(w.split())[:80] for w in words) if w and wordlist.word_term(w)))
+        before = self.typed_words()
+        if before is None:
+            return all([self.save_word_to_list(w) for w in words])
+        path = wordlist.typed_path(self.cfg["base_dir"])
+        if words == before and (not words or self.hub.terms and Path(self.cfg.get("word_list") or "") == path):
+            return True
+        if (now := self.cfg.get("word_list")) and Path(now) != path:      # another save folder: keep the words already there too
+            words = list(dict.fromkeys([*words, *wordlist.typed(path)]))
+        try:
+            wordlist.save_typed(path, words)
+        except OSError as e:
+            self._log(f"The words to look for could not be saved ({e}). Try again in a moment.", "problem", stay=True)
+            return False
+        if wrong := backup.copy_soon(self.cfg, path):
+            self._log(f"The words to look for are saved, but not copied to the backup ({wrong}).", "check")
+        if words:
+            return self.load_word_list(path, quiet=True)
+        self.cfg["word_list"] = ""                          # none left: nothing is looked for
+        save_cfg(self.cfg)
+        self._look_for([])
+        return True
+
     def save_word_to_list(self, word):
         """Add a word to the CSV word list for good."""
         word = " ".join(word.split())[:80]
-        path = self.cfg.get("word_list")
-        if not path or not Path(path).exists():
-            self._log("Choose a word list first (Settings, Word list and file list), then save words to it.", "check")
+        path = self.own_list()
+        if not path:
+            before = self.typed_words()
+            if word.lower() in (w.lower() for w in before):
+                self._log(f"\u201c{word}\u201d is already one of the words to look for.", "info")
+                return True
+            return self.look_for([*before, word])
+        if not Path(path).exists():
+            self._log(f"Your word list {Path(path).name} is not where it was, so \u201c{word}\u201d was not added. Choose it again in Settings, "
+                      "Word list and file list.", "check")
             return False
         try:
             added = wordlist.append_term(path, word)

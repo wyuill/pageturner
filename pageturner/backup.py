@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from pageturner.pages import file_no
+from pageturner.wordlist import typed_path
 
 SUBFOLDERS = ("_spreads", "_originals", "_meta")
 SMALL = 1 << 18                 # files up to this size are always compared byte by byte: a changed record can keep its size
@@ -44,10 +45,10 @@ def own_work(base, prefix):
 
 
 def shared_work(base):
-    """What you have added that is about every piece: names you corrected or combined, and your findings (not the copies of
+    """What you have added that is about every piece: names you corrected or combined, words you typed in to look for, and your findings (not the copies of
     them to read, which are made again whenever they are needed)."""
     f, found = Path(base) / "_names" / "_corrections.json", Path(base) / "_findings"
-    return ([f] if f.exists() else []) + sorted(found.glob("*.json"))
+    return [x for x in (f, typed_path(base)) if x.exists()] + sorted(found.glob("*.json"))
 
 
 def wanted(base, backup, prefix):

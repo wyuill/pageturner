@@ -1,5 +1,7 @@
-"""Settings: one list under headings, with what each one does written beside it. The list on the left goes to a heading, and
-the box at the top shows only the settings that mention what is typed."""
+"""Settings: one list under headings, with what each one does written beside it. Under each heading come the ones most people
+need; the others open with "More options". The list on the left goes to a heading, and the box at the top shows only the settings
+that mention what is typed, wherever they are."""
+import html
 import os
 import shutil
 import threading
@@ -9,7 +11,7 @@ import cv2
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout,
-                               QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
+                               QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
                                QWidget)
 
 from pageturner import deep_read
@@ -19,10 +21,15 @@ from pageturner import secret
 from pageturner import translate as tr
 from pageturner.phone import PhoneError
 from pageturner.settings import PRIVATE_KEYS, SHARED_PATH, export_cfg, save_cfg
-from pageturner.ui import theme
+from pageturner.ui import icons, theme
 
 LABEL_W = 230
 LISTS = "Word list and file list"
+# settings under "More options"
+MORE = {"crop_sheet", "straighten", "crop_margin", "camera_dir", "shutter_key", "shutter_tap", "adb_path", "serial", "phone_banner",
+        "wait_for_whole_page", "wait_for_turn", "cooldown", "motion_threshold", "still_threshold", "live_same_percent", "photo_timeout", "motion_crop",
+        "min_sharpness", "duplicate_threshold", "ocr_engine", "ocr_max_side", "ocr_rot180_conf", "deep_read_other", "deep_leave_out", "deep_read_graphics",
+        "deep_read_share", "deep_read_threads", "deepl_key", "citation_format"}
 TRANSLATE = (("manual", "When I ask"), ("auto", "By themselves"))
 TWO_PAGES = (("warn", "Warn me"), ("auto", "Split them for me"), ("off", "Do nothing"))
 
@@ -66,9 +73,10 @@ class DoubleSpin(NoWheel, QDoubleSpinBox):
 
 
 class Section(QWidget):
-    """A heading and its settings."""
+    """A heading and its settings: first those most people need, then a button that opens the others."""
 
-    def __init__(self, title, about=""):
+    def __init__(self, title, about="", more=""):
+        """more: what is among the others, in a few words, so that nothing useful is out of mind."""
         super().__init__()
         self.title, self.rows = title, []            # rows: (widget, words to look in)
         self.lay = QVBoxLayout(self)
@@ -79,6 +87,50 @@ class Section(QWidget):
         self.lay.addWidget(h)
         if about:
             self.lay.addWidget(self.said(about))
+        self.first = QVBoxLayout()
+        self.first.setSpacing(14)
+        self.lay.addLayout(self.first)
+        self.more = QPushButton()                    # opens the others
+        self.more.setCheckable(True)
+        self.more.toggled.connect(self.open)
+        self.also = self.said(f"Includes {more}.")
+        self.bar = QWidget()
+        bar = QHBoxLayout(self.bar)
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(12)
+        bar.addWidget(self.more)
+        bar.addWidget(self.also, 1)
+        self.bar.setVisible(bool(more))
+        self.lay.addWidget(self.bar)
+        self.others = QWidget()
+        self.rest = QVBoxLayout(self.others)
+        self.rest.setContentsMargins(0, 0, 0, 0)
+        self.rest.setSpacing(14)
+        self.lay.addWidget(self.others)
+        self.has_more = bool(more)
+        self.open(False)
+
+    def open(self, on):
+        self.others.setVisible(on)
+        self.also.setVisible(not on)
+        self.more.setText("Fewer options" if on else "More options")
+        self.more.setIcon(icons.icon("up" if on else "down"))
+
+    def put(self, row, words, more=False):
+        """A row, among the first or the others, and the words it can be found by."""
+        (self.rest if more else self.first).addWidget(row)
+        self.rows.append((row, words.lower()))
+
+    def find(self, words):
+        """Show only the rows with all of these words, also those not opened. Returns how many there are; with no words, all is as it was."""
+        found = 0
+        for row, says in self.rows:
+            hit = all(w in says for w in words)
+            row.setVisible(hit)
+            found += hit
+        self.bar.setVisible(self.has_more and not words)
+        self.others.setVisible(bool(words) or self.more.isChecked())
+        return found
 
     @staticmethod
     def said(text):
@@ -88,7 +140,7 @@ class Section(QWidget):
         l.setStyleSheet(f"color: {theme.MUTED}; font-size: 11pt;")
         return l
 
-    def add(self, label, widget, tip):
+    def add(self, label, widget, tip, more=False):
         """A setting with its name on the left (or none, for a tick box) and what it does underneath."""
         row = QWidget()
         lay = QHBoxLayout(row)
@@ -115,9 +167,7 @@ class Section(QWidget):
                 said.setContentsMargins(32, 0, 0, 0)
             side.addWidget(said)
         lay.addLayout(side, 1)
-        self.lay.addWidget(row)
-        words = [label, tip, self.title] + ([widget.text()] if isinstance(widget, QCheckBox) else [])
-        self.rows.append((row, " ".join(words).lower()))
+        self.put(row, " ".join([label, tip, self.title] + ([widget.text()] if isinstance(widget, QCheckBox) else [])), more)
         return row
 
 
@@ -153,15 +203,15 @@ class SettingsDialog(QDialog):
         self.area.setWidget(host)
         middle.addWidget(self.area, 1)
 
-        def section(title, about=""):
-            s = Section(title, about)
+        def section(title, about="", more=""):
+            s = Section(title, about, more)
             self.sections.append(s)
             self.body.addWidget(s)
             self.nav.addItem(title)
             return s
 
         def add(s, key, label, widget, tip):
-            s.add(label, widget, tip)
+            s.add(label, widget, tip, more=key in MORE)
             self.w[key] = widget
             return widget
 
@@ -180,7 +230,7 @@ class SettingsDialog(QDialog):
             return s
 
         # ---- Saving
-        s = section("Saving")
+        s = section("Saving", more="cropping to one sheet of an open file, level lines, the border, and settings for another computer")
         self.base = QLineEdit(c.get("base_dir", ""))
         s.add("Save pages in", _path_row(self.base, "Folder for saved pages"), "Each piece gets its own folder here.")
         self.backup = QLineEdit(c.get("backup_dir", ""))
@@ -212,8 +262,13 @@ class SettingsDialog(QDialog):
         add(s, "crop_margin", "Border kept round the page", num("crop_margin", 0, 0.1, 0.005, 3),
             "A little extra around the page edge so nothing is trimmed off (0.015 = 1.5%).")
 
+        exp = QPushButton("Save and export to config.json")
+        exp.clicked.connect(lambda: self._save(export=True))
+        s.add("For another computer", self._left(exp), f"Saves, then also writes these settings to <b>{SHARED_PATH.name}</b> in the PageTurner folder: the "
+              "starting settings for a new copy of PageTurner. Folders, the word and file list, the phone serial and window sizes are left out.", more=True)
+
         # ---- Phone
-        s = section("Phone and camera")
+        s = section("Phone and camera", more="the phone's photo folder, the shutter button, the camera picture, adb and the banner on the phone")
         cam = Combo()
         cam.addItems(["Pixel Camera", "Open Camera"])
         cam.setCurrentIndex(0 if c.get("camera_app") == "pixel" else 1)
@@ -229,8 +284,7 @@ class SettingsDialog(QDialog):
         test.setToolTip("Take one photo on the phone, to see that it works. What happened is at the bottom right of the Take photos screen.")
         test.setAutoDefault(False)
         test.clicked.connect(ctl.test_shutter)
-        s.lay.addWidget(test, 0, Qt.AlignmentFlag.AlignLeft)
-        s.rows.append((test, "try test the shutter " + s.title.lower()))
+        s.put(self._left(test), "try test the shutter " + s.title)
         add(s, "shutter_key", "Button key code", num("shutter_key", 0, 400, 1, 0), "24 = volume up, 27 = camera button.")
         tap = QLineEdit(", ".join(str(v) for v in c.get("shutter_tap", [540, 2400])))
         add(s, "shutter_tap", "Tap position (x, y)", tap, "Screen position of the shutter button, used with \u201cTap the screen\u201d.")
@@ -246,7 +300,7 @@ class SettingsDialog(QDialog):
         vl.addWidget(self.vf_label, 1)
         vl.addWidget(fb)
         vl.addWidget(rb)
-        row = s.add("Camera picture", vf, "Looks at the phone's screen and finds the 4:3 camera picture, so only that is shown and watched.")
+        row = s.add("Camera picture", vf, "Looks at the phone's screen and finds the 4:3 camera picture, so only that is shown and watched.", more=True)
         self.vf_preview = QLabel()
         self.vf_preview.setFixedHeight(220)
         self.vf_preview.hide()
@@ -260,8 +314,8 @@ class SettingsDialog(QDialog):
               "blue = ready, white = taking the photo, amber / red = look at the screen. Set up once in Tasker: see Help, Phone banner.")
 
         # ---- Automatic photos
-        s = section("Automatic photos", "When photos are taken by themselves (Auto). Change the numbers only if photos are taken too early, "
-                    "too late or not at all.")
+        s = section("Automatic photos", "When photos are taken by themselves (Auto).",
+                    more="waiting for the whole page or a turned page, and the numbers to change if photos are taken too early, too late or not at all")
         check(s, "wait_for_whole_page", "Wait until the whole page is in view before taking the photo",
               "Holds the shutter while the live picture shows the page cut off (up to 8 seconds).")
         check(s, "wait_for_turn", "Wait while the page has not been turned",
@@ -287,7 +341,7 @@ class SettingsDialog(QDialog):
             "Used only when the camera picture cannot be found: parts of the phone's screen to ignore, as fractions from 0 to 0.45.")
 
         # ---- Checks
-        s = section("Page checks", "What is looked for in each photo as it is saved.")
+        s = section("Page checks", "What is looked for in each photo as it is saved.", more="how blurry, and how alike, a page has to be for a warning")
         check(s, "check_framing", "Warn when the page is cut off at an edge", "A red problem: the page runs off the photo.")
         check(s, "check_obstruction", "Warn when something covers the page", "A red problem: e.g. a hand left over the page.")
         check(s, "check_blur", "Warn when the text looks blurry", "An amber warning. The text is not read until the page is kept or retaken.")
@@ -297,7 +351,7 @@ class SettingsDialog(QDialog):
             "Lower it if different pages are called duplicates.")
 
         # ---- Text reading
-        s = section("Reading the text")
+        s = section("Reading the text", more="which text reader, how much of the computer the deep read may use, the graphics chip, other pieces, and what is left out")
         eng = Combo()
         eng.addItems(["rapidocr", "windows"])
         eng.setCurrentText(c.get("ocr_engine", "rapidocr"))
@@ -371,21 +425,30 @@ class SettingsDialog(QDialog):
             share.setEnabled(False)
 
         # ---- Lists
-        s = section(LISTS, "Both are optional. Save the blank lists, fill them in with Excel, then choose them here.")
-        self.words = QLineEdit(c.get("word_list", ""))
+        s = section(LISTS, "All of this is optional.")
+        self.own = ctl.own_list()
+        self.typed = QPlainTextEdit("\n".join(ctl.typed_words() or []))
+        self.typed.setPlaceholderText("One on each line, for example:\nSmith\nBari\n13 Corps")
+        self.typed.setTabChangesFocus(True)
+        self.typed.setFixedHeight(150)
+        s.add("Words to look for", self.typed, f"These are added to your own word list, {html.escape(Path(self.own).name)}, when you press Save." if self.own else
+              "Names, places, units or anything else, one on each line. Every page is checked for them, and a page that has one is marked green. "
+              "A word read with a letter or two wrong is still found, as a <b>Maybe</b>.")
+        self.words = QLineEdit(self.own)
+        s.add("Or a word list of your own (CSV)", _path_row(self.words, "Word list", False, "CSV (*.csv)"),
+              "For long lists, other spellings, and words that should count for less. It is used instead of the words typed in above, which are kept. "
+              "See word_list_template.csv for the columns.")
+        self.files = QLineEdit(c.get("file_list", ""))
+        s.add("File list (Excel)", _path_row(self.files, "Order plan spreadsheet", False, "Excel (*.xlsx)"),
+              "The pieces you plan to photograph: a spreadsheet with a \u201cReference\u201d column. They then appear in the Piece box.")
         blank = QPushButton("Save blank lists to fill in\u2026")
         blank.setAutoDefault(False)
         blank.clicked.connect(self._save_templates)
-        s.lay.addWidget(blank, 0, Qt.AlignmentFlag.AlignLeft)
-        s.rows.append((blank, "blank empty template word list file list " + s.title.lower()))
-        s.add("Word list (CSV)", _path_row(self.words, "Word list", False, "CSV (*.csv)"),
-              "Names and words to look for on every page. See word_list_template.csv for the columns.")
-        self.files = QLineEdit(c.get("file_list", ""))
-        s.add("File list (Excel)", _path_row(self.files, "Order plan spreadsheet", False, "Excel (*.xlsx)"),
-              "Optional: a spreadsheet with a \u201cReference\u201d column. Its entries appear in the Piece box.")
+        blank.setToolTip("A blank word list and file list. Fill them in with Excel, then choose them here with Browse.")
+        s.put(self._left(blank), "blank empty template word list file list " + s.title)
 
         # ---- Entities and translation
-        s = section("Entities and translation")
+        s = section("Entities and translation", more="other languages, with a DeepL key")
         fn = check(s, "find_names", "Find people, places, organisations and dates in the background",
                    "For Explore the text: Entities, Network and searching by meaning. Runs on this computer, when it has nothing else to read.")
         fn.setChecked(bool(c.get("find_names", True)))
@@ -405,10 +468,10 @@ class SettingsDialog(QDialog):
             "this computer, encrypted for your Windows account, and is not in the settings files.")
         self.forget = QCheckBox("Forget the saved key")
         if self.had_key:
-            s.add("", self.forget, "")
+            s.add("", self.forget, "", more=True)
 
         # ---- Notes
-        s = section("Notes, citations and PDF")
+        s = section("Notes, citations and PDF", more="how a citation is laid out")
         check(s, "suggest_items", "Suggest when a page looks like the cover of a new item",
               "Only a suggestion: you choose whether to start an item there.")
         add(s, "archive_name", "Archive name", QLineEdit(c.get("archive_name", "")),
@@ -433,11 +496,6 @@ class SettingsDialog(QDialog):
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self._save)
         bb.rejected.connect(self.reject)
-        exp = bb.addButton("Save and export to config.json", QDialogButtonBox.ButtonRole.ActionRole)
-        exp.setToolTip(f"Save, then also write these settings to <b>{SHARED_PATH.name}</b> in the PageTurner folder. "
-                       "That file is the starting settings for a new copy of PageTurner (e.g. on another computer). "
-                       "Folders, word and file list paths, the phone serial and window sizes are left out.")
-        exp.clicked.connect(lambda: self._save(export=True))
         lay.addWidget(bb)
         for b in self.findChildren(QPushButton):          # Enter in the find box must not press anything
             b.setAutoDefault(False)
@@ -449,16 +507,22 @@ class SettingsDialog(QDialog):
         if at:                                             # once everything has its place
             QTimer.singleShot(0, lambda: self.nav.setCurrentRow([s.title for s in self.sections].index(at)))
 
+    @staticmethod
+    def _left(button):
+        """A button in a row of its own, no wider than it needs."""
+        row = QWidget()
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(button)
+        lay.addStretch(1)
+        return row
+
     # ------------------------------------------------------------ finding a setting
     def _filter(self, text):
         """Only the settings with all of these words in their name, heading or description."""
         words = text.lower().split()
         for i, s in enumerate(self.sections):
-            found = 0
-            for row, says in s.rows:
-                hit = all(w in says for w in words)
-                row.setVisible(hit)
-                found += hit
+            found = s.find(words)
             s.setVisible(bool(found))
             self.nav.item(i).setHidden(not found)
         self.none.setVisible(not any(not s.isHidden() for s in self.sections))
@@ -532,6 +596,22 @@ class SettingsDialog(QDialog):
         self._set_vf(r)
 
     # ------------------------------------------------------------ save
+    def _save_words(self):
+        """What to look for: the words typed in, or a list of your own."""
+        ctl, path, words = self.ctl, self.words.text().strip(), self.typed.toPlainText().splitlines()
+        if not path:
+            if self.own:                                       # the list of your own is no longer wanted: back to the words typed in
+                self.cfg["word_list"] = ""
+                words = [*(ctl.typed_words() or []), *words]
+            ctl.look_for(words)
+            return
+        if not self.own:                                       # kept, for when the list of your own is taken away again
+            ctl.look_for(words)
+        if path != self.own or not ctl.hub.terms:
+            ctl.load_word_list(path)
+        if self.own and any(w.strip() for w in words):
+            ctl.look_for(words)
+
     def _save(self, export=False):
         c, w = self.cfg, self.w
         try:
@@ -606,9 +686,7 @@ class SettingsDialog(QDialog):
             self.ctl.leave_out_again()
         self.ctl.names.changed()
         self.ctl.eng.vf = None
-        if self.words.text().strip() and self.words.text().strip() != (c.get("word_list") or "") or \
-           (self.words.text().strip() and not self.ctl.hub.terms):
-            self.ctl.load_word_list(self.words.text().strip())
+        self._save_words()
         if self.files.text().strip() and self.files.text().strip() != (c.get("file_list") or ""):
             self.ctl.load_file_list(self.files.text().strip())
         if c["camera_dir"] != old_dir:

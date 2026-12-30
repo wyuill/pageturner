@@ -109,7 +109,7 @@ Settings are read from three places, each one overriding the one before:
 2. **`config.json`**: shared starting settings, kept in the repository. A new copy of PageTurner starts from these.
 3. **`capture_config.json`**: your own settings, saved as you change them. It is not committed.
 
-To update `config.json` from your current settings, open **Settings** and press **Save and export to config.json**.
+To update `config.json` from your current settings, open **Settings**, then **More options** under Saving, and press **Save and export to config.json**.
 Personal and machine-specific settings are left out of the export: the save and backup folders, the word list and
 file list paths, the adb path, the phone serial, the deep-reader folder, the camera picture area, the last piece and
 the window layout.

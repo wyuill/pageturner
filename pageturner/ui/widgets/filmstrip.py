@@ -88,10 +88,13 @@ class PageModel(QAbstractListModel):
             return False
         if not self.filter:
             return True
-        p = self.ctl.pages[n]
+        return self.fits(self.ctl.pages[n], self.filter)
+
+    def fits(self, p, kind):
+        """Whether a page belongs to the ones to retake ("problem"), to check, and so on."""
         lv = self.ctl.tile_level(p)
         return {"problem": lv == "problem", "check": lv == "check", "maybe": lv == "maybe", "unread": self.ctl.unread(p),
-                "hit": p["ocr_status"] in ("HIT", "MAYBE")}.get(self.filter, True)
+                "hit": p["ocr_status"] in ("HIT", "MAYBE")}.get(kind, True)
 
     def reset(self):
         self.beginResetModel()

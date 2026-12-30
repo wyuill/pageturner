@@ -21,6 +21,7 @@ PAGE_ROLE = Qt.ItemDataRole.UserRole + 2
 OPEN_ROLE = Qt.ItemDataRole.UserRole + 3
 PIECE_ROLE = Qt.ItemDataRole.UserRole + 4      # the piece an entry is about
 CLOCK = re.compile(r"^(\d\d:\d\d)(:\d\d)?\s+")           # engine messages carry their own time
+NUMBERED = re.compile(r"\S*\d\S*")
 OTHER_PIECE = re.compile(r"^In (\S+), page (\d+(?:_[12])?)\b")
 LINES = 2                     # lines of text shown before an entry is clicked open
 GLYPH = {"problem": "error", "check": "warn", "maybe": "", "ok": "done", "hit": "star", "info": "info"}
@@ -178,8 +179,8 @@ class ActivityLine(QWidget):
 
     def stay(self, text, level):
         text = CLOCK.sub("", text)
-        if (text, level) not in self.stays:
-            self.stays.append((text, level))
+        kind = NUMBERED.sub("", text)                    # the same about another page takes its place
+        self.stays = [s for s in self.stays if NUMBERED.sub("", s[0]) != kind] + [(text, level)]
         self._show()
 
     def resizeEvent(self, e):
@@ -187,18 +188,19 @@ class ActivityLine(QWidget):
         self._show()
 
     def seen(self):
-        self.stays.clear()
+        self.stays = self.stays[:-1]                     # then the one before it, if there is one
         self._show()
 
     def _show(self):
         self.ok.setVisible(bool(self.stays))
-        more, shown = len(self.stays) - 1, self.stays[-1:] or self.last
-        fm, room = self.says.fontMetrics(), max(self.width() - 60 - self.all.sizeHint().width(), 80)
+        self.ok.setText("OK" if len(self.stays) < 2 else f"OK, next ({len(self.stays) - 1})")
+        shown = self.stays[-1:] or self.last
+        fm, room = self.says.fontMetrics(), max(self.width() - 60 - max(self.all.sizeHint().width(), self.ok.sizeHint().width() if self.stays else 0), 80)
         out, left = [], LINES
         for i, (text, level) in enumerate(shown):
             if left < 1:
                 break
-            lines = wrap(fm, text + (f" (and {more} more)" if more > 0 else ""), room, left)
+            lines = wrap(fm, text, room, left)
             left -= len(lines)
             colour = theme.level_color(level) if level not in ("info", "idle", "maybe") else theme.MUTED
             mark = theme.LEVELS.get(level, theme.LEVELS["info"])[2]

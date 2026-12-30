@@ -3,8 +3,8 @@
 Everything saves by itself a moment after you stop typing. The panel is tied to an ImageView, on which the pins
 are drawn and placed."""
 from PySide6.QtCore import QEvent, QStringListModel, Qt, QTimer
-from PySide6.QtWidgets import (QCompleter, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPushButton, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCompleter, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
 
 from pageturner.ui import theme
 from pageturner.ui.widgets.markdown import MarkdownBox, MarkdownCells
@@ -57,7 +57,13 @@ class NotesPanel(QWidget):
         b = QVBoxLayout(self.body)
         b.setContentsMargins(0, 0, 0, 0)
         b.setSpacing(6)
-        lay.addWidget(self.body, 1)
+        self.area = QScrollArea()             # on a small screen it scrolls, rather than taking the room of the pages above it
+        self.area.setWidgetResizable(True)
+        self.area.setFrameShape(QFrame.Shape.NoFrame)
+        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.area.setWidget(self.body)
+        lay.addWidget(self.area, 1)
 
         self.note_box = MarkdownBox("Your notes on this page\u2026")
         self.note = self.note_box.edit

@@ -41,7 +41,7 @@ p, li {{ font-size: 12.5pt; line-height: 140%; }}
 <li>For the next piece, type its reference in the <i>Piece</i> box at the top and press Enter (or pick it from the list if you have added
     a file list), or go back to Home.</li>
 <li>Optional: <b>add a word list</b>, the names and words to look for on every page, and <b>a file list</b>, the pieces to pick from in the <i>Piece</i> box.
-    Both are under <b>Word list and file list</b> in the settings menu at the top right: see <a href='#lists'>Word list and file list</a>.</li>
+    You can type the words in. Both are under <b>Word list and file list</b> in the settings menu at the top right: see <a href='#lists'>Word list and file list</a>.</li>
 <li>In the bar under the pictures choose <b>Auto</b> (a photo is taken by itself) or <b>Space</b> (you press Space), and how
     many pages are in each photo: one page, two side by side (an open book) or two stacked.</li>
 <li>Press the big <b>Start capturing</b> button.</li>
@@ -51,7 +51,7 @@ p, li {{ font-size: 12.5pt; line-height: 140%; }}
 <li>Press <b>I've finished</b>: it checks that everything is saved, and can make a PDF.</li>
 </ol>
 <p><b>Did the page turn?</b> Under the live picture, &ldquo;42% like page 12&rdquo; says how alike the page in view is to the last one photographed. If it is
-still the same page the outline turns <b style='color:{L['check'][0]}'>amber</b>, and Auto waits up to 8 seconds before it takes it again. Both can be changed in Settings, Automatic photos.</p>
+still the same page the outline turns <b style='color:{L['check'][0]}'>amber</b>, and Auto waits up to 8 seconds before it takes it again. Both can be changed in Settings, Automatic photos, More options.</p>
 <a name='lost'></a><h3>Photos that are still on the phone</h3>
 <p>Every photo is noted down as soon as it is taken, and copied from the phone a moment later. If that goes wrong, because the cable came loose, the disk is full or PageTurner
 was closed, its page is <b>red</b> and keeps its number, also after a restart. Plug the phone in and unlock it: the photos are then copied by themselves. Or press <b>Copy it again</b>, or for all of them <b>&middot;&middot;&middot; More</b>, <b>Copy photos not saved yet</b>.
@@ -148,7 +148,7 @@ nothing is lost; pages that were missed are picked up automatically.</p>
 So the parts it struggled with (the {redt} and faint outlines) are read again by a second, slower reader that is much better
 at handwriting (a small AI model that runs on this computer; <a href='#readers'>there are two to choose from</a> &mdash; nothing is sent anywhere). It works in the
 background only while the fast reader has nothing to do, at the lowest priority and with a capped share of the computer
-(Settings, Reading the text), so it falls behind during a long session and catches up when you pause or stop.
+(Settings, Reading the text, More options), so it falls behind during a long session and catches up when you pause or stop.
 The same settings show how fast it has been on this computer, and can let it <b>use the graphics chip</b> (a 31 MB download the first
 time), which is often about twice as fast. If the computer stutters while it reads, lower <b>Graphics chip use</b> there: the reader
 then pauses many times a second to let other programs draw, and takes longer.</p>
@@ -161,13 +161,13 @@ then read a few pages you know again (More, <i>Read the text again</i>, with the
 deep read's sign under a page to see which reader it was.</p>
 <p><b>Changing piece.</b> The open piece always goes first. When you switch, pages still waiting from the last piece stay in the
 queue behind it, and when the open piece has nothing left the deep read carries on with other pieces, the most recently
-photographed first. It can find word-list terms there too; the pop-up names the piece. Turn this off in Settings if you would
+photographed first. It can find word-list terms there too; the pop-up names the piece. Turn this off in Settings, Reading the text, More options, if you would
 rather it only did the open piece.</p>
 <p><b>Possible matches.</b> A {_tag('maybe', '? Maybe')} match is a word close to a term on your list (a letter or two
 different, or without its context words). The deep read always re-reads the lines these are on. If it finds the word itself,
 it counts as a match and you are not asked; otherwise hover over the word to see what it made of it. In Check photos, a line above the page text asks about each one (it is only there when there is something to decide): <b>Match</b> makes it a definite
 match (green, and counted in Explore the text, the CSV files and the PDF summary), <b>Not a match</b> removes it from the page, and
-<b>Undo</b> puts it back. The arrows go to the possible match before or after it, also on other pages. Click a ? pill to pick which word; the <b>Maybe</b> filter above the pages lists the pages still to
+<b>Undo</b> puts it back. The arrows go to the possible match before or after it, also on other pages. Click a ? pill to pick which word; <b>Maybe</b>, under <b>More</b> above the pages, lists the pages still to
 decide. Your decisions are kept if the page is re-cropped, read again or retaken.</p>
 <p><b>How far reading has got.</b> The bar beside <b>Off, Quick, Deep</b>, under the pages on Take photos, shows
 how many pages each reader has finished and roughly how long is left, e.g. <i>Deep read: 63/126 (approx 4hr 30min)</i>. Under the photo, a line says where that page is in the queue (for example &ldquo;&#9670; 6th in line &middot; about
@@ -190,7 +190,7 @@ can guess plausibly but wrongly (e.g. a place name), so always check a deep-read
 that looks right. PageTurner keeps how sure it was of each word, and <b>leaves out</b> what it was only guessing at, and what cannot be of the time
 (websites, much later years). Left-out text is not searched or matched. Under the page text, &ldquo;Left out: 3 lines&rdquo; can <b>Show</b> them and
 <b>put back</b> any that are right. This catches most of it, <b>not all</b>: check the photo, and <a href='#correct'>correct or remove</a> what is wrong.
-You can turn leaving out off in Settings, Reading the text.</p>
+You can turn leaving out off in Settings, Reading the text, More options.</p>
 <p>Pages deep read by an older version of PageTurner, which sent the writing in too small, are deep read again by themselves when there is nothing else
 to read. Until then their old text stays, with the plainly impossible lines left out.</p>
 
@@ -211,7 +211,7 @@ a copy of your pages, so check first that the archive's rules allow it.</p>
 the page gets a <i>Text corrected</i> tag.</p>
 <p>What the reader read is kept, so nothing is lost: <b>Undo</b> takes back the last change, and <b>Put back what was read</b>, then Save, takes back all of them on that page. If the
 page is read again, your corrections are put on the same lines. Any that no longer fit are listed under the text, never put in the wrong place.</p>
-<p><b>Unread</b> in Check photos lists the pages with much text that could not be read. When you have done what you can with one, press
+<p><b>Unread</b>, under <b>More</b> above the pages in Check photos, lists the pages with much text that could not be read. When you have done what you can with one, press
 <b>Save as final</b> below the text: it leaves that list, and what could not be read stays marked on the photo.</p>
 
 <a name='review'></a><h2>Check photos</h2>
@@ -219,7 +219,7 @@ page is read again, your corrections are put on the same lines. Any that no long
 is about <b>all pieces</b> together: how many pages there are, how many have been read and deep read, and how many are to retake, to check, may have a match or have one.
 Press one of those numbers to see the pieces they are in and go to one. Under the photo are the page's
 status, a tag for every check, and the word-list terms found; click a term to go to it. <b>Crop</b> lets you drag the four corners onto the page; <b>Original</b> shows the
-photo as taken. The filters above the pages show only pages to retake, to check, unread, or with matches; below them you can show
+photo as taken. The filters above the pages show only pages to retake, to check or with matches, and under <b>More</b> those unread or with possible matches; below them you can show
 one tag or one item. <b>Ctrl</b> or <b>Shift</b> + click selects several pages, to <b>Keep</b> or <b>Tag</b> them together. To discard a page,
 right-click it, or press Delete.</p>
 <p>Above the page text here and in the big page viewer are buttons to copy the page's text, copy a reference for it, and <b>Add to findings</b>
@@ -252,7 +252,7 @@ them back. <b>Explore the text</b> looks through them too, and they are listed i
 and steps through them with the arrows or Enter, across the whole piece or one page. The <b>&middot;&middot;&middot;</b> button beside it chooses this page or the whole piece, and similar spellings or exactly what you type. The big viewer starts with the page you opened. <b>Similar spellings</b> also finds words read with
 small mistakes or that sound alike (Smith / Smyth); turn it off for exact words only.</p>
 <p><b>New words:</b> select a word in the page text and right-click. <i>Highlight on this piece</i> marks it on every page of the
-piece; <i>Add to the word list</i> also writes it into your CSV (close it in Excel first).</p>
+piece; <i>Add to the word list</i> looks for it in every piece, from now on. If you have a word list of your own, it is written in there (close it in Excel first).</p>
 
 <a name='items'></a><h2>Items and covers</h2>
 <p>A piece often holds several items, such as monthly diaries. On an item's first page press <b>Start item here</b> (Notes tab,
@@ -265,14 +265,14 @@ It is only a guess: answer <b>Yes</b> or <b>Not a cover</b>.</p>
 whole. Where one side of the outline looks like a fold rather than the paper's edge, everything beyond it is kept.
 Thin or see-through paper can still be cropped wrongly: the photo is kept, so use <b>Crop</b> in Check photos. From the &#9881; menu, <b>This piece&hellip;</b> sets, for the current piece only: <b>Loose
 sheets</b> (no cut-off, edge or ragged warnings; real problems still pause), how to crop, and warnings that are fine for the whole piece.</p>
-<p><b>One sheet of an open file.</b> Turn on <b>In an open file, crop to the one sheet with the writing on it</b> in Settings (a
+<p><b>One sheet of an open file.</b> Turn on <b>In an open file, crop to the one sheet with the writing on it</b> in Settings, Saving, More options (a
 40 MB download the first time; it runs on this computer). Once a page has been read, the papers turned over above it are left out, and
 so is the bigger sheet that a small one lies on. It takes some seconds in the background, and the page is then read again. When another
 sheet may matter too, the whole file is kept: that is quite often, for example with writing on both sheets, or a page of handwriting that the
 fast reader cannot read. If it leaves out something you need, use More, <b>Crop to the whole open file</b>, or set it for the whole piece
 in <b>This piece&hellip;</b>.</p>
 <p><b>Level lines.</b> Writing is often not square to its paper. Once a page has been read it is turned so that the lines are level (if
-they all slope the same way). This can be turned off in Settings. Corners you set by hand are left exactly as you set them.</p>
+they all slope the same way). This can be turned off in Settings, Saving, More options. Corners you set by hand are left exactly as you set them.</p>
 <p>To crop all pages again from the photos as they were taken, see <a href='#update'>Cropping and reading again</a>.</p>
 
 <a name='two'></a><h2>Two pages in one photo</h2>
@@ -323,7 +323,7 @@ While pages are being read you can choose more: they are added to those waiting,
 small mistakes or that sound alike (Smith / Smyth). <i>All pieces</i> searches everything in the save folder.
 Your notes, tags, pin notes and item titles are searched too: a blue label (<b>In your note</b>, <b>Your tag</b>) shows when the
 words are yours and not on the page.
-<i>Also search by meaning</i> uses the names and dates found on the pages, so you need not think of every way of writing something:
+<i>Also search by meaning</i>, under <b>More options</b>, uses the names and dates found on the pages, so you need not think of every way of writing something:
 <b>Apulia</b> also finds Bari, <b>March 1945</b> also finds 12.3.45, <b>Leghorn</b> also finds Livorno. The two sliders widen it:
 with <i>Places</i> at Region, <b>Bari</b> finds everywhere in Apulia; with <i>Dates</i> at <i>within a month</i>, <b>12 March 1945</b> finds
 9 February to 12 April.</td></tr>
@@ -384,7 +384,7 @@ to within a week, a month, 3 months and a year. This is the time between them, n
 <p>Translate a page where you read it, in the <b>Translation</b> tab beside its text in Check photos, or here with the two languages side by side. In Settings, Entities and
 translation, you can have French and German pages translated <b>by themselves</b>, in the background, once they have been read and deep read.</p>
 <p>French and German are translated <b>on this computer</b>, after one download (about 225 MB). For other languages, add a <b>DeepL</b>
-key in Settings, Entities and translation. DeepL is a website with a free allowance: when you press <b>Send to DeepL</b>, <b>the
+key in Settings, Entities and translation, More options. DeepL is a website with a free allowance: when you press <b>Send to DeepL</b>, <b>the
 text of that page is sent to them</b>, and with a free key they may keep it. Nothing is sent unless you press that button, and photos never are.
 Misread words give odd translations, so check anything you rely on. If you then correct the page's text, the sentences you did not touch keep their translation; the others
 say <i>changed since</i>, and translating again does (or sends) only those.</p>
@@ -424,17 +424,19 @@ change it, or open its page.</li>
 
 <a name='lists'></a><h2>Word list and file list</h2>
 <p>Choose <b>Word list and file list</b> in the settings menu at the top right (or under &middot;&middot;&middot; beside Page text, or with the arrow of the Piece box while
-there is no file list). Then <b>Save blank lists to fill in</b>, fill them in, choose them there with <b>Browse</b>, and press <b>Save</b>.</p>
+there is no file list). Both are optional.</p>
 <ul>
-<li><b>Word list</b> (CSV): the names and words to look for. <i>Strong</i> terms are {_tag('hit', 'Found')} matches; <i>weaker</i>
+<li><b>Words to look for</b>: type them in, one on each line, and press <b>Save</b>. Every page is checked for them, also the ones you have already.</li>
+<li><b>A word list of your own</b> (CSV), for long lists or finer choices: press <b>Save blank lists to fill in</b>, fill in the word list with Excel, choose it with <b>Browse</b>
+    and press <b>Save</b>. It is used instead of the words typed in, until you empty its box. <i>Strong</i> terms are {_tag('hit', 'Found')} matches; <i>weaker</i>
     or slightly misspelt ones are {_tag('maybe', 'Maybe')}. Loading a new list re-checks every page at once, without reading them again.</li>
-<li><b>File list</b> (Excel): the pieces you plan to photograph, in order. They appear in the Piece box with a &#10003; once started.</li>
+<li><b>File list</b> (Excel): the pieces you plan to photograph, in order. It comes with the blank lists too. They appear in the Piece box with a &#10003; once started.</li>
 </ul>
 
 <a name='phonebanner'></a><h2>Phone banner</h2>
 <p>The banner can also show on the phone, as a coloured strip just under the camera picture (blue = ready / waiting,
 white = taking the photo, green = turn the page, amber / red = look at the computer, with the same countdown). It uses <b>Tasker</b> (version 6.7
-or later, for Modern scenes). Set Tasker up once as below, then tick, in Settings, Phone and camera, <i>Show the status
+or later, for Modern scenes). Set Tasker up once as below, then tick, in Settings, Phone and camera, More options, <i>Show the status
 banner on the phone too</i> and restart PageTurner.</p>
 <ol>
 <li><b>Scene:</b> in Tasker's SCENES tab press +, name it <b>PageTurner</b>, choose <b>Modern (V2)</b> and <b>Simple

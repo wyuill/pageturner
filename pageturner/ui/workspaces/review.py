@@ -1,7 +1,7 @@
 """Review: look closely at any page, see why it is red / amber / green, fix its crop or rotation,
 keep / retake / discard it, read its text."""
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSlider,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider,
                                QSplitter, QVBoxLayout, QWidget)
 
 from pageturner import adjust as adj
@@ -20,6 +20,16 @@ from pageturner.ui.widgets.photos import photos
 from pageturner.ui.widgets.page_panel import PagePanel
 from pageturner.ui.widgets.text_panel import TextPanel, small_button
 from pageturner.ui.workspaces.base import Workspace
+
+
+class PagesPanel(QFrame):
+    """The pages of the piece. Made very low, to give the text the room, it leaves out the row of buttons."""
+    row = None
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.row:
+            self.row.setVisible(self.height() >= 170)
 
 
 class ReviewWorkspace(Workspace):
@@ -119,7 +129,8 @@ class ReviewWorkspace(Workspace):
         # ---------------- pages + text
         right = QSplitter(Qt.Orientation.Vertical)
         right.setHandleWidth(10)
-        gw = QFrame()
+        gw = PagesPanel()
+        gw.setMinimumHeight(110)
         gw.setObjectName("panel")
         gl = QVBoxLayout(gw)
         gl.setContentsMargins(10, 8, 10, 8)
@@ -134,11 +145,10 @@ class ReviewWorkspace(Workspace):
         fl.addWidget(self.all_more)
         fl.addStretch()
         self.fgroup = QButtonGroup(self)
+        self.names = {}                        # what each filter is called: the number of pages is put after it
         for i, (label, key, tip) in enumerate((("All", None, "Every page"), ("Retake", "problem", "Pages with a red problem"),
                                                ("Check", "check", "Pages with an amber warning"),
-                                               ("Unread", "unread", "Pages with much text that could not be read, and not marked as final"),
-                                               ("Matches", "hit", "Pages with word-list matches"),
-                                               ("Maybe", "maybe", "Pages with possible matches still to accept or remove"))):
+                                               ("Matches", "hit", "Pages with word-list matches"))):
             b = QPushButton(label)
             b.setObjectName("chip")
             b.setCheckable(True)
@@ -146,8 +156,47 @@ class ReviewWorkspace(Workspace):
             b.setToolTip(tip)
             b.setProperty("key", key)
             self.fgroup.addButton(b, i)
+            self.names[b] = label
             fl.addWidget(b)
+        self.others = QPushButton("More")      # the filters that are needed less often
+        self.others.setObjectName("chip")
+        self.others.setCheckable(True)
+        self.others.setToolTip("Show only the pages with much text that could not be read, or those with possible matches")
+        self.fgroup.addButton(self.others, len(self.names))
+        om = QMenu(self.others)
+        om.setToolTipsVisible(True)
+        self.other = {}
+        for label, key, tip in (("Unread", "unread", "Pages with much text that could not be read, and not marked as final"),
+                                ("Maybe", "maybe", "Pages with possible matches still to accept or remove")):
+            a = om.addAction(label, lambda key=key: self._filter(key))
+            a.setToolTip(tip)
+            self.other[key] = (a, label)
+        om.aboutToHide.connect(lambda: QTimer.singleShot(0, self._marked))
+        self.others.setMenu(om)
+        fl.addWidget(self.others)
         gl.addLayout(fl)
+        gw.row = QWidget()
+        ll = QHBoxLayout(gw.row)
+        ll.setContentsMargins(0, 0, 0, 0)
+        self.look = QPushButton()              # step through what is still to be looked at
+        self.look.setObjectName("primary")
+        self.look.setToolTip("Go to the next page to retake or to check (N)")
+        self.look.clicked.connect(lambda: ctl.next_issue())
+        small(self.look, 9)
+        self.look.setStyleSheet(self.look.styleSheet() + " QPushButton { border-bottom-width: 2px; }")        # as tall as the one beside it
+        self.fine = QLabel()
+        self.fine.setObjectName("info")
+        self.pdf = QPushButton("Export PDF")
+        self.pdf.setIcon(icons.icon("export"))
+        self.pdf.setToolTip("Make one PDF of this piece, with text that can be searched. It is saved in the piece's _export folder. (Ctrl+E)")
+        self.pdf.clicked.connect(ctl.export)
+        small(self.pdf, 9)
+        ll.addWidget(self.look)
+        ll.addWidget(self.fine)
+        ll.addStretch()
+        ll.addWidget(self.pdf)
+        gl.addWidget(gw.row)
+        self._counts_t = QTimer(self, singleShot=True, interval=150, timeout=self._counts)
         sl = QHBoxLayout()
         self.tag_box, self.item_box = QComboBox(), QComboBox()
         self.tag_box.setToolTip("Show only pages with this tag")
@@ -163,7 +212,9 @@ class ReviewWorkspace(Workspace):
         gl.addLayout(sl)
         self.grid = Filmstrip(ctl, main.thumbs, several=True)
         self.grid.page_clicked.connect(ctl.select)
-        self.fgroup.idClicked.connect(lambda i: self.grid.model_.set_filter(self.fgroup.button(i).property("key")))
+        self.fgroup.idClicked.connect(lambda i: self._filter(self.fgroup.button(i).property("key")) if i < len(self.names) else None)
+        for changed in (ctl.pages_changed, ctl.pages_reset, ctl.page_updated, ctl.page_removed):
+            changed.connect(lambda *_: self._counts_t.start() if self.showing() and not self._counts_t.isActive() else None)
         self.grid.setMinimumHeight(0)          # so that the text can have nearly all of the height
         gl.addWidget(self.grid)
         self.keep_sel.clicked.connect(self.grid.keep_selected)
@@ -267,6 +318,7 @@ class ReviewWorkspace(Workspace):
 
     def activated(self):
         self._filters()
+        self._counts()
         self._show(self.ctl.sel)
         self._fit_tools()
         self.totals.refresh()
@@ -314,6 +366,39 @@ class ReviewWorkspace(Workspace):
         self.notes.flush()
 
     # ------------------------------------------------------------ filters, selection, search
+    def _filter(self, key):
+        self.grid.model_.set_filter(key)
+        self._marked()
+        self._counts()
+
+    def _marked(self):
+        """The filter in use is the one that looks pressed."""
+        key = self.grid.model_.filter
+        next((b for b in self.fgroup.buttons() if b is not self.others and b.property("key") == key), self.others).setChecked(True)
+        self.others.setText(self.other[key][1] if key in self.other else "More")
+
+    def _counts(self):
+        """How many pages each filter shows, and how many still need a look."""
+        pages, model = list(self.ctl.pages.values()), self.grid.model_
+
+        def many(key):
+            return sum(bool(model.fits(p, key)) for p in pages)
+        for b, label in self.names.items():
+            if key := b.property("key"):
+                k = many(key)
+                b.setText(f"{label} {k}" if k else label)
+                b.setEnabled(bool(k) or b.isChecked())
+        for key, (a, label) in self.other.items():
+            k = many(key)
+            a.setText(f"{label} ({k})")
+            a.setEnabled(bool(k))
+        n = sum(map(len, self.ctl.issues()))
+        self.look.setText(f"{n} page{'s' if n != 1 else ''} to look at: next")
+        self.look.setVisible(bool(n))
+        self.fine.setText("No page needs a look" if pages else "")
+        self.fine.setVisible(not n)
+        self.pdf.setEnabled(bool(pages))
+
     def _no_filters(self):
         """Another piece was opened: its tags and items are others."""
         self.grid.model_.tag = self.grid.model_.item = ""
