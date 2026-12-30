@@ -65,10 +65,6 @@ commands, and there is no program for Windows to block.
 4. Press **Start capturing**. Turn a page, hold still, and turn again when the banner turns green.
 5. Press **I've finished**. It checks that every photo is saved and tells you which pages to take again, and it can make a PDF.
 
-One tip makes the most difference: slide a plain sheet of another colour under the page you are photographing.
-
-<img src="assets/guide/2-paper-under.svg" alt="A plain sheet slid between the page and the ones below" width="480">
-
 ## More help
 
 - [User guide](GUIDE.md): every screen in pictures, how to take good photos, and what to be careful about
