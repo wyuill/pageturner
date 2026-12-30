@@ -1,8 +1,11 @@
 name: tests
 
+# Feature branches are tested by their pull request; a release tag, by release.yml.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read

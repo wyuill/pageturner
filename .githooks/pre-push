@@ -1,0 +1,6 @@
+#!/bin/sh
+# The lint that GitHub runs, before anything is pushed. To turn it on in a clone:
+#   git config core.hooksPath .githooks
+py=.venv/Scripts/python.exe
+[ -x "$py" ] || py=python
+exec "$py" -m pyflakes app.py pageturner tools
