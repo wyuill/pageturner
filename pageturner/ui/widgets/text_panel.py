@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QFrame, QLabel, QPushButton, QScrol
 from rapidfuzz import fuzz
 
 from pageturner.deep_read import in_place
-from pageturner.results import all_hits, as_read, corrected, only_fast
+from pageturner.results import all_hits, as_read, only_fast
 from pageturner.search import in_order, page_text, place_of, same_lines, span_box
 from pageturner.ui import icons, theme
 from pageturner.ui.widgets.common import Corner
