@@ -123,7 +123,7 @@ def test_overlap_buttons_and_page_choices(window):
     app, ctl, win = window
     bar = win.workspace("Capture").actions
     assert bar.stepper.isHidden()                       # there is nothing to overlap
-    next(b for b, v in bar.lay_b if v == "lr").click()
+    next(b for b, v in bar.lay_b if v == "two").click()
     assert ctl.cfg["split_spread"] and ctl.cfg["spread_axis"] == "lr" and bar.stepper.isEnabled() and not bar.stepper.isHidden()
     before = bar.ov.value()
     from PySide6.QtWidgets import QPushButton

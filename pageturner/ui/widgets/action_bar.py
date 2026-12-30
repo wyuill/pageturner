@@ -1,6 +1,6 @@
 """The buttons of Take photos. CameraActions, under the live picture: the green button for what to do next, and whether photos are taken by themselves.
 PageActions, under the photo of the page shown: what to do with it. ActionBar, at the bottom: how many pages are in a photo, how the text is read, and
-"I've finished". On a narrow window the page choices lose their words."""
+"I've finished". On a narrow window the choices for two pages lose their words."""
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget
@@ -24,10 +24,9 @@ PRIMARY = {
 }
 
 
-PAGES = ("1 or 2", "1 page", "2 pages side by side", "2 pages top and bottom")          # the first is only there if you chose it in Settings
-SHORT = ("1 or 2", "1", "2 side by side", "2 top and bottom")
-# what gives way as the window narrows: the page choices' words, and the overlap's word
-FITS = ((PAGES, "% overlap"), (SHORT, "% overlap"), (SHORT, "%"), (("", "", "", ""), "%"))
+WAYS = ("Side by side", "Top and bottom")
+# what gives way as the window narrows: the overlap's word, and the words for how two pages lie
+FITS = ((WAYS, "% overlap"), (WAYS, "%"), (("", ""), "%"))
 LOW, HIGH = 36, 54           # how high a row of buttons can be at the bottom: they fill the room there is
 UNDER = 42                   # and under the two pictures, where they are equally high so that the pictures are too
 
@@ -183,12 +182,15 @@ class ActionBar(QFrame):
         low.addWidget(self.done)
 
         self.lay_w, self.lay_g, self.lay_b = seg([
-            ("page_auto", PAGES[0], "auto", "<b>Let PageTurner tell</b><br>A photo that turns out to hold two pages is split once it has been read. "
+            ("page_auto", "1 or 2", "auto", "<b>Let PageTurner tell</b><br>A photo that turns out to hold two pages is split once it has been read. "      # only there if you chose it in Settings
              "Press another button to say it yourself."),
-            ("page1", PAGES[1], None, "<b>1 page in each photo</b>"),
-            ("page_lr", PAGES[2], "lr", "<b>2 pages side by side</b><br>An open book: each photo is split into a left page and a right page."),
-            ("page_tb", PAGES[3], "tb", "<b>2 pages top and bottom</b><br>Two pages one above the other: each photo is split into a top and a bottom page.")])
+            ("page1", "1 page", "one", "<b>1 page in each photo</b>"),
+            ("page_lr", "2 pages", "two", "<b>2 pages in each photo</b><br>Each photo is split into two pages. Say beside it how they lie.")])
         pages.addWidget(self.lay_w)
+        self.way_w, self.way_g, self.way_b = seg([                               # only with two pages, as is the overlap
+            ("page_lr", WAYS[0], "lr", "<b>Side by side</b><br>Like an open book: each photo is split into a left page and a right page."),
+            ("page_tb", WAYS[1], "tb", "<b>Top and bottom</b><br>One above the other: each photo is split into a top page and a bottom page.")])
+        pages.addWidget(self.way_w)
         self.stepper = Stepper(0, 25, "% overlap", "<b>Overlap</b><br>How much of the middle to keep on both pages when splitting, so "
                                "words at the fold are not lost.")
         self.ov = self.stepper.box
@@ -197,26 +199,28 @@ class ActionBar(QFrame):
 
         self._load()
         self.lay_g.idClicked.connect(self._set_layout)
+        self.way_g.idClicked.connect(lambda i: self.ctl.set_option("spread_axis", self.way_b[i][1]))
         self.ov.valueChanged.connect(lambda v: self.ctl.set_option("spread_overlap", round(v / 100, 4)))
         self.step = {"key": "no_book"}
 
     def _load(self):
         c = self.ctl.cfg
         auto = c.get("two_pages") == "auto"
-        lay = c.get("spread_axis", "lr") if c.get("split_spread") else "auto" if auto and c.get("layout_auto", True) else None
-        for b, v in self.lay_b:
-            b.setChecked(v == lay)
+        lay = "two" if c.get("split_spread") else "auto" if auto and c.get("layout_auto", True) else "one"
+        for b, v in self.lay_b + self.way_b:
+            b.setChecked(v in (lay, c.get("spread_axis", "lr")))
         if self.lay_b[0][0].isHidden() == auto:
             self.lay_b[0][0].setVisible(auto)
             self.needs = []                      # it takes other room now
         self.ov.blockSignals(True)
         self.ov.setValue(int(round(c.get("spread_overlap", 0.03) * 100)))
         self.ov.blockSignals(False)
-        self._show_overlap(bool(c.get("split_spread")))
+        self._show_two(bool(c.get("split_spread")))
 
-    def _show_overlap(self, two):
-        """Only for two pages in a photo. It is last in the row, so nothing moves when it comes and goes."""
+    def _show_two(self, two):
+        """How the pages lie, and the overlap: only for two pages in a photo. They are last in the row, so nothing moves when they come and go."""
         if self.stepper.isHidden() == two:
+            self.way_w.setVisible(two)
             self.stepper.setVisible(two)
             self.needs = []                      # it takes other room now
 
@@ -240,23 +244,20 @@ class ActionBar(QFrame):
 
     def _word(self, k):
         texts, suffix = FITS[k]
-        for (b, _v), text in zip(self.lay_b, texts):
+        for (b, _v), text in zip(self.way_b, texts):
             b.setText(text)
         self.ov.setSuffix(suffix)
         self.ov.setFixedWidth(self.ov.fontMetrics().horizontalAdvance(f"25{suffix}") + 18)       # never cut off
-        for w in (self.lay_w, self.stepper):
+        for w in (self.way_w, self.stepper):
             w.layout().invalidate()
             w.updateGeometry()                   # or the bar goes on using the size it had
 
     def _set_layout(self, i):
         v = self.lay_b[i][1]
-        two = v in ("lr", "tb")
-        if two:
-            self.ctl.cfg["spread_axis"] = v
-        else:
+        if v != "two":
             self.ctl.cfg["layout_auto"] = v == "auto"
-        self.ctl.set_option("split_spread", two)
-        self._show_overlap(two)
+        self.ctl.set_option("split_spread", v == "two")
+        self._show_two(v == "two")
         self._fit()
 
     def apply_step(self, s):
@@ -265,8 +266,8 @@ class ActionBar(QFrame):
         self.done.setEnabled(bool(self.ctl.pages))
         # a stray click shouldn't change how pages are split in the middle of a run: pause first
         locked = self.ctl.eng.running and s["key"] == "auto"
-        self.lay_w.setEnabled(not locked)
-        self.stepper.setEnabled(not locked)
+        for w in (self.lay_w, self.way_w, self.stepper):
+            w.setEnabled(not locked)
 
     def refresh(self, *_):
         """Re-check which buttons apply."""

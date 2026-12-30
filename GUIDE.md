@@ -23,7 +23,7 @@ The documents in the pictures are made up.
 
 1. **Piece**: type the reference, e.g. ABC 12/345, and press Enter, or pick it from your file list. Each piece has its own folder.
 2. With **Auto** on, a photo is taken when a new page is still. Turn it off to take each one yourself, with the space bar.
-3. How many pages each photo shows. Two are split, side by side or one above the other.
+3. How many pages each photo shows. With **2 pages** you also say how they lie, and each photo is split in two.
 4. **Start capturing**. This green button always shows the next thing to do.
 
 ### Take photos: Follow the banner
@@ -133,7 +133,7 @@ The one that helps most is step 2, the plain paper between the pages.
 ![Cover the pages beside it](assets/guide/3-paper-beside.svg)
 
 - Lay another plain sheet over the facing page, or over the papers you have already turned. Otherwise their writing may be read too.
-- If you want both pages, leave them open and choose 2 pages side by side: one photo then gives two pages.
+- If you want both pages, leave them open and choose 2 pages: one photo then gives two pages.
 - Short of time? Do this and the sheet underneath for thin paper and loose sheets first. They need it most.
 
 ### 4. Get the whole page in view

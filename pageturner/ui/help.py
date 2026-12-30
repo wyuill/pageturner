@@ -128,7 +128,7 @@ For all of them at once, press <b>I've finished</b>, then <b>Copy from the phone
 <p>More: <a href='#colours'>See why a page is red or amber</a> &middot; <a href='#correct'>Correct the text</a> &middot; <a href='#notes'>Add notes and tags</a></p>""", guide="app/app-3-review.png")
 
     page(DO, "two", "Two pages in one photo", """
-<p><b>Every photo shows two pages?</b> On Take photos, press <b>2 pages side by side</b> (like an open book) or <b>2 pages top and bottom</b>. Each photo is then split in two.
+<p><b>Every photo shows two pages?</b> On Take photos, press <b>2 pages</b>, then <b>Side by side</b> (like an open book) or <b>Top and bottom</b>. Each photo is then split in two.
 <b>% overlap</b> is how much of the middle goes on both pages.</p>
 <p><b>Only one photo does?</b> In Check photos, answer <b>Split it</b> when you are asked, or right-click any page and choose <b>Split into two pages&hellip;</b></p>
 <p><b>Split by mistake?</b> Right-click it, <b>Make it one page again</b>. Its notes and tags are kept.</p>

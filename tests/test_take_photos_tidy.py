@@ -129,6 +129,22 @@ def test_the_buttons_for_a_page_are_with_the_page(window):
     assert of.isHidden() and cap.actions.add.isEnabled()                       # no page, but photos can be added to the piece
 
 
+def test_how_two_pages_lie_is_only_asked_when_there_are_two(window):
+    _app, ctl, win = window
+    bar = win.workspace("Capture").actions
+    one, two = (next(b for b, v in bar.lay_b if v == w) for w in ("one", "two"))
+    beside, above = (b for b, _v in bar.way_b)
+    assert one.isChecked() and bar.way_w.isHidden() and bar.stepper.isHidden()
+    two.click()
+    assert ctl.cfg["split_spread"] and beside.isChecked() and not bar.way_w.isHidden() and not bar.stepper.isHidden()
+    above.click()
+    assert ctl.cfg["spread_axis"] == "tb" and ctl.cfg["split_spread"]
+    one.click()
+    assert not ctl.cfg["split_spread"] and bar.way_w.isHidden() and bar.stepper.isHidden()
+    two.click()                                                                # as it was last time
+    assert ctl.cfg["split_spread"] and ctl.cfg["spread_axis"] == "tb" and above.isChecked()
+
+
 def test_auto_is_one_switch_and_only_what_is_wrong_is_said(window):
     app, ctl, win = window
     cap = win.workspace("Capture")
