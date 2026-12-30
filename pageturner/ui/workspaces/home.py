@@ -2,12 +2,13 @@
 import html
 import threading
 
-from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QSize, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from pageturner import recent
-from pageturner.settings import safe_prefix
+from pageturner import updates
+from pageturner.settings import VERSION, safe_prefix
 from pageturner.ui import icons, theme
 from pageturner.ui.workspaces.base import Workspace
 
@@ -111,7 +112,10 @@ class HomeWorkspace(Workspace):
         self.gone, self.gone_says = self._notice("problem", ("Look again", self.look), ("Choose the folder\u2026", lambda: self.main.open_settings("Saving")))
         self.once, says = self._notice("maybe", ("Choose a folder\u2026", self._backup), ("Not now", self._no_backup))       # a second copy: asked once
         says.setText("<b>Your photos are in one place only.</b> Choose a second folder, for example on a USB stick, and every page is copied there too.")
-        for notice in (self.gone, self.once):
+        self.newer, self.newer_says = self._notice("info", ("See what's new", lambda: QDesktopServices.openUrl(QUrl(updates.PAGE))), ("Not now", self._skip_update))
+        self.newer.layout().setContentsMargins(18, 6, 12, 6)
+        self.ctl.update_found.connect(self._choices)
+        for notice in (self.gone, self.once, self.newer):
             lay.addWidget(notice)
         row = QHBoxLayout()
         row.setSpacing(18)
@@ -166,6 +170,11 @@ class HomeWorkspace(Workspace):
         self.ctl.set_option("backup_asked", True)
         self._choices()
 
+    def _skip_update(self):
+        """Nothing more is said about this version, only about the one after it."""
+        self.ctl.set_option("update_skipped", self.ctl.update())
+        self._choices()
+
     def _heading(self, words):
         t = QLabel(words)
         t.setStyleSheet("font-size: 24pt; font-weight: 700;")
@@ -189,6 +198,9 @@ class HomeWorkspace(Workspace):
         self.gone.setVisible(self.lost)
         cfg = self.ctl.cfg
         self.once.setVisible(bool(self.found) and not self.lost and not cfg.get("backup_dir") and not cfg.get("backup_asked"))
+        version = self.ctl.update()
+        self.newer_says.setText(f"PageTurner {version} is out. You have {VERSION}. Your photos and settings are kept.")
+        self.newer.setVisible(bool(version))
         self.folder.setVisible(bool(self.found))
         self.check.set_words("Check photos", first if none else "Look through the pages, fix them and write notes")
         self.search.set_words("Explore the text", first if none else "Find names, places, dates and words in your photos")

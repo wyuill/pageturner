@@ -13,7 +13,8 @@ SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Sett
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
                 "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "capture_low", "live_ratio", "deepl_agreed",
-                "deep_read_speeds", "deep_read_graphics", "deep_read_share", "ocr_seconds", "timeline_split", "recent", "last_screen", "had_pages", "backup_asked")
+                "deep_read_speeds", "deep_read_graphics", "deep_read_share", "ocr_seconds", "timeline_split", "recent", "last_screen", "had_pages", "backup_asked",
+                "update_looked", "update_found", "update_skipped")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device
@@ -27,6 +28,10 @@ DEFAULTS = {
     "last_prefix": "",
     "recent": [],                  # the pieces opened, the last one first (see recent.py)
     "backup_asked": False,         # Home has asked for a backup folder, and the answer was "Not now"
+    "look_for_updates": True,      # ask GitHub once a day whether there is a newer version (see updates.py)
+    "update_looked": "",           # the day it was last asked,
+    "update_found": "",            # the version it named,
+    "update_skipped": "",          # and the one for which you pressed "Not now"
     "had_pages": False,            # there have been pages in the save folder: if it is gone, say so (see recent.lost)
     "last_screen": 0,              # where "Carry on" on the Home screen goes: 0 = Take photos, 1 = Check photos, 2 = Explore the text
     "poll_seconds": 0.10,

@@ -139,6 +139,7 @@ def test_delete_key_removes_the_pin_not_the_page_and_pin_text_is_kept_whole(wind
     review.notes.pins.item(0).setText("12. Lt Smith listed")
     assert ctl.pins_on_page(1)[0][4] == "12. Lt Smith listed"
     review.notes.pins.setCurrentRow(0)
+    assert not review.notes.del_btn.isHidden()
     review.view.setFocus()
     app.processEvents()
     win._delete()

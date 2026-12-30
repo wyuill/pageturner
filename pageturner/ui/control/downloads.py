@@ -1,4 +1,5 @@
 """The controller's part for fetching what is not there from the start: language models, the deep reader and the graphics chip's files."""
+import datetime
 import threading
 
 from pageturner import deep_install
@@ -6,11 +7,37 @@ from pageturner import deep_read
 from pageturner import language_models
 from pageturner import phone_tool
 from pageturner import sheets
-from pageturner.settings import save_cfg
+from pageturner import updates
+from pageturner.settings import VERSION, save_cfg
 
 
 class Downloads:
     """Mixed into Controller."""
+
+    def update(self):
+        """The newer version that there is, or "" """
+        found = self.cfg.get("update_found", "")
+        wanted = self.cfg.get("look_for_updates", True) and found != self.cfg.get("update_skipped")
+        return found if wanted and updates.newer(found, VERSION) else ""
+
+    def look_for_update(self):
+        """Ask whether there is a newer version, once a day. Without the internet nothing is said, and it is asked again next time."""
+        today = datetime.date.today().isoformat()
+        if self.demo or not self.cfg.get("look_for_updates", True) or self.cfg.get("update_looked") == today:
+            return
+
+        def go():
+            try:
+                found = updates.latest()
+            except (OSError, ValueError):
+                return
+
+            def heard():
+                self.cfg.update(update_looked=today, update_found=found)
+                save_cfg(self.cfg)
+                self.update_found.emit()
+            self.ev.put({"type": "call", "fn": heard})
+        threading.Thread(target=go, daemon=True).start()
 
     def install_models(self, parts):
         """Download language models in the background."""

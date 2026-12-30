@@ -226,6 +226,17 @@ Its text can be searched. It is saved in the piece's folder, in <b>_export</b>.<
 <p>On <b>Home</b>, press <b>Add photos that are already on this computer</b>, and choose them. On Take photos, <b>Add photos</b> is at the bottom. They become new pages of the piece you choose, and are cropped and read like the others.</p>
 <p>The photos are copied. The files themselves are not touched.</p>""")
 
+    page(DO, "update_app", "Get a new version", """
+<p>When there is a newer PageTurner, <b>Home</b> says so. Press <b>See what's new</b>.</p>
+<ol>
+<li>On the page that opens, download the file ending in <b>-windows.zip</b>.</li>
+<li>Right-click it, choose <b>Extract All</b>, and put the folder somewhere you will keep it.</li>
+<li>Close PageTurner, then start the new one from that folder.</li>
+</ol>
+<p>Your photos and settings are kept.</p>
+<p>Press <b>Not now</b> to hear nothing more about this version. PageTurner asks GitHub once a day, and sends nothing about you or your pages. You can switch it off in Settings, Saving,
+More options.</p>""")
+
     page(DO, "trouble", "Put right something that goes wrong", _table(
         ("The phone is not connected", "Check the cable, unlock the phone, and tap <b>Allow</b> if it asks. See <a href='#phone'>Connect the phone</a>."),
         ("No photos are taken in Auto", "Hold the page still until the outline is green, with the whole page in view. Or press the space bar to take one anyway."),

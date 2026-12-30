@@ -109,6 +109,8 @@ def main():
     app.processEvents()                       # the window is there before the logo goes
     splash.close()
     ctl.start()
+    if not a.screenshot:
+        QTimer.singleShot(4000, ctl.look_for_update)          # once the window is up and the photos are found
     if a.screenshot:
         def snap():
             win.grab().save(a.screenshot)

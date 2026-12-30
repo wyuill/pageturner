@@ -26,7 +26,7 @@ from pageturner.ui import icons, theme
 LABEL_W = 230
 LISTS = "Word list and file list"
 # settings under "More options"
-MORE = {"crop_sheet", "straighten", "crop_margin", "camera_dir", "shutter_key", "shutter_tap", "adb_path", "serial", "phone_banner",
+MORE = {"crop_sheet", "look_for_updates", "straighten", "crop_margin", "camera_dir", "shutter_key", "shutter_tap", "adb_path", "serial", "phone_banner",
         "wait_for_whole_page", "wait_for_turn", "cooldown", "motion_threshold", "still_threshold", "live_same_percent", "photo_timeout", "motion_crop",
         "min_sharpness", "duplicate_threshold", "ocr_engine", "ocr_max_side", "ocr_rot180_conf", "deep_read_other", "deep_leave_out", "deep_read_graphics",
         "deep_read_share", "deep_read_threads", "deepl_key", "citation_format"}
@@ -230,7 +230,7 @@ class SettingsDialog(QDialog):
             return s
 
         # ---- Saving
-        s = section("Saving", more="cropping to one sheet of an open file, level lines, the border, and settings for another computer")
+        s = section("Saving", more="cropping to one sheet of an open file, level lines, the border, looking for a new version, and settings for another computer")
         self.base = QLineEdit(c.get("base_dir", ""))
         s.add("Save pages in", _path_row(self.base, "Folder for saved pages"), "Each piece gets its own folder here.")
         self.backup = QLineEdit(c.get("backup_dir", ""))
@@ -261,6 +261,10 @@ class SettingsDialog(QDialog):
               "Writing is often not square to its paper. Once the page has been read it is turned so that the lines are level.")
         add(s, "crop_margin", "Border kept round the page", num("crop_margin", 0, 0.1, 0.005, 3),
             "A little extra around the page edge so nothing is trimmed off (0.015 = 1.5%).")
+
+        check(s, "look_for_updates", "Look for a new version of PageTurner",
+              "Once a day GitHub, where PageTurner is kept, is asked which version is the newest. Home says so if there is a newer one. Nothing about you or your pages is sent, "
+              "and nothing is installed by itself.")
 
         exp = QPushButton("Save and export to config.json")
         exp.clicked.connect(lambda: self._save(export=True))

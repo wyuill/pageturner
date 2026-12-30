@@ -18,6 +18,7 @@ that:
   timeline and map.
 
 It runs on your own computer. No pages or text are sent anywhere, unless you set up DeepL translation and ask for it.
+Once a day it asks GitHub whether there is a newer version. You can turn that off in Settings.
 
 ![The Check photos screen, with words from your word list marked on the page](assets/guide/app-3-review.png)
 
@@ -48,7 +49,7 @@ You only do this once.
    *System → Developer options*, turn on **USB debugging**. (The names differ a little between phones.) When you plug it
    into the computer, allow the connection on the phone.
 
-For a new version, download and unzip it in the same way. Your photos and settings are kept.
+PageTurner says so on its Home screen when there is a new version. Download and unzip it in the same way. Your photos and settings are kept.
 
 ### If Windows won't let you run it
 

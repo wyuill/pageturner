@@ -78,6 +78,7 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
     redo_started = Signal()              # many pages are being cropped or read again
     redetect_done = Signal(int)          # pages redone by "re-detect all"
     names_changed = Signal()             # the people, places, organisations and dates found, or how far finding them has got
+    update_found = Signal()              # GitHub has said which version is the newest (see update)
     models_changed = Signal(str)         # language models were installed ("" = fine, else what went wrong)
     translated = Signal(object, str)     # (piece, page), what went wrong ("" = fine)
     translate_step = Signal()            # another sentence of the page you asked for (see translating)
