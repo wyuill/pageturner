@@ -387,7 +387,7 @@ class SettingsDialog(QDialog):
         # ---- Entities and translation
         s = section("Entities and translation")
         fn = check(s, "find_names", "Find people, places, organisations and dates in the background",
-                   "For Search the text: Entities, Network and searching by meaning. Runs on this computer, when it has nothing else to read.")
+                   "For Explore the text: Entities, Network and searching by meaning. Runs on this computer, when it has nothing else to read.")
         fn.setChecked(bool(c.get("find_names", True)))
         when = Combo()
         for key, label in TRANSLATE:
@@ -395,7 +395,7 @@ class SettingsDialog(QDialog):
         when.setCurrentIndex(max(0, when.findData(c.get("translate", "manual"))))
         add(s, "translate", "Translate French and German pages", when,
             "Into English, on this computer (one download, about 225 MB). <b>When I ask</b>: with the button in Check photos, next to the page text, or in "
-            "Search the text. <b>By themselves</b>: in the background, once a page has been read and deep read, the open piece first.")
+            "Explore the text. <b>By themselves</b>: in the background, once a page has been read and deep read, the open piece first.")
         self.deepl = QLineEdit()
         self.deepl.setEchoMode(QLineEdit.EchoMode.Password)
         self.had_key = bool(secret.load("deepl"))

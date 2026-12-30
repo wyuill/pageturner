@@ -1,11 +1,28 @@
 """The pieces you have photographed, the one opened last first, for the Home screen."""
 import os
+import re
 from pathlib import Path
 
 from pageturner.backup import all_pieces
 from pageturner.pages import load_meta, numbers, page_path
+from pageturner.wordlist import lev
 
 KEEP = 50
+
+
+def _parts(ref):
+    return re.sub(r"\D", "", ref), re.sub(r"[\W\d_]", "", ref).lower()
+
+
+def like(ref, others):
+    """The one of others that ref may be a slip for, or None: written with other spaces or signs, or with one letter different. Never one
+    with another digit: WO 170/692 and WO 170/693 are two pieces."""
+    digits, letters = _parts(ref)
+    for o in others:
+        d, l = _parts(o)
+        if digits and d == digits and (l == letters or len(letters) > 1 and lev(l, letters, 1) <= 1):
+            return o
+    return None
 
 
 def opened(cfg, prefix):

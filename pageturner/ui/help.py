@@ -29,7 +29,7 @@ p, li {{ font-size: 12.5pt; line-height: 140%; }}
 <a href='#bar'>The buttons under the pictures</a> &middot; <a href='#colours'>Colours and warnings</a> &middot;
 <a href='#text'>Reading the text</a> &middot; <a href='#correct'>Correcting the text</a> &middot; <a href='#review'>Check photos</a> &middot; <a href='#notes'>Notes, tags and pins</a> &middot;
 <a href='#find'>Find and highlight</a> &middot; <a href='#items'>Items and covers</a> &middot; <a href='#loose'>Loose sheets and cropping</a> &middot; <a href='#two'>Two pages in one photo</a> &middot;
-<a href='#update'>Cropping and reading again</a> &middot; <a href='#analysis'>Search the text</a> &middot; <a href='#findings'>Findings</a> &middot; <a href='#timeline'>Timeline and map</a> &middot;
+<a href='#update'>Cropping and reading again</a> &middot; <a href='#analysis'>Explore the text</a> &middot; <a href='#findings'>Findings</a> &middot; <a href='#timeline'>Timeline and map</a> &middot;
 <a href='#lists'>Word list and file list</a> &middot; <a href='#phonebanner'>Phone banner</a> &middot; <a href='#keys'>Keys</a> &middot; <a href='#touch'>Tablets and touch screens</a> &middot;
 <a href='#files'>Where things are saved</a> &middot; <a href='#limits'>What to be careful about</a> &middot; <a href='#leaving'>Before you leave</a> &middot; <a href='#trouble'>If something goes wrong</a></p>
 
@@ -173,7 +173,7 @@ rather it only did the open piece.</p>
 <p><b>Possible matches.</b> A {_tag('maybe', '? Maybe')} match is a word close to a term on your list (a letter or two
 different, or without its context words). The deep read always re-reads the lines these are on. If it finds the word itself,
 it counts as a match and you are not asked; otherwise hover over the word to see what it made of it. In Check photos, a line above the page text asks about each one (it is only there when there is something to decide): <b>Match</b> makes it a definite
-match (green, and counted in Search the text, the CSV files and the PDF summary), <b>Not a match</b> removes it from the page, and
+match (green, and counted in Explore the text, the CSV files and the PDF summary), <b>Not a match</b> removes it from the page, and
 <b>Undo</b> puts it back. The arrows go to the possible match before or after it, also on other pages. Click a ? pill to pick which word; the <b>Maybe</b> filter above the pages lists the pages still to
 decide. Your decisions are kept if the page is re-cropped, read again or retaken.</p>
 <p><b>How far reading has got.</b> Two bars at the bottom right of Take photos, above the to-retake and to-check counts, show
@@ -190,7 +190,7 @@ a loading bar shows in its place. You can carry on working meanwhile.</p>
 <p>The deep read's text takes the place of what the fast reader made of the same part of the page. It has a grey background and begins with &#9670;. <b>Hover over it</b> to see
 what the fast reader made of the same part, as the deep read can be the one that is wrong. A line of the fast reader with a match or a search result that the deep read does not have
 is shown as well, in [brackets]. Copying and saving the text give the same. Matches it finds are in the pills (&#9670; =
-found only by the deep read), on the photo, and in Search the text. <b>When it finds a word-list term the fast reader missed, a small
+found only by the deep read), on the photo, and in Explore the text. <b>When it finds a word-list term the fast reader missed, a small
 window pops up</b> listing the page; press Show to see it. It doesn't take the keyboard, so you can keep capturing. This model
 can guess plausibly but wrongly (e.g. a place name), so always check a deep-read find against the photo.</p>
 <p><b>Made-up text.</b> Where the writing is too small, too faint or upside down, this kind of reader does not stop: it writes something
@@ -250,7 +250,7 @@ you typed it. The PDF, notes.csv and Search have the text as typed.</p>
 <p><b>Pins:</b> press <b>Add pin</b>, then click the photo. Write what it marks in the list; drag the marker to move it. Pins stay
 on the same spot of the photo when the page is re-cropped or rotated. After a retake you are asked to check them.</p>
 <p>Notes stay with the page through retake, rotate, and cropping again. Discarding a page takes them with it, and Undo brings
-them back. <b>Search the text</b> looks through them too, and they are listed in <b>notes.csv</b>. To put them in the PDF, turn that on in Settings.</p>
+them back. <b>Explore the text</b> looks through them too, and they are listed in <b>notes.csv</b>. To put them in the PDF, turn that on in Settings.</p>
 
 <a name='find'></a><h2>Find and highlight</h2>
 <p>The <b>highlight</b> button (a pen; key <b>H</b>) has three settings: <b>all</b> (text read, not read, and matches), <b>matches</b> only, and
@@ -324,7 +324,7 @@ until all is done.</p>
 the number of <b>processor threads</b> there. <b>Hide</b> puts the window away; to see it again, choose <b>Crop and read again&hellip;</b> in the settings menu and there, while pages are being read, <b>See progress</b>.
 While pages are being read you can choose more: they are added to those waiting, so there is no need to stop it first.</p>
 
-<a name='analysis'></a><h2>Search the text</h2>
+<a name='analysis'></a><h2>Explore the text</h2>
 <table>
 <tr><td><b>Search</b></td><td>Find a name, number or word in the text (Ctrl+F). <i>Similar spellings</i> also finds words read with
 small mistakes or that sound alike (Smith / Smyth). <i>All pieces</i> searches everything in the save folder.
@@ -397,7 +397,7 @@ Misread words give odd translations, so check anything you rely on. If you then 
 say <i>changed since</i>, and translating again does (or sends) only those.</p>
 
 <a name='findings'></a><h2>Findings</h2>
-<p>The last tab of Search the text is for what you find out, from these pages or from anywhere else. <b>Find in findings</b> looks through all of it. Each <b>subject</b> is a person, place, organisation,
+<p>The last tab of Explore the text is for what you find out, from these pages or from anywhere else. <b>Find in findings</b> looks through all of it. Each <b>subject</b> is a person, place, organisation,
 period, tag or anything you like. Press <b>New subject</b>, or right-click a name in Entities and choose <b>Write up findings on this</b>.</p>
 <ul>
 <li><b>Write-up:</b> what you know, in your own words. Click it to edit; you can use <a href='#notes'>Markdown</a>. It saves by itself.</li>
@@ -408,7 +408,7 @@ see the page, or a tag for the other pages and subjects that have it.</li>
 <li><b>Not used yet:</b> once the subject is linked to a name found on the pages, or to a tag, this lists the pages that mention it and are not in your findings.
 Press <b>Leave out</b> for one that does not matter. Names are found automatically and some are missed, so an empty list does not mean there is nothing more.</li>
 </ul>
-<p><b>Adding a finding.</b> Press <b>Add to findings</b> beside a page's text, or under a page in any list in Search the text. Select words in the text first to quote them. The
+<p><b>Adding a finding.</b> Press <b>Add to findings</b> beside a page's text, or under a page in any list in Explore the text. Select words in the text first to quote them. The
 reference is filled in, and the date if there is one: check it against the photo, which you can still open while the window is there. For a book, or a
 file that is not in PageTurner, press <b>Add finding</b> in the tab and type the source.</p>
 <p>The <b>&middot;&middot;&middot;</b> button saves the table for Excel, opens the folder with the copies to read, or deletes the subject. A copy (<b>.md</b>) opens
@@ -477,7 +477,7 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 
 <a name='keys'></a><h2>Keys</h2>
 <table>
-<tr><td colspan='2'>Those for a page or the camera work in Take photos and Check photos, not on Home or in Search the text.</td></tr>
+<tr><td colspan='2'>Those for a page or the camera work in Take photos and Check photos, not on Home or in Explore the text.</td></tr>
 <tr><td><b>Space</b></td><td>Take a photo now / resume</td></tr>
 <tr><td><b>P</b></td><td>Pause or resume</td></tr>
 <tr><td><b>R</b></td><td>Retake the selected page (again to cancel)</td></tr>
@@ -486,14 +486,14 @@ should run <i>PageTurner banner</i>; an action marked <i>skipped, condition not 
 <tr><td><b>N</b></td><td>Go to the next page that needs attention</td></tr>
 <tr><td><b>&larr; &rarr;</b></td><td>Previous / next page</td></tr>
 <tr><td><b>Ctrl+0</b></td><td>Home</td></tr>
-<tr><td><b>Ctrl+1, 2, 3</b></td><td>Take photos, Check photos, Search the text</td></tr>
-<tr><td><b>Ctrl+F</b></td><td>Find in Take photos, Check photos or the big viewer, in this help and in Settings; in Search the text, search</td></tr>
+<tr><td><b>Ctrl+1, 2, 3</b></td><td>Take photos, Check photos, Explore the text</td></tr>
+<tr><td><b>Ctrl+F</b></td><td>Find in Take photos, Check photos or the big viewer, in this help and in Settings; in Explore the text, search</td></tr>
 <tr><td><b>H</b></td><td>Highlight: all / matches / none</td></tr>
 <tr><td><b>I</b></td><td>Start an item on this page</td></tr>
 <tr><td><b>Ctrl+E</b></td><td>Export PDF</td></tr>
 <tr><td><b>Ctrl+S</b>, <b>Esc</b></td><td>While correcting the text: save, or leave it as it was</td></tr>
 <tr><td><b>Tab</b></td><td>To the next button or box; a yellow edge shows where you are</td></tr>
-<tr><td><b>Ctrl+Shift+C</b></td><td>Copy a citation for the page (or the pages selected in Check photos), like <b>Cite</b> under a page in Search the text, e.g. &ldquo;TNA, ABC 12/345,
+<tr><td><b>Ctrl+Shift+C</b></td><td>Copy a citation for the page (or the pages selected in Check photos), like <b>Cite</b> under a page in Explore the text, e.g. &ldquo;TNA, ABC 12/345,
 War Diary, images 4&ndash;6&rdquo;. Type the reference with its slash (WO 170/692) once, or load a file list, so
 it is quoted properly. The numbers are PageTurner's image numbers, not folio numbers on the documents. Set the
 archive name and layout in Settings.</td></tr>

@@ -13,7 +13,7 @@ The documents in the pictures are made up.
 
 1. **Take photos**: type the reference of what you are photographing, or pick one you started before.
 2. **Check photos**: look through the pages, fix them and write notes.
-3. **Search the text**: find names, places, dates and words, in one piece or in all of them.
+3. **Explore the text**: find names, places, dates and words, in one piece or in all of them.
 4. **Carry on** takes you back to where you were.
 5. Photos from another camera, or from before, can be added too.
 
@@ -56,7 +56,7 @@ The documents in the pictures are made up.
 4. The quotation mark copies a reference to this page, ready to paste.
 5. **Add to findings**: write down what you found here about a person, a place or anything else.
 
-### Search the text: Search everything that has been read
+### Explore the text: Search everything that has been read
 
 ![Search everything that has been read](assets/guide/app-5-search.png)
 
@@ -66,7 +66,7 @@ The documents in the pictures are made up.
 4. Search by meaning: *Apulia* also finds Bari, and *March 1945* also finds 12.3.45.
 5. Choose a year, or before, after and between two dates. Leave the word out to see every date, in order.
 
-### Search the text: See what is in the piece
+### Explore the text: See what is in the piece
 
 ![See what is in the piece](assets/guide/app-6-lists.png)
 
@@ -75,7 +75,7 @@ The documents in the pictures are made up.
 3. **Network**: which documents those names join, as a picture.
 4. **Translation**: French and German pages beside their English. It is in Check photos too.
 
-### Search the text: Keep what you find out
+### Explore the text: Keep what you find out
 
 ![Keep what you find out](assets/guide/app-7-findings.png)
 
@@ -84,7 +84,7 @@ The documents in the pictures are made up.
 3. Each finding has its date, place and source, in date order. Click a source to see the page. **Timeline and map**, the next tab, draws them.
 4. Link it to a name found on the pages, or a tag, to see which pages about it you have not used yet.
 
-### Search the text: See when and where
+### Explore the text: See when and where
 
 ![See when and where](assets/guide/app-9-timeline.png)
 
@@ -206,7 +206,7 @@ there.** Check the photo before you quote, cite or rule anything out.
   Counties, regions and countries are today's, not those of the time, and are areas, not distances: two villages either
   side of a border only meet at a wider setting.
 - **Dates** are read as day before month, and a missing year is taken from the page if it gives only one.
-- **Translation** is made when you ask for it, in Check photos or Search the text, or by itself once a page has been read (Settings, Entities and
+- **Translation** is made when you ask for it, in Check photos or Explore the text, or by itself once a page has been read (Settings, Entities and
   translation). It is for getting the gist, not for quoting. It is done a sentence at a time by a small model, and misread
   words are translated as they stand.
 - **Citations** use PageTurner's image numbers, not the archive's folio numbers.
@@ -219,9 +219,9 @@ These are optional, and are downloaded from inside PageTurner:
 | | Where | Size |
 | --- | --- | --- |
 | The deep read, for handwriting | Settings, Reading the text | 1.4 GB (GLM-OCR) or 2.3 GB (Qwen3-VL 2B) |
-| Names and places | Search the text, Entities | 130 MB |
-| The list of places, for the map | Search the text, Timeline and map | 17 MB |
-| French and German into English | Search the text, Translation | 225 MB |
+| Names and places | Explore the text, Entities | 130 MB |
+| The list of places, for the map | Explore the text, Timeline and map | 17 MB |
+| French and German into English | Explore the text, Translation | 225 MB |
 | Cropping an open file to one sheet | Settings, Saving | 40 MB |
 
 They are fixed versions, checked against their published fingerprints, and go to `%LOCALAPPDATA%\PageTurner\engines`, outside the project folder, so that a

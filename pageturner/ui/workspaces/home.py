@@ -97,7 +97,17 @@ class HomeWorkspace(Workspace):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(48, 30, 48, 24)
         lay.setSpacing(18)
-        lay.addWidget(self._heading("What would you like to do?"))
+        top = QVBoxLayout()
+        top.setSpacing(2)
+        top.addWidget(self._heading("What would you like to do?"))
+        about = QLabel("PageTurner photographs documents with your phone, reads the text, and helps you find what you are looking for. "
+                       f"<a href='app' style='color:{theme.GOLD}'>New here? See how it works</a>")
+        about.setStyleSheet("font-size: 13pt;")
+        about.setWordWrap(True)
+        about.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        about.linkActivated.connect(self.main.open_guide)
+        top.addWidget(about)
+        lay.addLayout(top)
         self.gone = QWidget()                            # the save folder is not there
         self.gone.setObjectName("gone")
         self.gone.setStyleSheet(f"QWidget#gone {{ border-left: 8px solid {theme.LEVELS['problem'][0]}; background: {theme.LEVELS['problem'][1]}; }}")
@@ -117,7 +127,7 @@ class HomeWorkspace(Workspace):
         row.setSpacing(18)
         self.photos = Card("camera", "Take photos", "Photograph documents with your phone")
         self.check = Card("photo", "Check photos", "")
-        self.search = Card("search", "Search the text", "")
+        self.search = Card("search", "Explore the text", "")
         for card, doing in ((self.photos, "photos"), (self.check, "check"), (self.search, "search")):
             card.clicked.connect(lambda _c=False, doing=doing: self.choose(doing))
             row.addWidget(card, 1)
@@ -125,13 +135,15 @@ class HomeWorkspace(Workspace):
         self.carry_on = Card("next", "", "", across=True)
         self.carry_on.clicked.connect(self._carry_on)
         lay.addWidget(self.carry_on)
-        self.add = QPushButton("Add photos that are already on this computer")
-        self.add.setObjectName("link")
-        self.add.setStyleSheet("font-size: 13pt;")
-        self.add.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add.setToolTip("From another camera, or taken before. They are copied, and cropped, checked and read like any other page.")
-        self.add.clicked.connect(lambda: self.choose("add"))
-        lay.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
+        self.add = self._link("Add photos that are already on this computer", "From another camera, or taken before. They are copied, and cropped, "
+                              "checked and read like any other page.", lambda: self.choose("add"))
+        self.lists = self._link("Choose words to look for, and pieces to photograph", "Your word list and file list. Both are optional.", self.main.open_lists)
+        self.folder = self._link("Open the folder with your photos", "Each piece has its own folder in it.", lambda: self.ctl.open_folder(self.ctl.cfg["base_dir"]))
+        links = QVBoxLayout()
+        links.setSpacing(6)
+        for b in (self.add, self.lists, self.folder):
+            links.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addLayout(links)
         lay.addStretch()
         self.steps.addWidget(w)
         self._choices()
@@ -142,6 +154,15 @@ class HomeWorkspace(Workspace):
         t.setStyleSheet("font-size: 24pt; font-weight: 700;")
         return t
 
+    def _link(self, words, tip, fn):
+        b = QPushButton(words)
+        b.setObjectName("link")
+        b.setStyleSheet("font-size: 13pt;")
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setToolTip(tip)
+        b.clicked.connect(lambda: fn())
+        return b
+
     def _choices(self):
         """Without photos there is nothing to check or search yet."""
         none = self.known and not self.found
@@ -149,8 +170,9 @@ class HomeWorkspace(Workspace):
         self.gone_says.setText(f"<b>The folder with your photos cannot be found:</b> {html.escape(str(self.ctl.cfg['base_dir']))}<br>"
                                "If it is on a USB drive, plug it in and press Look again.")
         self.gone.setVisible(self.lost)
+        self.folder.setVisible(bool(self.found))
         self.check.set_words("Check photos", first if none else "Look through the pages, fix them and write notes")
-        self.search.set_words("Search the text", first if none else "Find names, places, dates and words in your photos")
+        self.search.set_words("Explore the text", first if none else "Find names, places, dates and words in your photos")
         for card in (self.check, self.search):
             card.setEnabled(not none)
 
@@ -200,6 +222,19 @@ class HomeWorkspace(Workspace):
         row.addWidget(self.q, 1)
         row.addWidget(self.go)
         lay.addLayout(row)
+        self.same = QWidget()                            # "did you mean...?"
+        sl = QHBoxLayout(self.same)
+        sl.setContentsMargins(0, 4, 0, 4)
+        self.same_says = QLabel()
+        self.same_says.setStyleSheet("font-size: 13pt;")
+        self.same_yes, self.same_no = QPushButton(), QPushButton()
+        self.same_yes.clicked.connect(lambda: self._open(self.doing, self.meant))
+        self.same_no.clicked.connect(lambda: self._open(self.doing, self.q.text().strip()))
+        for x in (self.same_says, self.same_yes, self.same_no):
+            sl.addWidget(x)
+        sl.addStretch()
+        self.same.hide()
+        lay.addWidget(self.same)
         self.started = QLabel()
         self.started.setObjectName("panelTitle")
         lay.addSpacing(6)
@@ -268,6 +303,7 @@ class HomeWorkspace(Workspace):
 
     def _narrow(self):
         """Only the pieces with the words typed."""
+        self.same.hide()
         words, typed = self.q.text().lower().split(), self.doing in ("photos", "add")
         for i in range(self.list.count()):
             it = self.list.item(i)
@@ -319,12 +355,27 @@ class HomeWorkspace(Workspace):
         if self.doing in ("photos", "add"):
             text = self.q.text().strip()
             if safe_prefix(text):
-                self._open(self.doing, text)
+                self._start(text)
             else:
                 self.q.setFocus()
                 self.main.toast.show_message("Type the reference first, for example ABC 12/345")
         elif len(self.shown()) == 1:
             self._picked(self.shown()[0])
+
+    def _start(self, text):
+        """A reference was typed: ask, if it looks like a piece there is already but written another way."""
+        there = {self._name(d["prefix"]).split("   ")[0]: d for d in self.found}
+        known = {d["prefix"].lower() for d in self.found} | {safe_prefix(it["ref"]).lower() for it in self.ctl.files}
+        name = None if safe_prefix(text).lower() in known else recent.like(text, there)
+        if not name:
+            self._open(self.doing, text)
+            return
+        self.meant = there[name]["prefix"]
+        self.same_says.setText(f"You already have <b>{html.escape(name)}</b> ({_count(there[name]['pages'])}). Did you mean that?")
+        self.same_yes.setText(f"Yes, open {name}")
+        self.same_no.setText(f"No, start {text}")
+        self.same.show()
+        self.same_yes.setFocus()
 
     def _open(self, doing, piece):
         ctl, main = self.ctl, self.main

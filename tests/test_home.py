@@ -183,7 +183,7 @@ def test_adding_photos(home, monkeypatch):
 
 def test_the_tabs_say_what_they_do(home):
     app, ctl, win, go = home
-    assert [win.tabs.button(i).text() for i in (HOME, CAPTURE, REVIEW, ANALYSIS)] == ["Home", "Take photos", "Check photos", "Search the text"]
+    assert [win.tabs.button(i).text() for i in (HOME, CAPTURE, REVIEW, ANALYSIS)] == ["Home", "Take photos", "Check photos", "Explore the text"]
     assert win.tabs.button(HOME).x() < win.tabs.button(CAPTURE).x()
 
 
@@ -246,3 +246,40 @@ def test_it_says_that_it_is_looking(home):
     h.look()
     until(app, ctl, lambda: h.known)
     assert names(h) == ["BOOK"] and h.started.text() == "Choose one"
+
+
+@pytest.mark.parametrize("typed, meant", [("WO170/692", "WO 170/692"), ("wo 170 692", "WO 170/692"), ("W0 170/692", None), ("WP 170/692", "WO 170/692"),
+                                          ("WO 170/693", None), ("WO 17/692", None), ("Diary", None)])
+def test_a_slip_in_a_reference(typed, meant):
+    assert recent.like(typed, ["AB 1", "WO 170/692", "Diaries"]) == meant
+
+
+def test_did_you_mean(home):
+    app, ctl, win, go = home
+    another(ctl, "AB_12-3", 2)
+    ctl.notes.set_setting("AB_12-3", "reference", "AB 12/3")
+    h = go()
+    h.photos.click()
+    h.q.setText("AB12/3")
+    h.go.click()
+    assert win.current == HOME and not h.same.isHidden() and "AB 12/3" in h.same_says.text() and "2 pages" in h.same_says.text()
+    h.same_yes.click()
+    assert ctl.eng.prefix == "AB_12-3" and win.current == CAPTURE
+    h = go()
+    h.photos.click()
+    assert h.same.isHidden()
+    h.q.setText("AB12/3")
+    h.go.click()
+    h.same_no.click()
+    assert ctl.eng.prefix == "AB12-3"
+
+
+def test_the_piece_list_opens_wide_enough_to_read(home):
+    app, ctl, win, go = home
+    ctl.files = [{"ref": "AB 1/2", "title": "War diary of the headquarters, with orders and maps", "rank": 1, "dates": ""}]
+    ctl.files_loaded.emit(ctl.files)
+    win.show_workspace(CAPTURE)
+    win.book.setFixedWidth(150)
+    win.book.showPopup()
+    assert win.book.view().width() >= win.book.view().sizeHintForColumn(0) > 150
+    win.book.hidePopup()

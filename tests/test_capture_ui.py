@@ -147,8 +147,8 @@ def test_the_guides_go_through_their_steps(window, which):
     g.other.click()                                       # on to the other one, from its start
     assert g.which != which and g.i == 0 and g.next.text() == "Next"
     if g.which == "app":
-        next(b for b in g.group.buttons() if b.text() == "Search the text").click()
-        assert g.steps[g.i][0] == "Search the text" and g.steps[g.i - 1][0] == "Check photos"
+        next(b for b in g.group.buttons() if b.text() == "Explore the text").click()
+        assert g.steps[g.i][0] == "Explore the text" and g.steps[g.i - 1][0] == "Check photos"
 
 
 def test_the_user_guide_has_the_same_guides():

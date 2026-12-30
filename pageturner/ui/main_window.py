@@ -37,6 +37,8 @@ class PieceBox(QComboBox):
 
     def showPopup(self):
         if self.count():
+            wide = self.view().sizeHintForColumn(0) + 40            # the whole names, though the box is narrow
+            self.view().setMinimumWidth(max(self.width(), min(wide, self.window().width() - 40)))
             super().showPopup()
             return
         m = QMenu(self)

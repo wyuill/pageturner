@@ -690,8 +690,8 @@ class FullTextTab(_Tab):
 
 
 class AnalysisWorkspace(Workspace):
-    title, label = "Analysis", "Search the text"
-    tooltip = "Search the text, see every word-list match in context, read the full text (Ctrl+F)"
+    title, label = "Analysis", "Explore the text"
+    tooltip = "Explore the text, see every word-list match in context, read the full text (Ctrl+F)"
 
     def __init__(self, ctl, main):
         super().__init__(ctl, main)

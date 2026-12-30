@@ -21,7 +21,7 @@ It runs on your own computer. No pages or text are sent anywhere, unless you set
 
 ![The Check photos screen, with words from your word list marked on the page](assets/guide/app-3-review.png)
 
-![The Search the text screen, searching for a name across the pages](assets/guide/app-5-search.png)
+![The Explore the text screen, searching for a name across the pages](assets/guide/app-5-search.png)
 
 Reading is not perfect, especially with handwriting. **Finding nothing does not mean nothing is there**, so check the
 photo before you quote or rule anything out.
