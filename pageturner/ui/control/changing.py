@@ -101,16 +101,18 @@ class Changing:
                 self.select(n)
         self.toast.emit(f"Page {n} discarded", undo)
 
-    def rotate(self, n=None):
+    def rotate(self, n=None, back=False):
+        """A quarter turn clockwise; back: the other way."""
         if self._wait_for_redetect():
             return
         n = n or self.sel
         p = self.pages.get(n)
         if not p:
             return
-        if not self._set_meta(n, rotation=next_rotation(p["rotation"]), rotation_set=True):
+        turned = next_rotation(p["rotation"], back)
+        if not self._set_meta(n, rotation=turned, rotation_set=True):
             return
-        p["rotation"], p["rotation_set"] = next_rotation(p["rotation"]), True
+        p["rotation"], p["rotation_set"] = turned, True
         self.page_updated.emit(n)
         self.selected.emit(n)
         self.reread_after_edit(n)

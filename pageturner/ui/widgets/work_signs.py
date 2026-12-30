@@ -1,20 +1,21 @@
 """The signs at the top right for what is going on in the background: cropping again, reading, the deep read, finding names,
-translating. A sign is white, with a dot under it, while its work is going on. Hover for how much is left of each; click (or tap)
-for the same in a pop-up, with a Stop button while pages are being cropped or read again."""
+translating. A sign is white, with a dot under it, while its work is going on. Hover over them, or click (or tap), for a panel saying how
+much is left of each, with a switch to pause the deep read, and a Stop button while pages are being cropped or read again."""
 import html
 
-from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QPainter
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QToolTip, QVBoxLayout, QWidget
 
 from pageturner.ui import icons, theme
+from pageturner.ui.widgets.switch import Switch
 
 SIGNS = {"crop": "crop", "read": "text", "deep": "deep", "names": "people", "translate": "translate"}
 CELL = 30
 
 
 class WorkPopup(QFrame):
-    """What each sign says. Clicking anywhere else closes it."""
+    """What each sign says. Opened by a click it closes on a click anywhere else; opened by hovering, when the mouse leaves."""
 
     def __init__(self, ctl, parent):
         super().__init__(parent, Qt.WindowType.Popup)
@@ -29,6 +30,17 @@ class WorkPopup(QFrame):
         self.stop.setToolTip("Stop after the one it is on. Those not done yet can be done another time.")
         self.stop.clicked.connect(ctl.stop_redoing)
         lay.addWidget(self.text)
+        self.deep_row = QWidget()
+        row = QHBoxLayout(self.deep_row)
+        row.setContentsMargins(0, 2, 0, 2)
+        self.deep = Switch("<b>Deep read</b><br>Off pauses it, for example while the computer is wanted for something else. What has been read stays, "
+                           "and it carries on when you switch it on again.")
+        self.deep.setFocusPolicy(Qt.FocusPolicy.NoFocus)         # Space must go on taking photos
+        self.deep.clicked.connect(lambda on: ctl.pause_deep(not on))
+        row.addWidget(QLabel("<b>Deep read</b>"))
+        row.addWidget(self.deep)
+        row.addStretch()
+        lay.addWidget(self.deep_row)
         lay.addWidget(self.stop, 0, Qt.AlignmentFlag.AlignLeft)
 
     def show_work(self, text, can_stop):
@@ -36,7 +48,20 @@ class WorkPopup(QFrame):
         s = self.ctl.redo_state()
         self.stop.setText("Stop reading again" if s and s["step"] == "read" else "Stop cropping again")
         self.stop.setVisible(can_stop)
+        on = self.ctl.deep_switch()
+        self.deep_row.setVisible(on is not None)
+        self.deep.setChecked(bool(on))
         self.adjustSize()
+
+    def open_at(self, sign, hovering):
+        """Under the signs. hovering: it takes neither the keyboard nor the clicks meant for elsewhere."""
+        self.hide()
+        kind = Qt.WindowType.ToolTip if hovering else Qt.WindowType.Popup
+        self.setWindowFlags(kind | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, hovering)
+        self.adjustSize()
+        self.move(sign.mapToGlobal(QPoint(sign.width() - self.width(), sign.height())))
+        self.show()
 
 
 class WorkSigns(QWidget):
@@ -50,6 +75,7 @@ class WorkSigns(QWidget):
         self.setAccessibleName("Work going on in the background")
         self.pics = {k: (icons.pixmap(ic, "#ffffff", 20), icons.pixmap(ic, "#b1b4b6", 20)) for k, ic in SIGNS.items()}
         self._blink = QTimer(self, interval=700, timeout=self._tick)
+        self._watch = QTimer(self, interval=300, timeout=self._leave)      # closes what hovering opened
         ctl.work.connect(self.show_work)
         self.show_work(ctl.work_list())
 
@@ -63,8 +89,6 @@ class WorkSigns(QWidget):
             self.setAccessibleDescription(". ".join(w["text"] for w in work.values()))
             if self.popup.isVisible():
                 self.popup.show_work(self.status(), self.can_stop())
-            elif QToolTip.isVisible() and self.underMouse():
-                self._tip()
             self.update()
         busy = any(w["on"] for w in work.values())
         if busy != self._blink.isActive():
@@ -83,21 +107,29 @@ class WorkSigns(QWidget):
     def can_stop(self):
         return any(w.get("stop") for w in self.work.values())
 
-    def _tip(self):
-        text = self.status() + (" <b>Click to stop it.</b>" if self.can_stop() else "")
-        QToolTip.showText(self.mapToGlobal(QPoint(0, self.height())), text, self, self.rect(), 20000)
+    def open_panel(self, hovering=False):
+        QToolTip.hideText()
+        self.popup.show_work(self.status(), self.can_stop())
+        self.popup.open_at(self, hovering)
+        self._watch.start() if hovering else self._watch.stop()
+
+    def _leave(self):
+        """The mouse has gone from the signs and the panel, or PageTurner is no longer in front."""
+        over = QRect(self.mapToGlobal(QPoint(0, 0)), self.size()).united(self.popup.geometry()).contains(QCursor.pos())
+        if not over or QApplication.activeWindow() is None:
+            self.popup.hide()
+        if not self.popup.isVisible():
+            self._watch.stop()
 
     def event(self, e):
-        if e.type() == QEvent.Type.ToolTip:
-            self._tip()
+        if e.type() == QEvent.Type.ToolTip:                  # the mouse has rested on the signs
+            if not self.popup.isVisible():
+                self.open_panel(hovering=True)
             return True
         return super().event(e)
 
     def mousePressEvent(self, e):
-        QToolTip.hideText()
-        self.popup.show_work(self.status(), self.can_stop())
-        self.popup.move(self.mapToGlobal(QPoint(self.width() - self.popup.width(), self.height())))
-        self.popup.show()
+        self.open_panel()
         e.accept()
 
     def paintEvent(self, _e):

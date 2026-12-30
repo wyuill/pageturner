@@ -130,5 +130,5 @@ def update_meta(base, prefix, n, **kw):
     return m
 
 
-def next_rotation(rot):
-    return ROTATIONS[(ROTATIONS.index(rot if rot in ROTATIONS else "none") + 1) % 4]
+def next_rotation(rot, back=False):
+    return ROTATIONS[(ROTATIONS.index(rot if rot in ROTATIONS else "none") + (-1 if back else 1)) % 4]

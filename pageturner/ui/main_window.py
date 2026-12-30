@@ -220,7 +220,7 @@ class MainWindow(QMainWindow):
 
     def open_page(self, keys, index, focus=-1, follow=False, extra=None):
         """The big page viewer: photo and text side by side, moving through `keys` [(piece, page)]."""
-        from pageturner.ui.widgets.page_panel import PageDialog
+        from pageturner.ui.page_dialog import PageDialog
         if self.page_dlg is None:
             self.page_dlg = PageDialog(self.ctl, self)
         self.page_dlg.open(keys, index, focus=focus, follow=follow, extra=extra)
@@ -642,11 +642,9 @@ class MainWindow(QMainWindow):
             return
         self.workspace("Review").notes.flush()          # anything typed in the last moment
         self.workspace("Analysis").findings.flush()
-        for w in (self.workspace("Review"), self.page_dlg):
-            if w:
-                w.text.flush()
+        self.workspace("Review").text.flush()
         if self.page_dlg:
-            self.page_dlg.notes.flush()
+            self.page_dlg.flush()
         if not self.ctl.save_waiting_notes() and not self._ask_notes():
             e.ignore()
             return

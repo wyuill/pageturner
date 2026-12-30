@@ -70,7 +70,7 @@ APP = (
       "<b>Read area</b>: drag a box round writing that was missed, to have it read.",
       "Show only some pages, such as those to retake or to check. The green button beside it goes to the next one that needs a look.",
       "<b>\u00b7\u00b7\u00b7</b> has <b>Export PDF</b>, which makes one file of the piece.",
-      "<b>All pieces</b> opens a table of what is still to do in every piece.")),
+      "<b>Summary of all pieces</b> opens a table of what is still to do in every piece.")),
     ("Check photos", "app-4-text.png", "Find words, correct the text, add notes",
      ("<b>Find</b> a word in this piece with the magnifying glass in the corner of the text. The \u2026 button beside it chooses similar spellings or exact, and the piece or just this page.",
       "<b>Correct</b> the text where it was read wrongly. Search and lists then use your version.",

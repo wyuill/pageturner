@@ -114,6 +114,10 @@ def pixmap(name, color=None, size=20):
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
     col = color or theme.TEXT
+    if name == "rotate_back":                  # the turning arrow, the other way round
+        p.translate(px, 0)
+        p.scale(-1, 1)
+        name = "rotate"
     if name in DRAWN:
         _draw(p, name, col, px)
     elif name in GLYPH and _family():

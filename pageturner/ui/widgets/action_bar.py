@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QPushButton, QS
 from pageturner.ui import icons, theme
 from pageturner.ui.split_dialog import split
 from pageturner.ui.widgets.common import plain
+from pageturner.ui.widgets.page_panel import DEEP_NOW
 
 PRIMARY = {
     "no_book": ("Choose a piece", "Type or pick the piece reference in the Piece box at the top.", "next"),
@@ -285,7 +286,7 @@ class ActionBar(QFrame):
 
 
 class PageActions(QWidget):
-    """Under the photo of the page shown: take it again, keep it as it is, crop it or split it. The rest is in Check photos, and in the menu of its small picture."""
+    """Under the photo of the page shown: take it again, keep it as it is, crop it, split it or deep read it. The rest is in Check photos, and in the menu of its small picture."""
     adjust_crop = Signal()
 
     def __init__(self, ctl):
@@ -298,11 +299,29 @@ class PageActions(QWidget):
         self.keep = icon_text("keep", "Keep", "<b>Keep as it is</b> (K)<br>The warning on this page is wrong, or good enough: clear it.", lambda: ctl.keep(ctl.sel))
         self.crop = icon_text("crop", "Crop", "<b>Crop</b><br>Set the corners of the page yourself, or use the whole photo. Opens in Check photos.", self.adjust_crop.emit)
         self.split = icon_text("page_lr", "Split", "", self._split)
-        for b in (self.retake, self.keep, self.crop, self.split):
-            b.setStyleSheet("QPushButton { padding: 4px 10px; min-height: 26px; }")
+        self.deep = icon_text("deep", "Deep read now", DEEP_NOW, lambda: (ctl.deep_now(ctl.sel), self.refresh()))
+        ctl.deep_queue.connect(lambda *_: self.deep.setEnabled(ctl.can_deep_now(ctl.sel)))
+        for b in (self.retake, self.keep, self.crop, self.split, self.deep):
+            b.setStyleSheet("QPushButton { padding: 4px 8px; min-height: 26px; }")
             b.setFixedHeight(UNDER)
             row.addWidget(b)
         row.addStretch()
+        self.pictures = {}                      # each button's picture, while they are left out for room
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self):
+        """Pictures on the buttons only where there is room for them as well as the names."""
+        buttons = (self.retake, self.keep, self.crop, self.split, self.deep)
+        for b, ic in self.pictures.items():
+            b.setIcon(ic)
+        self.pictures = {}
+        if sum(b.sizeHint().width() for b in buttons) + self.layout().spacing() * len(buttons) > self.width():
+            for b in buttons:
+                self.pictures[b] = b.icon()
+                b.setIcon(QIcon())
 
     def _split(self):
         n = self.ctl.sel
@@ -319,7 +338,10 @@ class PageActions(QWidget):
         # any warning can be cleared here, including "hard to read"
         self.keep.setEnabled(bool(p) and self.ctl.tile_level(p) in ("problem", "check"))
         self.crop.setEnabled(bool(p))
+        self.deep.setEnabled(self.ctl.can_deep_now(n))
         self.split.setEnabled(bool(p) and (join or self.ctl.can_split(n)))
         self.split.setText("Join" if join else "Split")
         self.split.setIcon(icons.icon("page1" if join else "page_lr", size=20))
+        self.pictures.pop(self.split, None)     # it has just been given its own again
         self.split.setToolTip("<b>Join</b><br>Make it one page again." if join else "<b>Split</b><br>This photo shows two pages: make two of it.")
+        self._fit()

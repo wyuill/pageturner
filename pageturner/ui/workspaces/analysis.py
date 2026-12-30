@@ -34,7 +34,7 @@ THUMB_W, THUMB_H = 78, 105
 ADDED = {"note": ("In your note", "also in your note"), "tag": ("Your tag", "also your tag"), "pin": ("In your pin note", "also in your pin note"),
          "item": ("Item title", "also the item's title")}
 SEARCHES = "Type a word to look for it in the text, and in your notes, tags and titles. The dates on the pages are listed here too, once some have been read."
-DEEP = "\u25c6 deep read: check the photo"
+DEEP = "\u25c6"                  # the sign for text the deep read found
 DRAW = 40                   # rows drawn at first, and again each time the end of them is reached
 
 
@@ -495,7 +495,7 @@ class SearchTab(_Tab):
     def _date_row(self, i, d, lines, line, a, b, assumed):
         prefix, n = self.links[i][0]
         before, match, after = sentence_context(lines, line, a, b)
-        deep = f" <span style='color:{theme.MUTED}'>({DEEP})</span>" if lines[line].get("source") == "deep" else ""
+        deep = f" <span style='color:{theme.MUTED}'>{DEEP}</span>" if lines[line].get("source") == "deep" else ""
         return self.page_row(i, f"<a href='open:{i}' style='text-decoration:none'><b>{dates.label(d)}</b> &nbsp;\u00b7 "
                              f"{piece_label(self.ctl, prefix)}Page {n}</a>{' (year assumed from the page)' if assumed else ''}{deep}<br>"
                              f"{html.escape(before)}<b>{html.escape(match)}</b>{html.escape(after)}")
@@ -553,7 +553,7 @@ class SearchTab(_Tab):
                 tag = f" &nbsp;<span style='background:{theme.SEARCH_C}; color:white; font-weight:700'>&nbsp;{ADDED[r['source']][0]}&nbsp;</span>" + tag
             tag += "".join(f" <span style='color:{theme.MUTED}'>\u00b7 {ADDED[s][1]}</span>" for s in r["sources"] if s in ADDED and s != r["source"])
             if r["source"] == "deep":
-                tag += f" <span style='color:{theme.MUTED}'>({DEEP})</span>"
+                tag += f" <span style='color:{theme.MUTED}'>{DEEP}</span>"
             if r["source"] in ADDED and {"", "deep"} & set(r["sources"]):
                 tag += f" <span style='color:{theme.MUTED}'>\u00b7 also on the page</span>"
             more = f" <span style='color:{theme.MUTED}'>\u00b7 {r['lines']} lines</span>" if r["lines"] > 1 else ""
@@ -656,8 +656,9 @@ class MatchesTab(_Tab):
         before, match, after = sentence_context(lines, h["line"], h["a"], h["b"])
         bg, fg = theme.HIT_HL if h["strength"] == "HIT" else theme.MAYBE_HL
         word = "\u2605 Found" if h["strength"] == "HIT" else "? Maybe"
-        note = "; ".join(x for x in (h.get("notes"), DEEP if h.get("deep") and not lines[h["line"]].get("edited") else "") if x)
-        notes = f" <span style='color:{theme.MUTED}'>({html.escape(note)})</span>" if note else ""
+        notes = f" <span style='color:{theme.MUTED}'>({html.escape(h['notes'])})</span>" if h.get("notes") else ""
+        if h.get("deep") and not lines[h["line"]].get("edited"):
+            notes += f" <span style='color:{theme.MUTED}'>{DEEP}</span>"
         return self.page_row(i, f"<a href='open:{i}' style='text-decoration:none'><b>{piece_label(self.ctl, key[0])}Page {key[1]}</b></a>"
                        f" &nbsp;<span style='background:{bg}; color:{fg}; font-weight:700'>&nbsp;{word}: {html.escape(h['term'])}&nbsp;</span>{notes}"
                        f"<br><span style='font-size:13pt'>{html.escape(before)}<span style='background:{bg}; color:{fg}; "

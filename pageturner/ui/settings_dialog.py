@@ -648,6 +648,8 @@ class SettingsDialog(QDialog):
                 secret.save("deepl", self.deepl.text().strip())
         except (OSError, AttributeError) as e:
             QMessageBox.warning(self, "Settings", f"The DeepL key could not be saved ({e}).")
+        if c["deep_read"]:
+            c.pop("deep_paused", None)
         model, was_model = self.deep_model.currentData(), deep_read.chosen_model(c)
         c["deep_read_model"] = model
         c["deep_read_threads"] = int(w["deep_read_threads"].value())

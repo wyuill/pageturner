@@ -4,7 +4,7 @@ import html
 
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QRect, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QInputDialog, QListView, QMenu, QStyle, QStyledItemDelegate
+from PySide6.QtWidgets import QApplication, QInputDialog, QListView, QMenu, QStyle, QStyledItemDelegate
 
 from pageturner.ui import theme
 from pageturner.ui.widgets.image_view import load_image
@@ -276,6 +276,11 @@ class Filmstrip(QListView):
         ctl.selected.connect(self._show)
         ctl.notes_changed.connect(self._notes_changed)
 
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.MouseButton.LeftButton:       # a click that slips must not select several pages: that takes Ctrl or Shift
+            return
+        super().mouseMoveEvent(e)
+
     def paintEvent(self, e):
         super().paintEvent(e)
         if not self.model_.rows:
@@ -317,6 +322,9 @@ class Filmstrip(QListView):
             self._show(n)
 
     def _show(self, n):
+        many = self.selected_pages()
+        if len(many) > 1 and n not in many and not QApplication.keyboardModifiers():     # gone to another page: the selection is done with
+            self.clearSelection()
         if n in self.model_.rows and n != self.shown:        # not each time the same page changes: you may have scrolled away
             self.shown = n
             self.scrollTo(self.model_.index(self.model_.rows.index(n)), QListView.ScrollHint.PositionAtCenter)

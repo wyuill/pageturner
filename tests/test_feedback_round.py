@@ -167,24 +167,16 @@ def test_the_crop_can_be_undone_and_put_back(window):
     assert state()[1] and m["manual_quad"] and m["quad"] == corners
 
 
-def test_page_text_heading_and_copy(window):
+def test_page_text_and_copy(window):
     app, ctl, win = window
     ctl.hub.terms = [word_term("Nobody")]
     ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], text("Capt. J. Smith", "13 Corps"))
     ctl.hub.pages[("BOOK", 1)]["deep"] = {"chunks": [{"band": [0, .98, 1, 1], "text": "written note"}], "lines": [{"text": "written note", "box": [0, 0, 1, 1], "chunk": 0, "conf": 1}]}
     win.open_page([("BOOK", 1)], 0)
-    panel = win.page_dlg.text
-    panel.title_lbl.setFixedWidth(1200)
-    app.processEvents()
-    panel._update_title()
-    said = panel.title_lbl.text().replace("&nbsp;", " ")
-    assert "95% READ" in said and "(5 words)" in said and "no matches" in said and "word-list" not in said
-    panel.copy()
+    reader = win.page_dlg.reader
+    assert "95% text read" in reader.page.checks.text().replace("&nbsp;", " ")
+    reader.text.copy()
     got = app.clipboard().text()
-    panel.title_lbl.setFixedWidth(170)
-    app.processEvents()
-    panel._update_title()
-    assert "READ" in panel.title_lbl.text() and "words" not in panel.title_lbl.text()       # little room: the words go first
     assert "Capt. J. Smith" in got and "13 Corps" in got and "written note" in got
 
 

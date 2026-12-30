@@ -111,7 +111,7 @@ For all of them at once, press <b>I've finished</b>, then <b>Copy from the phone
     page(DO, "review", "Check my photos", """
 <p>Open <b>Check photos</b>.</p>
 <ol>
-<li>Press the green button above the pages, such as <b>3 to look at: next</b>. It goes to the next page that needs a look.</li>
+<li>Press the green button above the pages, such as <b>3 to review &rarr;</b>. It goes to the next page that needs a look.</li>
 <li>Decide: <b>Retake</b> takes it again, <b>Keep</b> says that it is fine.</li>
 <li>Go on until the green button is gone.</li>
 </ol>
@@ -124,7 +124,7 @@ For all of them at once, press <b>I've finished</b>, then <b>Copy from the phone
         ("Crop", "<a href='#crop'>Set the corners</a> of the page yourself."),
         ("Read area", "Drag a box round writing that was missed, to have it <a href='#text'>read</a>.")) + """
 <p>To throw a page away, right-click it and discard it, or press Delete. You can undo it.</p>
-<p><b>All pieces</b>, at the bottom, opens a table of every piece. Press a number in it to go to such a page.</p>
+<p><b>Summary of all pieces</b>, at the bottom, opens a table of every piece. Press a number in it to go to such a page.</p>
 <p>More: <a href='#colours'>See why a page is red or amber</a> &middot; <a href='#correct'>Correct the text</a> &middot; <a href='#notes'>Add notes and tags</a></p>""", guide="app/app-3-review.png")
 
     page(DO, "two", "Two pages in one photo", """
@@ -276,7 +276,7 @@ still, whether the light is good, and a quick test of whether the text can be re
 <p>At the bottom right is what has happened, newest last. Scroll it to look back, or click a message to read all of it. A warning that is about no page, such as a backup that failed,
 stays at the top until you press <b>OK</b>.</p>
 <h2>The five signs at the top right</h2>
-<p>Cropping, reading, deep read, finding names and translating. One with a dot is busy. Hover over it, or click it, to see how much is left.</p>""")
+<p>Cropping, reading, deep read, finding names and translating. One with a dot is busy. Hover over them, or click one, to see how much is left. There is a switch there to pause the deep read from any screen.</p>""")
 
     page(MORE, "text", "How pages are read", f"""
 <p>At the bottom of Take photos you choose how:</p>
@@ -304,7 +304,7 @@ and is not there.</p>
 <p>PageTurner leaves out what the reader was only guessing at, and what cannot be of the time, such as websites. It catches most of it, not all. Under the page text, <b>Left out</b> can show
 these lines and put back any that are right. You can turn this off in Settings, Reading the text, More options.</p>
 <h2>How long it takes</h2>
-<p>Hover over the &#9670; at the top right to see how far it is. It falls behind while you take photos, and catches up when you stop. The open piece goes first, then the others. <b>Priority read</b>, under a
+<p>Hover over the &#9670; at the top right to see how far it is. It falls behind while you take photos, and catches up when you stop. The open piece goes first, then the others. <b>Deep read now</b>, under a
 photo that is waiting, puts that page first. A small window tells you when it finds a word you are looking for.</p>
 <p>In Settings, Reading the text, More options, you can:</p>
 <ul>

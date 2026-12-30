@@ -60,7 +60,7 @@ def mention_rows(tab, name, only=None):
                 continue                                     # read again since
             tab.extra.setdefault(key, []).append({"box": span_box(lines[li], a, b), "strength": "SEARCH"})
             before, match, after = sentence_context(lines, li, a, b)
-            deep = f" <span style='color:{theme.MUTED}'>(\u25c6 deep read: check the photo)</span>" if where == "deep" and not lines[li].get("edited") else ""
+            deep = f" <span style='color:{theme.MUTED}'>\u25c6</span>" if where == "deep" and not lines[li].get("edited") else ""
             plain.append(before + match + after)
             quotes.append((before + match + after).strip())
             body.append(f"{html.escape(before)}<b>{html.escape(match)}</b>{html.escape(after)}{deep}")

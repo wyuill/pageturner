@@ -100,29 +100,35 @@ class DeepReading:
         rot = pg["ocr"].get("rotation", "none")
         return any(not deep_read.covers(pg.get("deep"), b, rot) for b in self.maybe_boxes(pg))
 
-    def set_verdict(self, n, term, verdict):
-        """Your decision on a possible match on page n: "yes" (it is a match), "no" (remove it) or None (undo)."""
-        prefix = self.eng.prefix
-        p = self.pages.get(n)
-        if not p or self._wait_for_redetect():
+    def set_verdict(self, n, term, verdict, prefix=None):
+        """Your decision on a possible match on page n: "yes" (it is a match), "no" (remove it) or None (undo).
+        prefix: of another piece than the open one."""
+        here = not prefix or prefix == self.eng.prefix
+        prefix = prefix or self.eng.prefix
+        p = self.pages.get(n) if here else None
+        if not (p if here else self.hub.get(prefix, n)) or self._wait_for_redetect():
             return
         vs = dict(load_meta(self.cfg["base_dir"], prefix, n).get("verdicts") or {})
         if verdict:
             vs[term] = verdict
         else:
             vs.pop(term, None)
+        page = f"Page {n}" if here else f"In {prefix}, page {n}"
         try:
             update_meta(self.cfg["base_dir"], prefix, n, verdicts=vs)
         except Exception as ex:
-            self._log(f"Page {n}: could not save your decision ({ex})", "check")
+            self._log(f"{page}: could not save your decision ({ex})", "check")
             return
         pg = self.hub.set_verdicts(prefix, n, vs)
-        self._apply_ocr(p, pg)
-        self._log({"yes": f"Page {n}: {term} accepted as a match.", "no": f"Page {n}: {term} removed (not a match).",
-                   None: f"Page {n}: {term} is a possible match again."}[verdict], "hit" if verdict == "yes" else "info")
-        self.page_updated.emit(n)
-        if self.sel == n:
-            self.selected.emit(n)
+        if here:
+            self._apply_ocr(p, pg)
+        self._log({"yes": f"{page}: {term} accepted as a match.", "no": f"{page}: {term} removed (not a match).",
+                   None: f"{page}: {term} is a possible match again."}[verdict], "hit" if verdict == "yes" else "info")
+        self.text_changed.emit(prefix, n)
+        if here:
+            self.page_updated.emit(n)
+            if self.sel == n:
+                self.selected.emit(n)
 
     def work_list(self):
         """What is going on in the background, for the signs at the top of the window: [{"key", "on" (at work now),
@@ -158,7 +164,9 @@ class DeepReading:
         state, areas, others = self.deep_state(), self.deep.pending(), self.deep_elsewhere()
         here = self.deep.pending(self.eng.prefix)
         areas += others[0] if others else 0
-        if state and not areas:                          # what you asked for is read all the same
+        if self.deep_switch() is False and not areas:
+            add("deep", False, "Deep read: paused", off=True)
+        elif state and not areas:                        # what you asked for is read all the same
             add("deep", False, {"off": "Deep read: turned off", "not installed": "Deep read: not installed"}.get(
                 state, "Deep read: stopped. See the activity list; restart PageTurner to try again"), off=True)
         elif areas or others is None and not self.hub.loading:
@@ -202,10 +210,25 @@ class DeepReading:
                 out["deep"] = d
         return out
 
-    def deep_fast_track(self, n):
-        if self.deep.prioritise(self.eng.prefix, n):
-            self._log(f"Page {n} will be deep read next.")
-            self.deep_queue.emit(self.deep.pending(), self.deep_state())
+    def can_deep_now(self, n):
+        """Whether "Deep read now" has something to do for page n: it has been read, not deep read, and is not on its way already."""
+        prefix = self.eng.prefix
+        pg = self.hub.get(prefix, n) if n in self.pages else None
+        if not pg or not pg["ocr"].get("rv") or not self.not_deep_read(pg) or self.deep_state() not in ("", "off") or not self._deep_installed():
+            return False
+        return self.deep.current != (prefix, n) and not self.deep.hurried(prefix, n)
+
+    def deep_now(self, n):
+        """Deep read page n straight away, also while the deep read is off or paused."""
+        if not self.can_deep_now(n):
+            return
+        prefix, p, pg = self.eng.prefix, self.pages[n], self.hub.get(self.eng.prefix, n)
+        if not self.deep.hurry(prefix, n):
+            self.deep.submit(prefix, n, p["path"], pg["ocr"], adjust=p.get("adjust"), must=self.maybe_boxes(pg), anyway=True)
+            self.deep.hurry(prefix, n)                 # one with nothing hard on it is done already
+        self._log(f"Deep reading page {n} now.")
+        self.deep_queue.emit(self.deep.pending(), self.deep_state())
+        self.page_updated.emit(n)
 
     def deep_backlog(self):
         """Pages of this piece that have been read but not deep read yet (e.g. after a restart). Pages of other

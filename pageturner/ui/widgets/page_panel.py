@@ -3,15 +3,12 @@ everywhere:
 
  - PagePanel   titled panel: the photo with its overlays, a status line, and a row of check results that says *why*
                a page is red, amber or green. Header buttons: text areas on/off, original photo, rotate, enlarge.
- - PageDialog  a big pop-up: photo on one side, the page's text (with match pills) on the other, Previous / Next.
  - render_page draw any saved page (of any piece) into an ImageView, with read / unread text areas and matches.
 """
 import html
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
-                               QVBoxLayout, QApplication, QToolTip)
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout
 
 from pageturner import page_detect as pd
 from pageturner.deep_read import engine_name
@@ -20,12 +17,10 @@ from pageturner.ocr import READ_CONF
 from pageturner.results import all_hits, corrected
 from pageturner.ui import icons, theme
 from pageturner.ui.widgets.aspect_box import AspectBox
-from pageturner.ui.widgets.find_bar import FindBar
-from pageturner.ui.widgets.notes_panel import NotesPanel, text_and_notes
-from pageturner.ui.widgets.common import badge, eta_text, icon_button, info_icon, ordinal, set_status, small, status_label
+from pageturner.ui.widgets.common import badge, eta_text, icon_button, info_icon, ordinal, set_status, status_label
 from pageturner.ui.widgets.image_view import ROT_DEG, ImageView, rot_box, upright_size
 from pageturner.ui.widgets.photos import photos
-from pageturner.ui.widgets.text_panel import TextPanel, focus_colours, small_button
+from pageturner.ui.widgets.text_panel import focus_colours
 
 MOVE = {"left": "right", "right": "left", "top": "down", "bottom": "up"}
 
@@ -229,6 +224,10 @@ def page_status(ctl, p):
     return "ok", "Saved" + (f" \u00b7 {how}" if p.get("cropped") else "")
 
 
+DEEP_NOW = ("<b>Deep read now</b><br>Read this page's hard parts (handwriting, form entries) straight away, ahead of the others, "
+            "also if the deep read is off.")
+
+
 # ---------------------------------------------------------------- the panel
 class PagePanel(QFrame):
     """The page photo panel. aspect: keep a 4:3 box (Capture); interactive: zoom and pan (Review);
@@ -236,13 +235,16 @@ class PagePanel(QFrame):
     status sentence, where there is room; buttons_below: the buttons go under the photo, and the match pills above it."""
     rotate = Signal()
 
-    def __init__(self, ctl, main, title="Page", tip="", aspect=True, interactive=False, text_checks=False, one_line=False, buttons_below=False):
+    def __init__(self, ctl, main, title="Page", tip="", aspect=True, interactive=False, text_checks=False, one_line=False, buttons_below=False, queue=True):
         super().__init__()
         self.ctl, self.main = ctl, main
         self.pills_above = buttons_below
+        self.queue = queue               # say where the page is in the reading queues
         self.text_checks = text_checks
         self.show_original = False
         self.n, self.focus = 0, -1
+        self.piece = None                # the piece of the page shown, if it is not the open one
+        self._shown = None               # (piece, page)
         self.extra = {}                  # (prefix, n) -> extra boxes (Search results)
         self.line = None                 # the box of the line being corrected in the page text
         self.picked = []                 # the boxes of the words selected in the page text
@@ -269,6 +271,9 @@ class PagePanel(QFrame):
         self.orig_btn.setToolTip("Show the photo as it was taken, with the page edges that were found")
         self.orig_btn.toggled.connect(self._toggle_original)
         self.head.addWidget(self.orig_btn)
+        self.back_btn = icon_button("rotate_back", "Turn the page a quarter turn anticlockwise. The text is read again the right way up.",
+                                    lambda: ctl.rotate(self.n, back=True))
+        self.head.addWidget(self.back_btn)
         self.rot_btn = icon_button("rotate", "Turn the page a quarter turn clockwise. The text is read again the right way up.",
                                    lambda: ctl.rotate(self.n))
         self.head.addWidget(self.rot_btn)
@@ -295,18 +300,20 @@ class PagePanel(QFrame):
         # takes only the room left over (clipped, full text in the tooltip): it must never push the panel wider
         self.queue_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.queue_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        srow.addWidget(self.queue_lbl, 2)
-        self.next_btn = QPushButton("Priority read")
+        if queue:
+            srow.addWidget(self.queue_lbl, 2)
+        self.next_btn = QPushButton("Deep read now")
         self.next_btn.setObjectName("chip")
-        self.next_btn.setIcon(icons.icon("next"))
-        self.next_btn.setToolTip("Deep read this page next, ahead of the others waiting. A page being read now pauses "
-                                 "after the area it is on and carries on afterwards.")
-        self.next_btn.clicked.connect(lambda: (ctl.deep_fast_track(self.n), self._queue()))
+        self.next_btn.setIcon(icons.icon("deep"))
+        self.next_btn.setToolTip(DEEP_NOW)
+        self.next_btn.clicked.connect(lambda: (ctl.deep_now(self.n), self._queue()))
         self.next_btn.setFixedHeight(26)           # no taller than the status line, so showing it moves nothing
         self.next_btn.hide()
-        srow.addWidget(self.next_btn)
+        if queue:
+            srow.addWidget(self.next_btn)
+        self.srow = srow
         lay.addLayout(srow)
-        self.view.area_drawn.connect(lambda box: ctl.ask_area(ctl.eng.prefix, self.n, box) if ctl.page(self.n) else None)
+        self.view.area_drawn.connect(lambda box: ctl.ask_area(self.prefix, self.n, box) if self.there() else None)
         ctl.deep_queue.connect(lambda *_: self._queue())     # every second: keep the place in the queue up to date
         self.checks = QLabel()
         self.checks.setTextFormat(Qt.TextFormat.RichText)
@@ -324,6 +331,17 @@ class PagePanel(QFrame):
             lay.insertLayout(0, self.pills)
         else:
             lay.addLayout(self.pills)
+
+    @property
+    def prefix(self):
+        return self.piece or self.ctl.eng.prefix
+
+    def there(self):
+        """Whether there is a page to show."""
+        return bool(self.n) if self.piece else bool(self.ctl.page(self.n))
+
+    def _ref(self):
+        return self.ctl.page_ref(self.prefix, self.n)
 
     def _tip(self):
         return ("<b>The page photo</b>, flattened and cropped to its edges.<br>"
@@ -345,7 +363,9 @@ class PagePanel(QFrame):
 
     def _queue(self):
         """'Text: 3rd in line' / 'Deep read: 4 areas, 6th in line, about 5 min' for the page shown."""
-        q = self.ctl.page_queue(self.n) if self.n and self.ctl.page(self.n) else {"fast": None, "deep": None}
+        if not self.queue:
+            return
+        q = self.ctl.page_queue(self.n) if self.n and not self.piece and self.ctl.page(self.n) else {"fast": None, "deep": None}
         parts, tip = [], []
         if q["fast"] is not None:
             parts.append("Reading the text now" if q["fast"] == 0 else
@@ -366,23 +386,34 @@ class PagePanel(QFrame):
         self.queue_lbl.setText(self.queue_lbl.fontMetrics().elidedText(full, Qt.TextElideMode.ElideRight, w)
                                if w > 40 else full)
         self.queue_lbl.setToolTip("<br>".join(([html.escape(" \u00b7 ".join(parts))] if parts else []) + tip))
-        self.next_btn.setVisible(bool(d) and not d["now"] and d["index"] > 0)
+        self.next_btn.setVisible(not self.piece and self.ctl.can_deep_now(self.n))
 
     def set_buttons_enabled(self, on):
-        for b in (self.orig_btn, self.rot_btn, self.areas_btn):
+        for b in (self.orig_btn, self.back_btn, self.rot_btn, self.areas_btn):
             b.setEnabled(on)
 
     # ------------------------------------------------------------ showing a page
     def show_page(self, n, keep_focus=False):
-        if n != self.n or not keep_focus:
+        other = (self.prefix, n) != self._shown
+        self._shown = self.prefix, n
+        if other or not keep_focus:
             self.focus = -1
-        if n != self.n:
+        if other:
             self.picked = []
             self.view.draw_area(False)
         QTimer.singleShot(0, self._queue)
         self.n = n
-        p = self.ctl.page(n)
+        p = None if self.piece else self.ctl.page(n)
         self.set_buttons_enabled(bool(p))
+        if self.piece and n:                     # it can be looked at; to change it, its piece has to be open
+            self.areas_btn.setEnabled(True)
+            self._draw(load=True)
+            self.status.setText("")
+            self.status.setToolTip("")
+            items = page_checks(self.ctl.cfg, None, self.ctl.hub.get(self.piece, n), deep_wait=self.ctl.deep.waiting(self.piece, n))
+            self.checks.setText(checks_html(items))
+            self.checks.setToolTip(checks_tip(items))
+            return
         if not p:
             self.view.clear()
             self.status.setText("")
@@ -393,40 +424,43 @@ class PagePanel(QFrame):
         lv, txt = page_status(self.ctl, p)
         said = self.banner and n == self.ctl.problem and lv == "problem"
         set_status(self.status, lv, txt)
-        if said or self.pills_above and lv in ("hit", "maybe"):       # the pills say which words
+        if said or (self.pills_above or self.banner) and lv in ("hit", "maybe"):       # the pills say which words
             self.status.setText("")
         self.status.setToolTip(html.escape(p["notes"]) if p["notes"] else "")
         items = page_checks(self.ctl.cfg, p, self.ctl.ocr_page(n), with_text=self.text_checks,
                             deep_wait=self.ctl.deep.waiting(self.ctl.eng.prefix, n), reading=self.ctl.to_read(n))
         self.checks.setText(checks_html([i for i in items if i[0] in ("problem", "check")] if self.banner else items))        # while taking photos only what is wrong
         self.checks.setToolTip(checks_tip(items))
+        if self.banner:                              # the sentence has most of the row, and all of it with no tags beside it
+            self.srow.setStretchFactor(self.status, 3 if self.status.text() else 0)
+            self.srow.setStretchFactor(self.checks, 0 if not self.checks.text() else 2 if self.status.text() else 1)
         if self.view.interactive:                    # pages are turned one by one here: have the next one ready
             photos().soon([self.ctl.page_ref(self.ctl.eng.prefix, k) for k in self.ctl.beside(n)])
 
     def _draw(self, load=False):
-        ref = self.ctl.page_ref(self.ctl.eng.prefix, self.n)
+        ref = self._ref()
         render_page(self.ctl, self.view, ref, original=self.show_original, focus=self.focus, load=load,
-                    extra_boxes=[b["box"] for b in self.extra.get((self.ctl.eng.prefix, self.n), [])],
-                    find_boxes=(self.find.boxes(self.ctl.eng.prefix, self.n) if self.find else []) + ([(self.line, True)] if self.line else []),
+                    extra_boxes=[b["box"] for b in self.extra.get((self.prefix, self.n), [])],
+                    find_boxes=(self.find.boxes(self.prefix, self.n) if self.find else []) + ([(self.line, True)] if self.line else []),
                     picked=self.picked, words=not self.banner)
         self.after_draw()
 
     def redraw(self):
         """Redraw the outlines (not the picture)."""
-        if self.ctl.page(self.n):
+        if self.there():
             self._draw(load=False)
 
     def set_focus(self, i):
         """Outline match i (from the text panel) on the photo."""
         self.focus = i
-        if self.ctl.page(self.n) and not self.show_original:
+        if self.there() and not self.show_original:
             self._draw(load=False)
 
     def join(self, text):
         """What is selected in this TextPanel is marked on the photo, and the other way round."""
         text.picked.connect(self._mark)
         self.view.can_pick = True
-        self.view.picked.connect(lambda a, b: text.pick_at(a, b, self.ctl.page(self.n)["rotation"]) if self.ctl.page(self.n) and not self.show_original else None)
+        self.view.picked.connect(lambda a, b: text.pick_at(a, b, self._ref()["rotation"]) if self.there() and not self.show_original else None)
 
     def _mark(self, boxes):
         self.picked = boxes
@@ -435,13 +469,13 @@ class PagePanel(QFrame):
     def set_line(self, box):
         """Outline the line being corrected and, where the photo can be zoomed, go to it. None: finished."""
         self.line = box
-        if self.ctl.page(self.n) and not self.show_original:
+        if self.there() and not self.show_original:
             self._draw(load=False)
-            self.view.show_box(rot_box(box, self.ctl.page(self.n)["rotation"]) if box else None)
+            self.view.show_box(rot_box(box, self._ref()["rotation"]) if box else None)
 
     def _toggle_original(self, on):
         self.show_original = on
-        if self.ctl.page(self.n):
+        if self.there():
             self._draw(load=True)
 
     def open_dialog(self):
@@ -449,219 +483,3 @@ class PagePanel(QFrame):
             return
         keys = [(self.ctl.eng.prefix, k) for k in sorted(self.ctl.pages)]
         self.main.open_page(keys, keys.index((self.ctl.eng.prefix, self.n)), follow=True)
-
-
-# ---------------------------------------------------------------- the pop-up viewer
-class PageDialog(QDialog):
-    """A page big, with its text beside it. Moves through a list of pages (a piece, or search / match results)."""
-
-    def __init__(self, ctl, main):
-        super().__init__(main)
-        self.ctl, self.main = ctl, main
-        self.keys, self.i, self.follow, self.focus, self.line = [], 0, False, -1, None
-        self.extra = {}
-        self.setWindowTitle("Page")
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 10, 10, 10)
-        top = QHBoxLayout()
-        self.prev = QPushButton("Previous")
-        self.prev.setIcon(icons.icon("back"))
-        self.prev.setToolTip("Previous page (\u2190)")
-        self.prev.clicked.connect(lambda: self.step(-1))
-        self.next = QPushButton("Next")
-        self.next.setIcon(icons.icon("next"))
-        self.next.setToolTip("Next page (\u2192)")
-        self.next.clicked.connect(lambda: self.step(1))
-        self.title = QLabel()
-        self.title.setObjectName("panelTitle")
-        top.addWidget(self.prev)
-        top.addWidget(self.next)
-        top.addSpacing(8)
-        top.addWidget(self.title)
-        top.addStretch()
-        top.addWidget(highlight_button(ctl))
-        self.area_btn = icon_button("area", PagePanel.AREA_TIP, lambda: self.view.draw_area(self.area_btn.isChecked()))
-        self.area_btn.setCheckable(True)
-        self.area_btn.setAccessibleName("Read area")
-        top.addWidget(self.area_btn)
-        ctl.highlight_changed.connect(lambda _s: self.redraw() if self.isVisible() else None)
-        self.review_btn = QPushButton("Open in Check photos")
-        self.review_btn.setIcon(icons.icon("search"))
-        self.review_btn.setToolTip("Fix this page's crop or rotation, keep or retake it")
-        self.review_btn.clicked.connect(self._to_review)
-        top.addWidget(self.review_btn)
-        close = QPushButton("Close")
-        for b in (self.prev, self.next, self.review_btn, close):
-            small(b, 10)
-        close.clicked.connect(self.close)
-        top.addWidget(close)
-        lay.addLayout(top)
-        split = QSplitter(Qt.Orientation.Horizontal)
-        split.setHandleWidth(10)
-        left = QFrame()
-        ll = QVBoxLayout(left)
-        ll.setContentsMargins(0, 0, 0, 0)
-        self.view = ImageView("", interactive=True)
-        ll.addWidget(self.view, 1)
-        self.pills = QVBoxLayout()
-        ll.addLayout(self.pills)
-        self.checks = QLabel()
-        self.checks.setTextFormat(Qt.TextFormat.RichText)
-        self.checks.setWordWrap(True)
-        ll.addWidget(self.checks)
-        hint = QLabel("Click a line, or drag over words, to find them in the text. Scroll or double-click to zoom; then drag to move, Shift and "
-                      "drag to select. \u2190 \u2192 change page.")
-        hint.setWordWrap(True)
-        hint.setObjectName("info")
-        ll.addWidget(hint)
-        usual = hint.text()
-        self.view.area_mode.connect(lambda on: (self.area_btn.setChecked(on), hint.setText(PagePanel.AREA_HINT if on else usual)))
-        self.view.area_drawn.connect(lambda box: ctl.ask_area(*self.keys[self.i], box) if self.keys else None)
-        split.addWidget(left)
-        right = QFrame()
-        right.setObjectName("panel")
-        rl = QVBoxLayout(right)
-        rl.setContentsMargins(10, 8, 10, 8)
-        self.find = FindBar(ctl, lambda: self.keys[self.i] if self.keys else (ctl.eng.prefix, 0), scope="page", closes=True)
-        self.find.go_to.connect(self._go_to)
-        self.find.changed.connect(self._found)
-        t = QLabel("Page text")
-        t.setObjectName("panelTitle")
-        rl.addWidget(t)
-        self.text = TextPanel(ctl, stats=True, pills_in=self.pills)
-        self.text.set_title(t)
-        self.text.add_find(self.find)
-        self.text.hit_focused.connect(self._focus)
-        self.text.line_shown.connect(self._line)
-        self.picked = []                          # the boxes of the words selected in the text
-        self.text.picked.connect(self._mark)
-        self.view.can_pick = True
-        self.view.picked.connect(lambda a, b: self.text.pick_at(a, b, self.ctl.page_ref(*self.keys[self.i])["rotation"]) if self.keys else None)
-        self.finished.connect(lambda _r: self.text.flush())
-        self.notes = NotesPanel(ctl, self.view)
-        self.tabs = text_and_notes(self.text, self.notes, (self.text.edit_button("Correct"), self.text.copy_button(), small_button(
-            "cite", "", "Copy a citation for this page, ready to paste (Ctrl+Shift+C)", self.cite), small_button(
-                "findings", "Add to findings", "Write down what you found on this page, about a person, a place or anything else.<br>"
-                "Select words in the text first to quote them.", lambda: main.add_finding(self.keys[self.i], self.text.selected_word()) if self.keys else None)))
-        rl.addWidget(self.tabs, 1)
-        self.find.asked.connect(lambda: self.tabs.setCurrentIndex(0))
-        split.addWidget(right)
-        split.setSizes([700, 420])
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        lay.addWidget(split, 1)
-        for seq, d in (("Left", -1), ("Right", 1)):
-            sc = QShortcut(QKeySequence(seq), self)
-            sc.activated.connect(lambda d=d: self.step(d))
-        QShortcut(QKeySequence("Ctrl+F"), self).activated.connect(self.find.focus)
-        QShortcut(QKeySequence("H"), self).activated.connect(ctl.cycle_highlight)
-        QShortcut(QKeySequence("I"), self).activated.connect(self.notes.start_item)
-        QShortcut(QKeySequence("Ctrl+Shift+C"), self).activated.connect(self.cite)
-        ctl.page_updated.connect(self._updated)
-        ctl.text_changed.connect(lambda prefix, n: self._show(self.focus, keep_zoom=True) if self.isVisible() and self.keys and prefix != ctl.eng.prefix
-                                 and self.keys[self.i] == (prefix, n) else None)      # a page of another piece
-        ctl.pages_changed.connect(lambda: self._show(self.focus, keep_zoom=True) if self.isVisible() and self.keys else None)
-        self.resize(1200, 820)
-
-    def open(self, keys, index, focus=-1, follow=False, extra=None):
-        self.keys, self.i, self.follow, self.extra = list(keys), max(0, min(index, len(keys) - 1)), follow, extra or {}
-        self.find.set_scope("page")
-        self._show(focus)
-        self.show()
-        self.raise_()
-        self.activateWindow()
-
-    def step(self, d):
-        if not self.keys:
-            return
-        i = max(0, min(len(self.keys) - 1, self.i + d))
-        if i != self.i:
-            self.i = i
-            self._show()
-
-    def _show(self, focus=-1, keep_zoom=False):
-        prefix, n = self.keys[self.i]
-        self.focus = focus
-        if not keep_zoom:                            # another page
-            self.view.draw_area(False)
-        ref = self.ctl.page_ref(prefix, n)
-        many = len(self.keys) > 1
-        piece = f"{prefix} \u00b7 " if prefix != self.ctl.eng.prefix else ""
-        self.title.setText(f"{piece}Page {n}" + (f"   ({self.i + 1} of {len(self.keys)})" if many else ""))
-        self.setWindowTitle(f"{prefix} \u2014 page {n}")
-        self.prev.setEnabled(self.i > 0)
-        self.next.setEnabled(self.i < len(self.keys) - 1)
-        self.review_btn.setEnabled(prefix == self.ctl.eng.prefix and ref["state"] is not None)
-        render_page(self.ctl, self.view, ref, focus=focus, keep_zoom=keep_zoom,
-                    extra_boxes=[b["box"] for b in self.extra.get((prefix, n), [])])
-        items = page_checks(self.ctl.cfg, ref["state"], self.ctl.hub.get(prefix, n), with_text=False,
-                            deep_wait=self.ctl.deep.waiting(prefix, n))
-        self.checks.setText(checks_html(items))
-        self.checks.setToolTip(checks_tip(items))
-        self.text.show(prefix, n)
-        if focus >= 0:
-            self.text.focus_hit(focus)
-        self.find.page_changed()
-        self._found()
-        self.notes.show_page(prefix, n)
-        photos().soon([self.ctl.page_ref(*self.keys[k]) for k in (self.i + 1, self.i - 1) if 0 <= k < len(self.keys)])
-        if self.follow and prefix == self.ctl.eng.prefix and ref["state"] is not None and self.ctl.sel != n:
-            self.ctl.select(n)
-
-    def redraw(self):
-        if self.keys:
-            prefix, n = self.keys[self.i]
-            render_page(self.ctl, self.view, self.ctl.page_ref(prefix, n), focus=self.focus, load=False,
-                        extra_boxes=[b["box"] for b in self.extra.get((prefix, n), [])],
-                        find_boxes=self.find.boxes(prefix, n) + ([(self.line, True)] if self.line else []),
-                        picked=self.picked)
-
-    def _mark(self, boxes):
-        self.picked = boxes
-        self.redraw()
-
-    def _found(self):
-        if self.keys:
-            self.redraw()
-            self.text.set_search(self.find.spans(*self.keys[self.i]))
-
-    def _go_to(self, n):
-        """The search moved to another page of the same piece."""
-        prefix = self.keys[self.i][0]
-        if (prefix, n) not in self.keys:
-            self.keys = sorted(set(self.keys) | {(prefix, n)})
-        self.i = self.keys.index((prefix, n))
-        self._show()
-
-    def cite(self):
-        """Copy a citation for the page shown."""
-        if self.keys:
-            prefix, n = self.keys[self.i]
-            text = self.ctl.citation_for([n], prefix)
-            QApplication.clipboard().setText(text)
-            QToolTip.showText(self.mapToGlobal(self.rect().center()), f"Copied: {text}", self)
-
-    def _line(self, box):
-        """The line being corrected: outlined, and the photo goes to it."""
-        self.line = box
-        self.redraw()
-        self.view.show_box(rot_box(box, self.ctl.page_ref(*self.keys[self.i])["rotation"]) if box else None)
-
-    def closeEvent(self, e):
-        self.text.flush()
-        self.notes.flush()
-        super().closeEvent(e)
-
-    def _focus(self, i):
-        self.focus = i
-        self.redraw()
-
-    def _updated(self, n):
-        if self.isVisible() and self.keys and self.keys[self.i] == (self.ctl.eng.prefix, n):
-            self._show(self.focus, keep_zoom=True)
-
-    def _to_review(self):
-        prefix, n = self.keys[self.i]
-        self.ctl.select(n)
-        self.main.open_review()
-        self.close()

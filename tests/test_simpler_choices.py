@@ -120,7 +120,7 @@ def test_the_filters_of_check_photos_count_their_pages(window):
         box.activated.emit(i)
         return box.currentText(), box.model().item(i).isEnabled()
     assert not box.model().item(box.findData("hit")).isEnabled()                 # there are none
-    assert rev.look.text() == f"{len(red + amber)} to look at: next" and not rev.look.isHidden()
+    assert rev.look.text() == f"{len(red + amber)} to review \u2192" and not rev.look.isHidden()
     rev.look.click()
     assert ctl.sel == 2
     assert choose("problem") == ("To retake (1)", True) and rev.grid.model_.rows == [2]

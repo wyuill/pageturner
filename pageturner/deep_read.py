@@ -573,6 +573,7 @@ class DeepReader:
         self.broken, self.restarts = "", 0
         self.stopping = False
         self.away_until = 0                 # see make_room
+        self.held = {}                      # (piece, page): a page part-way through when the deep read was paused (see hold)
         self.using = ""                     # what the running server reads with (see setup_for)
         self.model = model_for(cfg)         # the one of MODELS it has
         self.no_graphics = False            # the graphics chip did not work: the processor is used until PageTurner is restarted
@@ -666,6 +667,9 @@ class DeepReader:
         job = {"prefix": prefix, "n": n, "path": str(path), "rot": ocr.get("rotation", "none"), "adjust": adjust,
                "chunks": chunks, "done": [], "asked": set(range(len(chunks))) if anyway else set(), "drawn": set(), "t0": time.time(), "line_h": line_height(ocr), "extra": extra}
         with self.lock:
+            kept = self.held.pop((prefix, n), None)
+            if kept and all(kept[k] == job[k] for k in ("path", "rot", "adjust", "chunks", "extra")):
+                job["done"] = kept["done"]                  # what was read before the pause is not read again
             old = self.jobs.get((prefix, n))
             for i in sorted(self._asks(old) & old["drawn"]) if old else ():               # what you asked for is still wanted
                 job["asked"].add(len(job["chunks"]))
@@ -702,18 +706,51 @@ class DeepReader:
             self.lock.notify_all()
             return True
 
+    def hurried(self, prefix, n):
+        """Whether all that is left of a queued page is read straight away."""
+        with self.lock:
+            job = self.jobs.get((prefix, n))
+            return bool(job) and len(self._asks(job)) == len(job["chunks"]) - len(job["done"])
+
+    def hurry(self, prefix, n):
+        """Read a queued page straight away, as areas you ask for are: first, without waiting for the fast reader, and also
+        with the deep read off. Returns False if it is not queued."""
+        with self.lock:
+            job = self.jobs.get((prefix, n))
+            if job is None:
+                return False
+            job["asked"] = set(range(len(job["chunks"])))
+            self.jobs.move_to_end((prefix, n), last=False)
+            self.asked_at = time.time()
+            self.lock.notify_all()
+            return True
+
     def cancel(self, prefix, n):
         with self.lock:
             self.jobs.pop((prefix, n), None)
+            self.held.pop((prefix, n), None)
 
     def cancel_piece(self, prefix):
         with self.lock:
             for k in [k for k in self.jobs if k[0] == prefix]:
                 del self.jobs[k]
+            for k in [k for k in self.held if k[0] == prefix]:
+                del self.held[k]
 
     def cancel_all(self):
         with self.lock:
             self.jobs.clear()
+            self.held.clear()
+
+    def hold(self):
+        """Paused: empty the queue, but keep what has been read of a page part-way through, for when it is queued again.
+        Areas you asked for stay in the queue, as they are read all the same."""
+        with self.lock:
+            for k, job in list(self.jobs.items()):
+                if not self._asks(job):
+                    if job["done"]:
+                        self.held[k] = job
+                    del self.jobs[k]
 
     def make_room(self):
         """Something else needs the memory: put the model away, and leave it so for a minute. A page being read goes on after that."""

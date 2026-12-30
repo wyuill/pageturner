@@ -14,7 +14,7 @@ SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Sett
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
                 "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "capture_low", "live_ratio", "deepl_agreed",
                 "deep_read_speeds", "deep_read_graphics", "deep_read_share", "ocr_seconds", "timeline_split", "recent", "last_screen", "had_pages", "backup_asked",
-                "update_looked", "update_found", "update_skipped")
+                "update_looked", "update_found", "update_skipped", "deep_paused")
 DEFAULTS = {
     "adb_path": "adb",
     "serial": "",                                  # only needed with more than one device

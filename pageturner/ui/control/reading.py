@@ -254,7 +254,11 @@ class Reading:
 
     def set_text_level(self, level):
         was = self.text_level()
+        paused = self.cfg.pop("deep_paused", False)           # a choice made here ends a pause
         if level == was:
+            if paused:
+                save_cfg(self.cfg)
+                self.deep.held.clear()
             return
         self.cfg["auto_ocr"] = level != "off"
         self.cfg["deep_read"] = level == "deep"
@@ -271,11 +275,34 @@ class Reading:
             self.deep_backlog()
         self.deep_queue.emit(self.deep.pending(), self.deep_state())
 
+    def deep_switch(self):
+        """The deep read's switch in the signs at the top: True (on), False (paused there), or None: no switch, as it
+        was not chosen (Don't read or Quick read) or is not installed."""
+        level = self.text_level()
+        if level == "deep":
+            return None if self.deep_state() == "not installed" else True
+        return False if level == "light" and self.cfg.get("deep_paused") else None
+
+    def pause_deep(self, pause):
+        """Pause the deep read, or carry on. While paused, Take photos says Quick read."""
+        if not pause:
+            if self.deep_switch() is False:
+                self.set_text_level("deep")
+        elif self.deep_switch():
+            self.cfg.update(deep_read=False, deep_paused=True)
+            save_cfg(self.cfg)
+            self.deep.hold()
+            self.deep_tried.clear()                           # other pieces' pages are handed over again later
+            self._log("Deep read paused. Pages are still read as they are saved.")
+            self.deep_queue.emit(self.deep.pending(), self.deep_state())
+        self.work.emit(self.work_list())
+
     def set_deep(self, on):
         """Switch only the deep read on or off: whether new pages are read by themselves stays as it is."""
         if self.cfg.get("auto_ocr", True):
             self.set_text_level("deep" if on else "light")
         elif bool(on) != self.cfg.get("deep_read", True):
+            self.cfg.pop("deep_paused", None)
             self.cfg["deep_read"] = bool(on)
             save_cfg(self.cfg)
             self._log("Deep read is on: the hard parts of pages that have been read are read again." if on else "Deep read is off.")

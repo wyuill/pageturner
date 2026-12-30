@@ -27,6 +27,7 @@ class ReadingChoice(QWidget):
         off, col = self.buttons["off"], theme.level_color("maybe")               # yellow, so that it is not missed
         off.setStyleSheet(off.styleSheet() + f" QPushButton:checked {{ background: {col}; color: {theme.on('maybe')}; border-color: {col}; border-bottom-color: #8a7000; }}")
         row.addWidget(w)
+        ctl.deep_queue.connect(lambda *_: self.refresh())       # e.g. paused from the signs at the top right
         self.group.idClicked.connect(lambda i: self._chosen(buttons[i][1]))
         self.look()
 

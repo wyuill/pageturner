@@ -46,7 +46,7 @@ The documents in the pictures are made up.
 4. **Read area**: drag a box round writing that was missed, to have it read.
 5. Show only some pages, such as those to retake or to check. The green button beside it goes to the next one that needs a look.
 6. **···** has **Export PDF**, which makes one file of the piece.
-7. **All pieces** opens a table of what is still to do in every piece.
+7. **Summary of all pieces** opens a table of what is still to do in every piece.
 
 ### Check photos: Find words, correct the text, add notes
 

@@ -10,7 +10,9 @@ from pageturner.ui.widgets.common import OneLine, small
 KINDS = (("problem", "To retake", "Pages with a red problem"), ("check", "To check", "Pages with an amber warning"),
          ("hit", "Matches", "Pages with a word you are looking for"), ("maybe", "Maybe", "Pages with possible matches still to accept or remove"),
          ("unread", "Hard to read", "Pages with much text that could not be read, and not marked as final"))
-COUNTS = (("pages", "Pages"), ("read", "Read"), ("deep", "Deep read"))
+COUNTS = (("pages", "Pages", "How many pages the piece has"), ("read", "Read", "Pages whose text has been read"),
+          ("deep", "Deep read", "Pages whose hard parts (handwriting, form entries) have been read again by the deep reader"),
+          ("todo", "To deep read", "Pages still to be deep read"))
 ROWS = 5                                      # shown before the table scrolls
 
 
@@ -25,7 +27,7 @@ class Totals(QWidget):
         lay.setSpacing(4)
         top = QHBoxLayout()
         top.setSpacing(10)
-        self.bar = small(QPushButton("All pieces"), 10)
+        self.bar = small(QPushButton("Summary of all pieces"), 10)
         self.bar.setCheckable(True)
         self.bar.setToolTip("Show or hide how far each piece has got")
         self.bar.toggled.connect(self._open)
@@ -35,9 +37,19 @@ class Totals(QWidget):
         top.addWidget(self.read, 1)
         lay.addLayout(top)
         self.table = QTableWidget(0, 1 + len(COUNTS) + len(KINDS))
-        self.table.setHorizontalHeaderLabels(["Piece", *(w for _k, w in COUNTS), *(w for _k, w, _t in KINDS)])
-        for c, (_key, _words, tip) in enumerate(KINDS, 1 + len(COUNTS)):
-            self.table.horizontalHeaderItem(c).setToolTip(f"{tip}. Press a number to go to one; press it again for the next.")
+        self.table.setHorizontalHeaderLabels(["Piece", *(w for _k, w, _t in COUNTS), *(w for _k, w, _t in KINDS)])
+        tips = ["The piece's reference. Press it to open the piece.", *(t for _k, _w, t in COUNTS),
+                *(f"{t}. Press a number to go to one; press it again for the next." for _k, _w, t in KINDS)]
+        for c, tip in enumerate(tips):
+            self.table.horizontalHeaderItem(c).setToolTip(tip)
+        self.table.setObjectName("totals")
+        self.table.setShowGrid(False)
+        self.table.horizontalHeader().setHighlightSections(False)
+        self.table.setStyleSheet(f"QTableWidget#totals {{ background: {theme.PANEL}; border: 1px solid {theme.BORDER}; }}"
+                                 f"QTableWidget#totals::item {{ border-bottom: 1px solid {theme.BORDER}; padding: 0 8px; }}"
+                                 f"QHeaderView {{ background: {theme.PANEL}; }}"
+                                 f"QHeaderView::section {{ background: {theme.PANEL}; color: {theme.TEXT}; font-weight: 700; border: none; "
+                                 f"border-bottom: 2px solid {theme.BORDER}; padding: 4px 8px; }}")
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(28)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -68,7 +80,7 @@ class Totals(QWidget):
         if not self.ctl.counted_elsewhere:
             self.read.setText("Counting\u2026")
         else:
-            many = {k: sum(by[k] for by in found.values()) for k, _w in COUNTS}
+            many = {k: sum(by[k] for by in found.values()) for k, _w, _t in COUNTS if k != "todo"}
             parts = [f"{len(found)} piece{'s' if len(found) != 1 else ''}", f"{many['pages']} pages", f"{many['read']} read", f"{many['deep']} deep read"]
             parts += [f"{k} {'match' if key == 'hit' and k == 1 else words.lower()}" for key, words, _t in KINDS[:3] if (k := sum(len(by[key]) for by in found.values()))]
             self.read.setText(" \u00b7 ".join(parts))
@@ -83,7 +95,7 @@ class Totals(QWidget):
             name = QTableWidgetItem(self.ctl.piece_name(piece) + ("  (open)" if piece == here else ""))
             name.setToolTip("The piece that is open" if piece == here else "Press to open this piece")
             self.table.setItem(r, 0, name)
-            cells = [(by[k], None) for k, _w in COUNTS] + [(len(by[k]), k) for k, _w, _t in KINDS]
+            cells = [(by["pages"] - by["deep"] if k == "todo" else by[k], None) for k, _w, _t in COUNTS] + [(len(by[k]), k) for k, _w, _t in KINDS]
             for c, (k, key) in enumerate(cells, 1):
                 it = QTableWidgetItem(str(k))
                 it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)

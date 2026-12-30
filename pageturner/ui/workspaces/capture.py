@@ -22,6 +22,7 @@ from pageturner.ui.widgets.phone_chip import PhoneChip
 from pageturner.ui.widgets.phone_steps import PhoneSteps
 from pageturner.ui.widgets.reading_choice import ReadingChoice
 from pageturner.ui.widgets.page_panel import PagePanel
+from pageturner.ui.widgets.text_panel import TextPanel
 from pageturner.ui.workspaces.base import Workspace
 
 MOVE = {"left": "right", "right": "left", "top": "down", "bottom": "up"}
@@ -83,6 +84,7 @@ class CaptureWorkspace(Workspace):
         self.phone_status.update_info(dict(ctl.phone_info))
         self.phone_status.clicked.connect(main._phone_clicked)
         lh.insertWidget(lh.count() - 1, self.phone_status)          # before the stretch; its status word may give way
+        lh.addWidget(icon_button("rotate_back", "Turn the live picture a quarter turn the other way.", lambda: self._rotate_view(-90)))
         lh.addWidget(self.rot_btn)
         lh.addWidget(icon_button("expand", "Show the live picture bigger", self._pop_out))
         self.live = ImageView("Waiting for the camera\u2026", interactive=False)
@@ -110,7 +112,7 @@ class CaptureWorkspace(Workspace):
         self.split.addWidget(lf)
 
         # ---------------- last page (the same photo panel as Review)
-        self.page = PagePanel(ctl, main, "Last page", aspect=True, interactive=False, text_checks=True, one_line=True)
+        self.page = PagePanel(ctl, main, "Last page", aspect=True, interactive=False, text_checks=True, one_line=True, queue=False)
         self.page.banner = True
         self.page.status.setMinimumHeight(54)        # as high as the two lines under the live picture, so that the photos are equally big
         self.page.box.set_ratio(ratio)
@@ -120,6 +122,10 @@ class CaptureWorkspace(Workspace):
         self.check.lists.connect(main.open_lists)
         self.page.body.insertWidget(0, self.check)
         self.page.body.currentChanged.connect(self._card_or_page)
+        # the page's matches as tags, on a row of their own so that a warning does not hide them. Only the tags of this are shown
+        self.tags = TextPanel(ctl, pills_in=self.page.pills, parent=self)
+        self.tags.hide()
+        self.tags.hit_focused.connect(self._open_match)
         self.of_page = PageActions(ctl)
         self.of_page.adjust_crop.connect(lambda: main.open_review(crop=True))
         self.page.layout().addWidget(self.of_page)
@@ -217,8 +223,8 @@ class CaptureWorkspace(Workspace):
         self.actions.fit(self.width() - 24 - 8 - self.log.minimumWidth())
 
     # ------------------------------------------------------------ live
-    def _rotate_view(self):
-        self.ctl.set_option("view_rotation", (int(self.ctl.cfg.get("view_rotation", 0)) + 90) % 360)
+    def _rotate_view(self, by=90):
+        self.ctl.set_option("view_rotation", (int(self.ctl.cfg.get("view_rotation", 0)) + by) % 360)
         self._clear_live_text()
 
     def _pop_out(self):
@@ -360,8 +366,10 @@ class CaptureWorkspace(Workspace):
 
     def _card_or_page(self, _i):
         """The lines under the photo are about a page: "Ready to start?" has their room too."""
-        for w in (self.page.status, self.page.queue_lbl, self.page.checks, self.of_page):
+        for w in (self.page.status, self.page.checks, self.of_page):
             w.setVisible(self.page.body.currentWidget() is self.page.box)
+        if self.page.body.currentWidget() is not self.page.box:
+            self.tags.pill_area.hide()
 
     def _page_updated(self, n):
         self._count_t.start()
@@ -375,12 +383,20 @@ class CaptureWorkspace(Workspace):
         if not p:
             self.page.body.setCurrentWidget(self.check if not self.ctl.pages else self.page.box)
             self.page.show_page(0)
+            self.tags.pill_area.hide()
             self.page.title.setText("Last page")
             return
         self.page.body.setCurrentWidget(self.page.box)
         last = n == max(self.ctl.pages)
         self.page.title.setText(f"Last page \u00b7 {n}" if last else f"Page {n}")
         self.page.show_page(n, keep_focus=True)
+        self.tags.show(self.ctl.eng.prefix, n)
+
+    def _open_match(self, i):
+        """A tag was pressed: the page is opened big, at that word."""
+        if i >= 0 and self.ctl.page(self.page.n):
+            keys = [(self.ctl.eng.prefix, k) for k in sorted(self.ctl.pages)]
+            self.main.open_page(keys, keys.index((self.ctl.eng.prefix, self.page.n)), focus=i, follow=True)
 
     # ------------------------------------------------------------ counts, steps, checklist
     def _counts(self):

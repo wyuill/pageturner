@@ -38,9 +38,11 @@ def deep_view(pg, term):
 class MaybeBar(QFrame):
     go_to = Signal(str)                          # show this term in the page text and on the photo
 
-    def __init__(self, ctl):
+    def __init__(self, ctl, go=None):
+        """go(n): show another page of the same piece."""
         super().__init__()
         self.ctl, self.n, self.term = ctl, 0, None
+        self.go, self.piece = go or ctl.select, None          # piece None: the open one
         # the word (what the deep read made of it is in its tooltip) and what to do with it, on one line
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 2, 0, 4)
@@ -75,27 +77,35 @@ class MaybeBar(QFrame):
                         "<b>?</b> pill to pick which one.")
 
     # ------------------------------------------------------------------ what to show
-    def show_page(self, n):
-        if n != self.n:
-            self.n, self.term = n, None
+    @property
+    def prefix(self):
+        return self.piece or self.ctl.eng.prefix
+
+    def _page(self, n):
+        return self.ctl.hub.get(self.prefix, n) if n else None
+
+    def show_page(self, n, prefix=None):
+        piece = None if prefix == self.ctl.eng.prefix else prefix
+        if (n, piece) != (self.n, self.piece):
+            self.n, self.piece, self.term = n, piece, None
         self.refresh()
 
     def focus_hit(self, i):
         """A pill was clicked in the page text: if it is a possible (or decided) match, decide about that one."""
-        hits = all_hits(self.ctl.ocr_page(self.n))
+        hits = all_hits(self._page(self.n))
         if 0 <= i < len(hits):
             t = hits[i]["term"]
-            if t in maybe_terms(self.ctl.ocr_page(self.n)) or t in self._verdicts():
+            if t in maybe_terms(self._page(self.n)) or t in self._verdicts():
                 self.term = t
                 self.refresh()
 
     def _verdicts(self):
-        if not self.n or not self.ctl.page(self.n):
+        if not self.n or not (self.piece or self.ctl.page(self.n)):
             return {}
-        return self.ctl.hub.verdicts_for(self.ctl.eng.prefix, self.n)
+        return self.ctl.hub.verdicts_for(self.prefix, self.n)
 
     def refresh(self):
-        pg = self.ctl.ocr_page(self.n) if self.n else None
+        pg = self._page(self.n)
         undecided, vs = maybe_terms(pg), self._verdicts()
         if self.term not in undecided and self.term not in vs:
             self.term = undecided[0] if undecided else None
@@ -132,12 +142,13 @@ class MaybeBar(QFrame):
         """(page, term) of the possible match before (-1) or after (1) this one, or None."""
         if not self.n:
             return None
-        here = maybe_terms(self.ctl.ocr_page(self.n))
+        here = maybe_terms(self._page(self.n))
         i = here.index(self.term) + d if self.term in here else 0 if d > 0 else len(here) - 1
         if 0 <= i < len(here):
             return self.n, here[i]
-        for n in sorted((n for n in self.ctl.pages if (n - self.n) * d > 0), reverse=d < 0):
-            terms = maybe_terms(pg) if (pg := self.ctl.ocr_page(n)) else []
+        pages = [n for prefix, n in list(self.ctl.hub.pages) if prefix == self.piece] if self.piece else self.ctl.pages
+        for n in sorted((n for n in pages if (n - self.n) * d > 0), reverse=d < 0):
+            terms = maybe_terms(pg) if (pg := self._page(n)) else []
             if terms:
                 return n, terms[0 if d > 0 else -1]
         return None
@@ -146,7 +157,7 @@ class MaybeBar(QFrame):
         to = self._beside(d)
         if to:
             if to[0] != self.n:
-                self.ctl.select(to[0])
+                self.go(to[0])
             self.n, self.term = to
             self.refresh()
             self.go_to.emit(self.term)
@@ -155,8 +166,8 @@ class MaybeBar(QFrame):
         if not self.term or not self.n:
             return
         t = self.term
-        undecided = maybe_terms(self.ctl.ocr_page(self.n))
-        self.ctl.set_verdict(self.n, t, verdict)
+        undecided = maybe_terms(self._page(self.n))
+        self.ctl.set_verdict(self.n, t, verdict, self.piece)
         rest = [x for x in undecided if x != t]
         # go on to the next undecided one on the page; after the last, keep showing this one (so it can be undone)
         self.term = rest[0] if verdict and rest else t
