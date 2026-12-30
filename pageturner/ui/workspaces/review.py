@@ -1,7 +1,7 @@
 """Review: look closely at any page, see why it is red / amber / green, fix its crop or rotation,
 keep / retake / discard it, read its text."""
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSlider,
                                QSplitter, QVBoxLayout, QWidget)
 
 from pageturner import adjust as adj
@@ -22,14 +22,10 @@ from pageturner.ui.widgets.text_panel import TextPanel, small_button
 from pageturner.ui.workspaces.base import Workspace
 
 
-class PagesPanel(QFrame):
-    """The pages of the piece. Made very low, to give the text the room, it leaves out the row of buttons."""
-    row = None
-
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        if self.row:
-            self.row.setVisible(self.height() >= 170)
+# the pages to show: (what the list of pages knows it as, words, tooltip)
+SHOW = ((None, "All pages", "Every page of this piece"), ("problem", "To retake", "Pages with a red problem"), ("check", "To check", "Pages with an amber warning"),
+        ("hit", "Matches", "Pages with a word you are looking for"), ("maybe", "Maybe", "Pages with possible matches still to accept or remove"),
+        ("unread", "Hard to read", "Pages with much text that could not be read, and not marked as final"))
 
 
 class ReviewWorkspace(Workspace):
@@ -44,14 +40,14 @@ class ReviewWorkspace(Workspace):
         root.setSpacing(8)
         self.totals = Totals(ctl)
         self.totals.go_to.connect(self.go_to)
-        root.addWidget(self.totals)
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setHandleWidth(10)
         root.addWidget(split, 1)
+        root.addWidget(self.totals)
 
         # ---------------- viewer: the same photo panel as Capture, zoomable, with the % read in its checks
         self.page = PagePanel(ctl, main, "No page", aspect=False, interactive=True, text_checks=True,
-                              one_line=True)
+                              one_line=True, buttons_below=True)
         self.view = self.page.view
         self.view.placeholder = "Pick a page on the right"
         head = self.page.head
@@ -117,7 +113,7 @@ class ReviewWorkspace(Workspace):
             b.clicked.connect(fn)
             cb.addWidget(b)
         self.crop_bar.hide()
-        self.page.layout().insertWidget(1, self.crop_bar)
+        self.page.layout().insertWidget(self.page.layout().indexOf(self.page.body) + 1, self.crop_bar)
         self._build_adjust_bar()
         hint2 = QLabel("Click a line to find it in the text \u00b7 scroll or double-click to zoom \u00b7 drag to move \u00b7 right-click to discard")
         hint2.setObjectName("info")
@@ -129,8 +125,7 @@ class ReviewWorkspace(Workspace):
         # ---------------- pages + text
         right = QSplitter(Qt.Orientation.Vertical)
         right.setHandleWidth(10)
-        gw = PagesPanel()
-        gw.setMinimumHeight(110)
+        gw = QFrame()
         gw.setObjectName("panel")
         gl = QVBoxLayout(gw)
         gl.setContentsMargins(10, 8, 10, 8)
@@ -138,64 +133,32 @@ class ReviewWorkspace(Workspace):
         t = QLabel("Pages")
         t.setObjectName("panelTitle")
         fl.addWidget(t)
-        self.all_more, m = more_button("All pages of this piece: split those that look like two, read those not read yet")
+        self.all_more, m = more_button("All pages of this piece: make a PDF, split those that look like two, read those not read yet")
         self.split_all = m.addAction("Split pages that look like two\u2026", main._split_suggested)
         self.read_all = m.addAction("Read text on unread pages", lambda: ctl.ocr_backlog())
+        m.addSeparator()
+        self.pdf = m.addAction(icons.icon("export"), "Export PDF", ctl.export)
+        self.pdf.setToolTip("Make one PDF of this piece, with text that can be searched. It is saved in the piece's _export folder. (Ctrl+E)")
         m.aboutToShow.connect(self._all_menu)
-        fl.addWidget(self.all_more)
-        fl.addStretch()
-        self.fgroup = QButtonGroup(self)
-        self.names = {}                        # what each filter is called: the number of pages is put after it
-        for i, (label, key, tip) in enumerate((("All", None, "Every page"), ("Retake", "problem", "Pages with a red problem"),
-                                               ("Check", "check", "Pages with an amber warning"),
-                                               ("Matches", "hit", "Pages with word-list matches"))):
-            b = QPushButton(label)
-            b.setObjectName("chip")
-            b.setCheckable(True)
-            b.setChecked(i == 0)
-            b.setToolTip(tip)
-            b.setProperty("key", key)
-            self.fgroup.addButton(b, i)
-            self.names[b] = label
-            fl.addWidget(b)
-        self.others = QPushButton("More")      # the filters that are needed less often
-        self.others.setObjectName("chip")
-        self.others.setCheckable(True)
-        self.others.setToolTip("Show only the pages with much text that could not be read, or those with possible matches")
-        self.fgroup.addButton(self.others, len(self.names))
-        om = QMenu(self.others)
-        om.setToolTipsVisible(True)
-        self.other = {}
-        for label, key, tip in (("Unread", "unread", "Pages with much text that could not be read, and not marked as final"),
-                                ("Maybe", "maybe", "Pages with possible matches still to accept or remove")):
-            a = om.addAction(label, lambda key=key: self._filter(key))
-            a.setToolTip(tip)
-            self.other[key] = (a, label)
-        om.aboutToHide.connect(lambda: QTimer.singleShot(0, self._marked))
-        self.others.setMenu(om)
-        fl.addWidget(self.others)
-        gl.addLayout(fl)
-        gw.row = QWidget()
-        ll = QHBoxLayout(gw.row)
-        ll.setContentsMargins(0, 0, 0, 0)
+        self.show_box = QComboBox()             # which pages: with how many there are of each
+        self.show_box.setAccessibleName("Which pages to show")
+        self.show_box.setMaxVisibleItems(len(SHOW))
+        for key, words, tip in SHOW:
+            self.show_box.addItem(words, key)
+            self.show_box.setItemData(self.show_box.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
+        self.show_box.setToolTip("Show all the pages, or only some of them")
+        self.show_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.look = QPushButton()              # step through what is still to be looked at
         self.look.setObjectName("primary")
         self.look.setToolTip("Go to the next page to retake or to check (N)")
         self.look.clicked.connect(lambda: ctl.next_issue())
         small(self.look, 9)
-        self.look.setStyleSheet(self.look.styleSheet() + " QPushButton { border-bottom-width: 2px; }")        # as tall as the one beside it
-        self.fine = QLabel()
-        self.fine.setObjectName("info")
-        self.pdf = QPushButton("Export PDF")
-        self.pdf.setIcon(icons.icon("export"))
-        self.pdf.setToolTip("Make one PDF of this piece, with text that can be searched. It is saved in the piece's _export folder. (Ctrl+E)")
-        self.pdf.clicked.connect(ctl.export)
-        small(self.pdf, 9)
-        ll.addWidget(self.look)
-        ll.addWidget(self.fine)
-        ll.addStretch()
-        ll.addWidget(self.pdf)
-        gl.addWidget(gw.row)
+        self.look.setStyleSheet(self.look.styleSheet().replace("22px", "21px"))       # it has a thicker edge: as tall as the one beside it
+        fl.addWidget(self.show_box)
+        fl.addStretch()
+        fl.addWidget(self.look)
+        fl.addWidget(self.all_more)
+        gl.addLayout(fl)
         self._counts_t = QTimer(self, singleShot=True, interval=150, timeout=self._counts)
         sl = QHBoxLayout()
         self.tag_box, self.item_box = QComboBox(), QComboBox()
@@ -212,7 +175,7 @@ class ReviewWorkspace(Workspace):
         gl.addLayout(sl)
         self.grid = Filmstrip(ctl, main.thumbs, several=True)
         self.grid.page_clicked.connect(ctl.select)
-        self.fgroup.idClicked.connect(lambda i: self._filter(self.fgroup.button(i).property("key")) if i < len(self.names) else None)
+        self.show_box.activated.connect(lambda _i: self._filter(self.show_box.currentData()))
         for changed in (ctl.pages_changed, ctl.pages_reset, ctl.page_updated, ctl.page_removed):
             changed.connect(lambda *_: self._counts_t.start() if self.showing() and not self._counts_t.isActive() else None)
         self.grid.setMinimumHeight(0)          # so that the text can have nearly all of the height
@@ -334,8 +297,10 @@ class ReviewWorkspace(Workspace):
             self._others_t.start()               # still loading, or counting already
 
     def go_to(self, piece, n):
-        """Show a page, of any piece."""
-        if piece == self.ctl.eng.prefix:
+        """Show a page, of any piece. None: just open the piece."""
+        if n is None:
+            self.ctl.set_book(piece)
+        elif piece == self.ctl.eng.prefix:
             self.ctl.select(n)
         else:
             self._then = piece, n                # shown once it is open
@@ -368,36 +333,19 @@ class ReviewWorkspace(Workspace):
     # ------------------------------------------------------------ filters, selection, search
     def _filter(self, key):
         self.grid.model_.set_filter(key)
-        self._marked()
+        self.show_box.setCurrentIndex(self.show_box.findData(key))
         self._counts()
 
-    def _marked(self):
-        """The filter in use is the one that looks pressed."""
-        key = self.grid.model_.filter
-        next((b for b in self.fgroup.buttons() if b is not self.others and b.property("key") == key), self.others).setChecked(True)
-        self.others.setText(self.other[key][1] if key in self.other else "More")
-
     def _counts(self):
-        """How many pages each filter shows, and how many still need a look."""
+        """How many pages there are of each kind, and how many still need a look."""
         pages, model = list(self.ctl.pages.values()), self.grid.model_
-
-        def many(key):
-            return sum(bool(model.fits(p, key)) for p in pages)
-        for b, label in self.names.items():
-            if key := b.property("key"):
-                k = many(key)
-                b.setText(f"{label} {k}" if k else label)
-                b.setEnabled(bool(k) or b.isChecked())
-        for key, (a, label) in self.other.items():
-            k = many(key)
-            a.setText(f"{label} ({k})")
-            a.setEnabled(bool(k))
+        for i, (key, words, _tip) in enumerate(SHOW):
+            k = sum(bool(model.fits(p, key)) for p in pages) if key else len(pages)
+            self.show_box.setItemText(i, f"{words} ({k})")
+            self.show_box.model().item(i).setEnabled(bool(k) or not key)
         n = sum(map(len, self.ctl.issues()))
-        self.look.setText(f"{n} page{'s' if n != 1 else ''} to look at: next")
+        self.look.setText(f"{n} to look at: next")
         self.look.setVisible(bool(n))
-        self.fine.setText("No page needs a look" if pages else "")
-        self.fine.setVisible(not n)
-        self.pdf.setEnabled(bool(pages))
 
     def _no_filters(self):
         """Another piece was opened: its tags and items are others."""
@@ -442,6 +390,7 @@ class ReviewWorkspace(Workspace):
     def _all_menu(self):
         """What can be done to all the pages just now."""
         ok = bool(self.ctl.eng.prefix) and not self.ctl.redetecting
+        self.pdf.setEnabled(bool(self.ctl.pages))
         self.read_all.setEnabled(ok)
         self.split_all.setEnabled(ok and bool(self.ctl.suggested()))
 
@@ -545,7 +494,7 @@ class ReviewWorkspace(Workspace):
         done.clicked.connect(lambda: self.toggle_adjust(False))
         lay.addWidget(done)
         self.adj_bar.hide()
-        self.page.layout().insertWidget(2, self.adj_bar)
+        self.page.layout().insertWidget(self.page.layout().indexOf(self.page.body) + 1, self.adj_bar)
         self._preview_t = QTimer(self, singleShot=True, interval=40, timeout=self._adj_preview)
         # the text is read again a moment after the last change, not on every step of a slider
         self._commit_t = QTimer(self, singleShot=True, interval=1500, timeout=self._adj_commit)

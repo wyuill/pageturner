@@ -105,3 +105,25 @@ def test_what_the_banner_says_is_not_said_again_under_the_photo(window):
     ctl.problem = 0
     cap._show_page(red)
     assert cap.page.status.text()                                         # another page is in the banner: then it is said here
+
+
+def test_the_buttons_for_a_page_are_with_the_page(window):
+    app, ctl, win = window
+    cap = win.workspace("Capture")
+    win.show_workspace(0)
+    for n, p in ctl.pages.items():
+        p.update(level="check" if n == 2 else "ok", approved=False, ocr_status="NONE")
+    ctl.select(1)
+    app.processEvents()
+    of = cap.of_page
+    assert cap.page.isAncestorOf(of) and cap.actions.isAncestorOf(cap.reading) and not cap.actions.isAncestorOf(of)
+    assert of.retake.isEnabled() and not of.keep.isEnabled()
+    ctl.select(2)
+    assert of.keep.isEnabled()
+    of.keep.click()
+    ctl._pump()
+    assert ctl.pages[2]["approved"] and not of.keep.isEnabled()
+    ctl.set_book("EMPTY")
+    ctl._pump()
+    app.processEvents()
+    assert of.isHidden() and cap.of_piece.isVisible()                          # no page, but photos can be added to the piece

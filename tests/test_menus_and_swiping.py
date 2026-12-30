@@ -20,14 +20,13 @@ def test_the_settings_menu_is_short_and_nothing_is_lost(window):
     cog = next(b for b in win.findChildren(QToolButton) if b.toolTip() == "Settings and tools").menu()
     assert words(cog) == ["Settings\u2026", "Word list and file list\u2026", "This piece\u2026", "Open the piece's folder", "Crop and read again\u2026"]
     cap, review = win.workspace("Capture"), win.workspace("Review")
-    assert {"Add photos from this computer\u2026", "Copy photos not saved yet"} <= set(words(cap.actions.more.menu()))
-    assert not [w for w in words(cap.actions.more.menu()) if "Rotate" in w or "Discard" in w]       # they have buttons and keys
-    assert {"Split pages that look like two\u2026", "Read text on unread pages"} == set(words(review.all_more.menu()))
+    assert {"Add photos from this computer\u2026", "Copy photos not saved yet"} == set(words(cap.of_piece.menu()))
+    assert not [w for w in words(cap.of_page.more.menu()) if "Rotate" in w or "Discard" in w]       # they have buttons and keys
+    assert {"Export PDF", "Split pages that look like two\u2026", "Read text on unread pages"} == set(words(review.all_more.menu()))
     ctl.set_book("EMPTY")                                    # photos can be added to a piece without pages
     ctl._pump()
-    cap.actions.more.menu().aboutToShow.emit()
-    state = {a.text(): a.isEnabled() for a in cap.actions.more.menu().actions()}
-    assert cap.actions.more.isEnabled() and state["Add photos from this computer\u2026"] and not state["Read the text again"]
+    cap.of_piece.menu().aboutToShow.emit()
+    assert cap.of_piece.isEnabled() and cap.add.isEnabled() and not cap.of_page.more.isEnabled()
     ctl.set_book("BOOK")
     ctl._pump()
     review.all_more.menu().aboutToShow.emit()

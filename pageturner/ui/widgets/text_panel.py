@@ -592,7 +592,13 @@ class TextPanel(QWidget):
             b.clicked.connect(lambda _c=False, g=g: self._next(g))
             self.flow.addWidget(b)
             b.show()                     # a new, not yet shown button measures 0 high, which collapsed the pill row
-        self.pill_area.setVisible(bool(self.groups) or self.apart)
+        looking = bool(self.ctl.hub.terms)
+        if not self.groups and self.apart and looking and self.key:
+            none = QLabel("None of the words you are looking for" if self.ctl.hub.get(*self.key) else "Not read yet, so not looked through for your words")
+            none.setObjectName("info")
+            self.flow.addWidget(none)
+            none.show()
+        self.pill_area.setVisible(bool(self.groups) or self.apart and looking)        # with words to look for there is always a line, so the photo stays put
         self._fit_pills()
         QTimer.singleShot(0, self._fit_pills)            # and again once the layout has settled
 

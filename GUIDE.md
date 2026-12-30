@@ -4,7 +4,7 @@ For what PageTurner is and how to install it, see the [README](README.md). Press
 
 ## How to use PageTurner
 
-The numbers in each picture match the lines below it. The same guide is at the top of the help (**F1**), and on the Take photos screen before the first photo.
+The numbers in each picture match the lines below it. The same guide opens from the pages of the help (**F1**), and on the Take photos screen before the first photo.
 The documents in the pictures are made up.
 
 ### Home: Choose what you would like to do
@@ -22,8 +22,8 @@ The documents in the pictures are made up.
 ![Choose a piece, then start](assets/guide/app-1-start.png)
 
 1. **Piece**: type the reference, e.g. ABC 12/345, and press Enter, or pick it from your file list. Each piece has its own folder.
-2. **Auto** takes a photo when a new page is still. With **Space** you take each one yourself.
-3. **1 page** in each photo, or two that are split: side by side (L/R) or one above the other (T/B).
+2. **Take photos**: with **Auto**, a photo is taken when a new page is still. With **Space** you take each one yourself.
+3. **Each photo has** 1 page, or two that are split: side by side (L/R) or one above the other (T/B).
 4. **Start capturing**. This big button always shows the next thing to do.
 
 ### Take photos: Follow the banner
@@ -31,10 +31,10 @@ The documents in the pictures are made up.
 ![Follow the banner](assets/guide/app-2-follow.png)
 
 1. The **banner** says what to do now. Green: turn the page. Red: something needs you.
-2. The **page just taken**, as it was saved. Look at it now and then.
-3. This button, or R, takes the page again. **Keep** (K) says that the warning doesn't matter.
-4. All pages so far. Click one to see it; amber and red ones have a warning.
-5. How many are still to retake and to check, and how many have a word you are looking for. Click to go to the next one.
+2. The **page just taken**, as it was saved. Look at it now and then. Under it you can take it again, or **Keep** it (K) if the warning doesn't matter.
+3. The big button is always what to do next. Here it takes the page again.
+4. **This piece so far**: all its pages. Click one to see it; amber and red ones have a warning.
+5. How many are still to retake and to check, and how many have a word you are looking for. Press one to go to the next such page.
 
 ### Check photos: Look at each page closely
 
@@ -44,7 +44,9 @@ The documents in the pictures are made up.
 2. Scroll to zoom in. The words you are looking for are marked. Double-click a spot to look closer.
 3. **Crop**: set the corners of the page yourself. The buttons after it take the page again, or keep it as it is.
 4. **Read area**: drag a box round writing that was missed, to have it read.
-5. Show only the pages to **Retake**, to **Check**, or with **Matches**. The green button under them goes to the next one that needs a look, and **Export PDF** makes one file of the piece.
+5. Show only some pages, such as those to retake or to check. The green button beside it goes to the next one that needs a look.
+6. **···** has **Export PDF**, which makes one file of the piece.
+7. **All pieces** opens a table of what is still to do in every piece.
 
 ### Check photos: Find words, correct the text, add notes
 
@@ -63,8 +65,8 @@ The documents in the pictures are made up.
 1. Type a name, number or word. Click a result to open its page.
 2. Also find similar spellings, such as Smith and Smyth.
 3. Search every piece you have photographed, not just this one.
-4. **More options**: search by meaning, so that *Apulia* also finds Bari, and *March 1945* also finds 12.3.45. It is on unless you turn it off.
-5. Choose a year, or before, after and between two dates. Leave the word out to see every date, in order.
+4. Choose a year, or before, after and between two dates. Leave the word out to see every date, in order.
+5. **More**: search by meaning, so that *Apulia* also finds Bari, and *March 1945* also finds 12.3.45. It is on unless you turn it off.
 
 ### Explore the text: See what is in the piece
 
@@ -102,12 +104,12 @@ The documents in the pictures are made up.
 3. **Reading the text**: turn on the deep read, which is slower but better at handwriting.
 4. **Word list and file list**: type in the names and words to look for on every page. You can also choose a list of the pieces to pick from in the Piece box.
 
-**This piece** and **Crop and read again** (for this piece or all of them) are in the settings menu at the top right. **Add photos from this computer** is under More (…) on the Take photos
-screen, and splitting all pages that look like two, or reading those not read yet, is under the … beside **Pages** in Check photos.
+**This piece** and **Crop and read again** (for this piece or all of them) are in the settings menu at the top right. **Add photos from this computer** is on Home, and under … beside **This piece so far**
+on the Take photos screen, and splitting all pages that look like two, or reading those not read yet, is under the … beside **Pages** in Check photos.
 
 ## How to take good photos
 
-Eight steps, also at the top of the help (**F1**) and on the Take photos screen before the first photo.
+Eight steps, also in the help (**F1**), under **Take better photos**, and on the Take photos screen before the first photo.
 The one that helps most is step 2, the plain paper between the pages.
 
 ### 1. Put the phone on a stand, straight above the table

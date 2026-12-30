@@ -439,9 +439,9 @@ class NamesTab(_NamesBase):
             self.table.selectionModel().select(chosen, QItemSelectionModel.SelectionFlag.Select)
         self.table.blockSignals(False)
         more = f" Showing the first {len(self.shown)}." if len(rows) > len(self.shown) else ""
-        self.info.setText(" ".join(x for x in (
-            self.progress(), f"{len(rows)} name{'s' if len(rows) != 1 else ''}.{more} Found automatically from text that is often misread, so "
-            "check against the photo. If two are the same thing, select both and press Combine; right-click a name to correct it.") if x))
+        self.say(" ".join(x for x in (self.progress(), f"{len(rows)} name{'s' if len(rows) != 1 else ''}.{more} Some are wrong or missed: check the photo. "
+                                      "Right-click one to correct it.") if x),
+                 "Found automatically, from text that is often misread.<br>If two are the same thing, select both (hold Ctrl) and press <b>Combine</b>.")
         self._pick()
 
     def _pick(self):
@@ -650,11 +650,11 @@ class NetworkTab(_NamesBase):
             said = ("No name is in two or more of these documents yet. Untick \u201cOnly names in 2 or more documents\u201d to see them all."
                     if self.shared.isChecked() else "No names to show yet.")
         else:
-            said += " Bigger = mentioned more often; thicker line = " + ("more pages with both." if together else "mentioned more often there.") \
-                + " Click a shape to see where it is; right-click to correct it."
+            said += " Click a shape to see where it is."
             if self.shared.isChecked() and all(v["documents"] < 2 for v in nodes.values()):      # only tags
                 said += " No name is in two or more of these documents yet. Untick \u201cOnly names in 2 or more documents\u201d to see them all."
-        self.info.setText(" ".join(x for x in (self.progress(), said) if x))
+        self.say(" ".join(x for x in (self.progress(), said) if x), "A bigger shape is mentioned more often. A thicker line means " + (
+            "more pages with both." if together else "that it is mentioned more often there.") + "<br>Right-click a shape to correct the name.")
         self._picked(self.view.chosen)
 
     def _picked(self, id_):

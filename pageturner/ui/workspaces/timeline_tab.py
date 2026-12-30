@@ -269,9 +269,9 @@ class TimelineTab(QWidget):
                 said.append("Not found, so not on the map: " + html.escape("; ".join(lost[:5])) + ("\u2026" if len(lost) > 5 else "") + ".")
         neither = sum(1 for i in every if i[4] is None and i[5] is None)
         if neither:
-            said.append(f"{neither} with neither a date nor a place on the map {'is' if neither == 1 else 'are'} only in the Findings tab.")
-        said.append("Hollow marks and dashed bars are not certain.")
+            said.append(f"{neither} {'has' if neither == 1 else 'have'} no date, and no place on the map.")
         self.info.setText(" ".join(said))
+        self.info.setToolTip("Hollow marks and dashed bars are not certain.")
 
     def pick(self, keys):
         """Mark these findings on both, and say what they are."""

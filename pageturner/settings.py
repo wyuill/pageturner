@@ -97,6 +97,7 @@ DEFAULTS = {
     "find_similar": True,          # the Find box in Review and the big viewer also finds similar spellings
     "live_ratio": 0,               # shape of the camera picture last time, so the panels start the right size
     "capture_split": [],           # remembered panel sizes on the Capture screen
+    "all_pieces_open": False,      # Check photos: the table of all pieces at the bottom
     "capture_low": [],             # the same: how high the photos are, and the buttons with the activity below them
 }
 

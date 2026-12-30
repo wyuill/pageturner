@@ -207,7 +207,7 @@ def render_page(ctl, view, ref, original=False, focus=-1, load=True, extra_boxes
     deg = ROT_DEG.get(rot, 0)
     vr = int(ctl.cfg.get("view_rotation", 0))
     arrow = MOVE[pd.rotate_side(cut_codes[0], vr)] if len(cut_codes) == 1 else ""
-    label = {"problem": "Retake", "check": "Check", "maybe": "Maybe match"}.get(lv, "")
+    label = {"problem": "Retake", "check": "Check"}.get(lv, "")          # a possible match is in the pills
     view.set_overlay(boxes=boxes, status=(lv, label if words else "") if label else None,
                      cut=[pd.rotate_side(s, deg) for s in cut_codes], arrow=arrow)
 
@@ -233,12 +233,13 @@ def page_status(ctl, p):
 class PagePanel(QFrame):
     """The page photo panel. aspect: keep a 4:3 box (Capture); interactive: zoom and pan (Review);
     text_checks: include the % read in the check row (where no text panel shows it); one_line: the check row goes beside the
-    status sentence, where there is room."""
+    status sentence, where there is room; buttons_below: the buttons go under the photo, and the match pills above it."""
     rotate = Signal()
 
-    def __init__(self, ctl, main, title="Page", tip="", aspect=True, interactive=False, text_checks=False, one_line=False):
+    def __init__(self, ctl, main, title="Page", tip="", aspect=True, interactive=False, text_checks=False, one_line=False, buttons_below=False):
         super().__init__()
         self.ctl, self.main = ctl, main
+        self.pills_above = buttons_below
         self.text_checks = text_checks
         self.show_original = False
         self.n, self.focus = 0, -1
@@ -317,7 +318,12 @@ class PagePanel(QFrame):
         else:
             lay.addWidget(self.checks)
         self.pills = QVBoxLayout()               # for a TextPanel's match pills
-        lay.addLayout(self.pills)
+        if buttons_below:
+            lay.removeItem(self.head)
+            lay.addLayout(self.head)
+            lay.insertLayout(0, self.pills)
+        else:
+            lay.addLayout(self.pills)
 
     def _tip(self):
         return ("<b>The page photo</b>, flattened and cropped to its edges.<br>"
@@ -387,7 +393,7 @@ class PagePanel(QFrame):
         lv, txt = page_status(self.ctl, p)
         said = self.banner and n == self.ctl.problem and lv == "problem"
         set_status(self.status, lv, txt)
-        if said:
+        if said or self.pills_above and lv in ("hit", "maybe"):       # the pills say which words
             self.status.setText("")
         self.status.setToolTip(html.escape(p["notes"]) if p["notes"] else "")
         items = page_checks(self.ctl.cfg, p, self.ctl.ocr_page(n), with_text=self.text_checks,

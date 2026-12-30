@@ -112,21 +112,26 @@ def test_the_filters_of_check_photos_count_their_pages(window):
         p.update(level="problem" if n == 2 else "ok", approved=n != 2, ocr_status="NONE")
     rev._counts()
     red, amber = ctl.issues()
-    assert rev.fgroup.button(1).text() == "Retake 1" and not rev.fgroup.button(3).isEnabled()
-    assert rev.look.text() == f"{len(red + amber)} page to look at: next" and not rev.look.isHidden()
+    box = rev.show_box
+
+    def choose(key):
+        i = box.findData(key)
+        box.setCurrentIndex(i)
+        box.activated.emit(i)
+        return box.currentText(), box.model().item(i).isEnabled()
+    assert not box.model().item(box.findData("hit")).isEnabled()                 # there are none
+    assert rev.look.text() == f"{len(red + amber)} to look at: next" and not rev.look.isHidden()
     rev.look.click()
     assert ctl.sel == 2
-    rev.fgroup.button(1).click()
-    assert rev.grid.model_.rows == [2]
-    assert not rev.other["unread"][0].isEnabled()                                # there are none
+    assert choose("problem") == ("To retake (1)", True) and rev.grid.model_.rows == [2]
     rev._filter("unread")
-    assert rev.others.isChecked() and rev.others.text() == "Unread" and rev.grid.model_.filter == "unread"
-    rev.fgroup.button(0).click()
-    assert rev.others.text() == "More" and not rev.others.isChecked() and len(rev.grid.model_.rows) == len(ctl.pages)
+    assert box.currentData() == "unread" and rev.grid.model_.filter == "unread"
+    choose(None)
+    assert len(rev.grid.model_.rows) == len(ctl.pages)
     ctl.pages[2].update(level="ok", approved=True)
     ctl.page_updated.emit(2)
     rev._counts()
-    assert rev.look.isHidden() and rev.fine.text() == "No page needs a look"
+    assert rev.look.isHidden()
     app.processEvents()
 
 
@@ -135,7 +140,7 @@ def test_the_pdf_is_made_from_check_photos(window):
     win.show_workspace(1)
     pdf = win.workspace("Review").pdf
     assert pdf.isEnabled()
-    pdf.click()
+    pdf.trigger()
     end = time.time() + 20
     while not list(Path(ctl.cfg["base_dir"]).rglob("*.pdf")) and time.time() < end:
         ctl._pump()
@@ -150,13 +155,13 @@ def test_search_options_say_when_they_are_changed_and_all_pieces_is_offered(wind
     win.show_workspace(2)
     tab = win.workspace("Analysis").search
     win.workspace("Analysis").tabs.setCurrentWidget(tab)
-    assert tab.meanings.isHidden() and tab.more.text() == "More options"
+    assert tab.meanings.isHidden() and tab.more.text() == "More"
     tab.more.click()
     assert tab.meaning.isVisible()
     tab.date.slider.setValue(tab.date.slider.value() + 1)
     tab.meaning.setChecked(False)
     tab.more.click()
-    assert tab.more.text() == "More options (2 changed)" and tab.meanings.isHidden()
+    assert tab.more.text() == "More (2 changed)" and tab.meanings.isHidden()
     tab.q.setText("Smith")
     tab._show()
     assert tab.keys and tab.wider.isHidden()

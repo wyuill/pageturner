@@ -54,21 +54,23 @@ APP = (
       "Photos from another camera, or from before, can be added too.")),
     ("Take photos", "app-1-start.png", "Choose a piece, then start",
      ("<b>Piece</b>: type the reference, e.g. ABC 12/345, and press Enter, or pick it from your file list. Each piece has its own folder.",
-      "<b>Auto</b> takes a photo when a new page is still. With <b>Space</b> you take each one yourself.",
-      "<b>1 page</b> in each photo, or two that are split: side by side (L/R) or one above the other (T/B).",
+      "<b>Take photos</b>: with <b>Auto</b>, a photo is taken when a new page is still. With <b>Space</b> you take each one yourself.",
+      "<b>Each photo has</b> 1 page, or two that are split: side by side (L/R) or one above the other (T/B).",
       "<b>Start capturing</b>. This big button always shows the next thing to do.")),
     ("Take photos", "app-2-follow.png", "Follow the banner",
      ("The <b>banner</b> says what to do now. Green: turn the page. Red: something needs you.",
-      "The <b>page just taken</b>, as it was saved. Look at it now and then.",
-      "This button, or R, takes the page again. <b>Keep</b> (K) says that the warning doesn't matter.",
-      "All pages so far. Click one to see it; amber and red ones have a warning.",
-      "How many are still to retake and to check, and how many have a word you are looking for. Click to go to the next one.")),
+      "The <b>page just taken</b>, as it was saved. Look at it now and then. Under it you can take it again, or <b>Keep</b> it (K) if the warning doesn't matter.",
+      "The big button is always what to do next. Here it takes the page again.",
+      "<b>This piece so far</b>: all its pages. Click one to see it; amber and red ones have a warning.",
+      "How many are still to retake and to check, and how many have a word you are looking for. Press one to go to the next such page.")),
     ("Check photos", "app-3-review.png", "Look at each page closely",
      ("Go from page to page with the arrows, or the arrow keys.",
       "Scroll to zoom in. The words you are looking for are marked. Double-click a spot to look closer.",
       "<b>Crop</b>: set the corners of the page yourself. The buttons after it take the page again, or keep it as it is.",
       "<b>Read area</b>: drag a box round writing that was missed, to have it read.",
-      "Show only the pages to <b>Retake</b>, to <b>Check</b>, or with <b>Matches</b>. The green button under them goes to the next one that needs a look, and <b>Export PDF</b> makes one file of the piece.")),
+      "Show only some pages, such as those to retake or to check. The green button beside it goes to the next one that needs a look.",
+      "<b>\u00b7\u00b7\u00b7</b> has <b>Export PDF</b>, which makes one file of the piece.",
+      "<b>All pieces</b> opens a table of what is still to do in every piece.")),
     ("Check photos", "app-4-text.png", "Find words, correct the text, add notes",
      ("<b>Find</b> a word in this piece with the magnifying glass in the corner of the text. The \u2026 button beside it chooses similar spellings or exact, and the piece or just this page.",
       "<b>Correct</b> the text where it was read wrongly. Search and lists then use your version.",
@@ -79,8 +81,8 @@ APP = (
      ("Type a name, number or word. Click a result to open its page.",
       "Also find similar spellings, such as Smith and Smyth.",
       "Search every piece you have photographed, not just this one.",
-      "<b>More options</b>: search by meaning, so that <i>Apulia</i> also finds Bari, and <i>March 1945</i> also finds 12.3.45. It is on unless you turn it off.",
-      "Choose a year, or before, after and between two dates. Leave the word out to see every date, in order.")),
+      "Choose a year, or before, after and between two dates. Leave the word out to see every date, in order.",
+      "<b>More</b>: search by meaning, so that <i>Apulia</i> also finds Bari, and <i>March 1945</i> also finds 12.3.45. It is on unless you turn it off.")),
     ("Explore the text", "app-6-lists.png", "See what is in the piece",
      ("<b>Matches</b>: every word you are looking for, in its sentence.",
       "<b>Entities</b>: the people, places and organisations named, however they are spelled.",
@@ -144,7 +146,8 @@ class Picture(QWidget):
 
 
 class Guide(QDialog):
-    def __init__(self, which="photos", parent=None):
+    def __init__(self, which="photos", parent=None, at=""):
+        """at: the picture of the step to begin with."""
         super().__init__(parent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 14, 24, 16)
@@ -184,6 +187,7 @@ class Guide(QDialog):
         row.addWidget(self.next)
         lay.addLayout(row)
         self.open_guide(which)
+        self.go(next((i for i, s in enumerate(self.steps) if s[1] == at), 0))
 
     def open_guide(self, which):
         self.which, self.i = which, 0

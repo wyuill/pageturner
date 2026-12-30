@@ -149,7 +149,9 @@ QPushButton#tab {{ background: transparent; border: none; border-bottom: 4px sol
 QPushButton#tab:hover {{ color: {HEADER_TEXT}; }}
 QPushButton#tab:checked {{ color: {TAB_ON}; border-bottom-color: {TAB_ON}; background: transparent; }}
 QPushButton#chip {{ border-radius: 0px; padding: 3px 10px; min-height: 22px; max-height: 22px; font-size: 11pt; font-weight: 700; border-bottom-width: 1px; }}
-QPushButton#count {{ font-weight: 700; padding: 6px 8px; }}
+QPushButton#quiet {{ background: transparent; border: none; font-size: 11pt; padding: 2px 2px; min-height: 22px; }}
+QPushButton#quiet:hover {{ background: {PANEL2}; text-decoration: underline; }}
+QPushButton#quiet:disabled {{ color: {MUTED}; }}
 QPushButton#link {{ background: transparent; border: none; color: {GOLD}; text-decoration: underline; padding: 0 4px; min-height: 0; }}
 QPushButton#link:hover {{ color: {GOLD_HI}; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit {{
@@ -229,8 +231,8 @@ QPushButton#primary {{ border-bottom: 3px solid {PRIMARY_SHADOW}; }}
 QPushButton#good {{ border-bottom: 3px solid #002d18; }}
 QPushButton#danger {{ border-bottom: 3px solid #55150b; }}
 QPushButton#chip {{ border-bottom: 2px solid {BTN_SHADOW}; }}
-QPushButton#count {{ border-bottom: 3px solid {BTN_SHADOW}; }}
-QPushButton#count:disabled {{ border-bottom: 3px solid {BTN_HI}; }}
+QPushButton#quiet, QPushButton#quiet:disabled {{ border: none; background: transparent; }}
+QPushButton#quiet:hover {{ background: {PANEL2}; }}
 QPushButton#tab {{ border: none; border-bottom: 4px solid transparent; }}
 QPushButton#tab:checked {{ border-bottom: 4px solid {TAB_ON}; }}
 QPushButton#link {{ border: none; }}

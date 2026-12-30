@@ -35,7 +35,7 @@ class TranslationTab(_Tab):
         self.lay.addWidget(split, 1)
         self.current = None
         ctl.translated.connect(self._done)
-        ctl.translate_step.connect(lambda: self.info.setText(progress(ctl)) if self.busy else None)
+        ctl.translate_step.connect(lambda: self.say(progress(ctl)) if self.busy else None)
 
     @property
     def busy(self):
@@ -78,7 +78,7 @@ class TranslationTab(_Tab):
         if not pg:
             self.list.set_rows("")
             if not self.busy:
-                self.info.setText("No pages of this piece are in another language. Untick \u201cOnly pages not in English\u201d to choose any page."
+                self.say("No pages of this piece are in another language. Untick \u201cOnly pages not in English\u201d to choose any page."
                                   if self.foreign.isChecked() else "No pages of this piece have been read yet.")
             return
         have = tr.saved(self.ctl.cfg, key[0], pg)
@@ -96,7 +96,7 @@ class TranslationTab(_Tab):
                            "Tag\u2026</a> &nbsp;&nbsp; <a href='cite:0' style='text-decoration:none'>Cite</a></p>"
                            f"<table width='100%'><tr><td {cell}><b>As read</b></td><td {cell}><b>English</b></td></tr>{body}</table>")
         if not self.busy:
-            self.info.setText(said(have))
+            self.say(said(have))
 
     def _done(self, key, error):
         if not self.isVisible():
@@ -104,4 +104,4 @@ class TranslationTab(_Tab):
             return
         self.refresh()
         if error and key == self.current:
-            self.info.setText(f"Not translated: {error}")
+            self.say(f"Not translated: {error}")

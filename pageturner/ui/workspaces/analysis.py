@@ -13,7 +13,7 @@ from pathlib import Path
 from PySide6.QtCore import QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QCursor, QPainter, QPixmap, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMenu, QPushButton, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
+                               QMenu, QPushButton, QSizePolicy, QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from pageturner import dates
 from pageturner import entities
@@ -33,7 +33,7 @@ THUMB_W, THUMB_H = 78, 105
 # what you added to a page yourself: (shown where a search finds it, the same when the page's own text is shown)
 ADDED = {"note": ("In your note", "also in your note"), "tag": ("Your tag", "also your tag"), "pin": ("In your pin note", "also in your pin note"),
          "item": ("Item title", "also the item's title")}
-SEARCHES = "Type to search the text of pages that have been read, and your notes, tags, pin notes and item titles."
+SEARCHES = "Type a word to look for it in the text, and in your notes, tags and titles. The dates on the pages are listed here too, once some have been read."
 DEEP = "\u25c6 deep read: check the photo"
 DRAW = 40                   # rows drawn at first, and again each time the end of them is reached
 
@@ -155,8 +155,22 @@ class _Tab(QWidget):
         self.list.open_link.connect(self._open)
         self.lay.addWidget(self.list, 1)
         self.keys, self.links, self.extra = [], [], {}
+        self.info.hide()                     # there when it has something to say
         self.texts, self.quotes = {}, {}     # link number -> a function giving the text to copy, and the words to quote
         self.dirty, self.again = True, False
+
+    def say(self, text, tip=""):
+        """What the list shows, in a few words, and more about it in the tooltip."""
+        self.info.setText(text)
+        self.info.setToolTip(tip)
+        self.info.setVisible(bool(text))
+
+    def say_beside(self):
+        """Say it in the row of choices, rather than in a line of its own."""
+        self.lay.removeWidget(self.info)
+        self.info.setWordWrap(False)
+        self.info.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.top.addWidget(self.info, 1)
 
     def mark_dirty(self):
         """Something has changed in the background: list it again, at the same place."""
@@ -264,8 +278,8 @@ class SearchTab(_Tab):
         self.q.setPlaceholderText("Type a name, number or word\u2026")
         self.q.setStyleSheet("font-size: 15pt; padding: 8px;")
         self.q.setClearButtonEnabled(True)
+        self.q.setMinimumWidth(260)
         self.top.addWidget(self.q, 1)
-        self._add_dates()
         self.fuzzy = QCheckBox("Similar spellings")
         self.fuzzy.setChecked(True)
         self.fuzzy.setToolTip("Also find words spelled slightly differently or that sound alike (Smith / Smyth).\n"
@@ -277,17 +291,16 @@ class SearchTab(_Tab):
         self.meaning.setToolTip("Uses the names and dates found on the pages:<br><b>Apulia</b> also finds Bari; <b>March 1945</b> also finds 12.3.45; "
                                 "<b>XIII Corps</b> also finds 13 Corps.<br>The sliders widen it: with Places at Region, <b>Bari</b> finds "
                                 "everywhere in Apulia.")
-        ways = QHBoxLayout()
-        ways.setSpacing(18)
+        self.top.setSpacing(12)
         for w in (self.fuzzy, self.all):
-            ways.addWidget(w)
+            self.top.addWidget(w)
+        self._add_dates()
         self.more = QPushButton()                          # searching by meaning, and how widely
         self.more.setCheckable(True)
         self.more.setToolTip("Search by meaning: Apulia also finds Bari, and March 1945 also finds 12.3.45. Choose how widely.")
         small(self.more, 9)
-        ways.addWidget(self.more)
-        ways.addStretch()
-        self.lay.insertLayout(1, ways)
+        self.top.addWidget(self.more)
+        self.lay.insertWidget(1, self.when)
         self.meanings = QWidget()
         by = QHBoxLayout(self.meanings)
         by.setContentsMargins(0, 0, 0, 0)
@@ -309,7 +322,7 @@ class SearchTab(_Tab):
         self.wider.clicked.connect(lambda: self.all.setChecked(True))
         self.wider.hide()
         self.lay.insertWidget(self.lay.indexOf(self.info) + 1, self.wider, 0, Qt.AlignmentFlag.AlignLeft)
-        self.info.setText(SEARCHES)
+        self.list.setPlaceholderText(SEARCHES)
         self.q.textChanged.connect(lambda _t: self.timer.start())
         self.q.returnPressed.connect(self._show)
         self.fuzzy.toggled.connect(lambda _b: self._show())
@@ -321,10 +334,10 @@ class SearchTab(_Tab):
         n = (not self.meaning.isChecked()) + sum(w.value() != v for w, v in self.usual.items())
         self.meanings.setVisible(self.more.isChecked())
         self.more.setIcon(icons.icon("up" if self.more.isChecked() else "down"))
-        self.more.setText("Fewer options" if self.more.isChecked() else f"More options ({n} changed)" if n else "More options")
+        self.more.setText(f"More ({n} changed)" if n and not self.more.isChecked() else "More")
 
     def _add_dates(self):
-        """The choice of dates, beside the search box."""
+        """The choice of dates, beside the search box, and a row under it for what the choice needs."""
         self.how = QComboBox()
         for key, words in dates.FILTERS:
             self.how.addItem(words, key)
@@ -353,8 +366,14 @@ class SearchTab(_Tab):
         self.give.setAccessibleName("How far either side")
         self.maybe = QCheckBox("Include uncertain")
         self.maybe.setToolTip("Also count dates that give only a month, when just part of that month is in the time you chose")
-        for w in (self.how, self.year, self.one, self.joined, self.two, self.give, self.maybe):
-            self.top.addWidget(w)
+        self.top.addWidget(self.how)
+        self.when = QWidget()
+        row = QHBoxLayout(self.when)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        row.addStretch()                                   # under the choice it belongs to
+        for w in (self.year, self.one, self.joined, self.two, self.give, self.maybe):
+            row.addWidget(w)
         self.how.currentIndexChanged.connect(lambda _i: self._chosen())
         self.year.currentIndexChanged.connect(lambda _i: self._show())
         self.give.currentIndexChanged.connect(lambda _i: self._show())
@@ -368,6 +387,7 @@ class SearchTab(_Tab):
     def _boxes(self):
         """Only the boxes the chosen way needs."""
         how = self.how.currentData()
+        self.when.setVisible(how != "all")
         self.year.setVisible(how == "year")
         self.one.setVisible(how not in ("all", "year"))
         self.joined.setVisible(how == "between")
@@ -396,8 +416,8 @@ class SearchTab(_Tab):
             self._find_dates()
         span, wrong = self._wanted()
         if wrong:
-            self.info.setText(" and ".join(f"\u201c{t}\u201d" for t in wrong) + (" is not a date" if len(wrong) == 1 else " are not dates")
-                              + " PageTurner knows. Type a day, a month or a year, such as 6 June 1944, 6/6/44, June 1944 or 1944.")
+            self.say(" and ".join(f"\u201c{t}\u201d" for t in wrong) + (" is not a date" if len(wrong) == 1 else " are not dates")
+                     + " PageTurner knows. Type one like 6 June 1944, 6/6/44, June 1944 or 1944.")
             self.list.set_rows("")
         elif q:
             self._show_pages(q, span)
@@ -460,13 +480,12 @@ class SearchTab(_Tab):
             i = self.add_link(key, text=says, quote=says)
             out.append(partial(self._date_row, i, d, lines, line, a, b, assumed))
         if not self.found:
-            said = f"{SEARCHES} No dates have been found on them yet."
+            said = ""                                           # the empty list says what can be done here
         else:
             of = "" if len(found) == len(self.found) else f" of {len(self.found)}"
-            said = f"{len(found)}{of} date{'s' if len(self.found) != 1 else ''} on the pages, in order. {SEARCHES}" + (
-                f" {len(left)} more give only a month that is partly in this time: tick \u201cInclude uncertain\u201d to see them." if left else "") + \
-                " A date without a year is listed only if the page gives one year; check them against the photo."
-        self.info.setText(said)
+            said = f"{len(found)}{of} date{'s' if len(self.found) != 1 else ''} on the pages, in order." + (
+                f" {len(left)} more give only a month that is partly in this time: tick \u201cInclude uncertain\u201d to see them." if left else "")
+        self.say(said, "A date without a year is listed only if its page gives just one year. Check dates against the photo.")
         self.list.show_rows(out, keep=self.again)
 
     @staticmethod
@@ -506,14 +525,14 @@ class SearchTab(_Tab):
                     "\u201cInclude uncertain\u201d to include them."
         res = search_pages(q, pages, self.fuzzy.isChecked())
         meant, more_pages = self._by_meaning(q, res, {(p, n) for p, n, _o in pages})
-        self.info.setText((f"\u201c{q}\u201d taken as {meant}, which adds {more_pages} page{'s' if more_pages != 1 else ''}. " if more_pages else "")
+        self.say((f"\u201c{q}\u201d taken as {meant}, which adds {more_pages} page{'s' if more_pages != 1 else ''}. " if more_pages else "")
                           + f"{len(res)} page{'s' if len(res) != 1 else ''} found in {len(pages)} page{'s' if len(pages) != 1 else ''}"
                           + (" with a date in this time" if timed else "")
                           + (f", {yours} of them in what you added (notes, tags and titles)." if (
                               yours := sum(any(s in ADDED for s in r["sources"]) for r in res)) else ".") + note)
         if not res:
             read = f"the {len(pages)} pages" if len(pages) != 1 else "the only page"
-            self.info.setText(f"\u201c{q}\u201d was not found in {read}{' with a date in this time' if timed else ''} "
+            self.say(f"\u201c{q}\u201d was not found in {read}{' with a date in this time' if timed else ''} "
                               f"{'read so far' if self.all.isChecked() else 'of this piece read so far'}.{note}" if pages else
                               f"No page has a date in this time.{note}" if timed else "None of the pages have been read yet, so there is nothing to search.")
             self.wider.setVisible(not self.all.isChecked() and any(pfx != self.ctl.eng.prefix for pfx, _n in list(self.ctl.hub.pages)))
@@ -595,7 +614,8 @@ class MatchesTab(_Tab):
         self.top.addWidget(self.term)
         self.top.addWidget(self.maybe)
         self.top.addWidget(self.all)
-        self.top.addStretch()
+        self.top.setSpacing(12)
+        self.say_beside()
         self.maybe.toggled.connect(lambda _b: self.refresh())
         self.all.toggled.connect(lambda _b: self.refresh())
 
@@ -604,7 +624,7 @@ class MatchesTab(_Tab):
         ctl = self.ctl
         self.start_rows()
         if not ctl.hub.terms:
-            self.info.setText("There are no words to look for yet. Type some in Settings, Word list and file list.")
+            self.say("There are no words to look for yet. Type some in Settings, Word list and file list.")
             self.list.set_rows("")
             return
         with ctl.hub.lock:
@@ -622,9 +642,8 @@ class MatchesTab(_Tab):
             for hi, h in hits:
                 total += 1
                 out.append(partial(self._match_row, self.add_link(key, hi, *[partial(self._sentence, pg, h)] * 2), pg, h))
-        self.info.setText((f"{total} match{'es' if total != 1 else ''} on {npages} page{'s' if npages != 1 else ''}."
-                           if total else "No matches yet.") + " Click a page to see it with its text; the match is outlined."
-                          + ("" if ctl.hub.is_loaded("") else " Still loading the text saved earlier\u2026"))
+        self.say((f"{total} match{'es' if total != 1 else ''} on {npages} page{'s' if npages != 1 else ''}." if total else "No matches yet.")
+                 + ("" if ctl.hub.is_loaded("") else " Still loading the text saved earlier\u2026"))
         self.list.show_rows(out, keep=self.again)
 
     @staticmethod
@@ -650,7 +669,7 @@ class FullTextTab(_Tab):
 
     def __init__(self, ctl, main):
         super().__init__(ctl, main)
-        self.top.addStretch()
+        self.say_beside()
         save = QPushButton("Save as text file\u2026")
         save.setIcon(icons.icon("export"))
         save.setToolTip("Save all the text of this piece in one plain text file (page by page)")
@@ -662,7 +681,7 @@ class FullTextTab(_Tab):
         ctl = self.ctl
         self.start_rows()
         if not ctl.eng.prefix:
-            self.info.setText("Choose a piece first.")
+            self.say("Choose a piece first.")
             self.list.set_rows("")
             return
         pages = sorted(ctl.hub.for_prefix(ctl.eng.prefix).items())
@@ -672,8 +691,7 @@ class FullTextTab(_Tab):
             key = (ctl.eng.prefix, n)
             self.keys.append(key)
             out.append(partial(self._page_row, self.add_link(key), n, pg))
-        self.info.setText(f"{len(pages)} page{'s' if len(pages) != 1 else ''} read" + (f", {unread} not read yet" if unread else "")
-                          + ". Word-list matches are highlighted. Click a page to see it with its text."
+        self.say(f"{len(pages)} page{'s' if len(pages) != 1 else ''} read" + (f", {unread} not read yet" if unread else "") + "."
                           + ("" if ctl.hub.is_loaded(ctl.eng.prefix) else " Still loading the text saved earlier\u2026"))
         self.list.show_rows(out, keep=self.again)
 

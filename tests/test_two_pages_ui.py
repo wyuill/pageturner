@@ -663,25 +663,39 @@ def test_what_there_is_to_review_in_other_pieces(pieces):
     ctl.hub.pages.pop(("BOOK", 1), None)
     for p in ctl.pages.values():                                          # nothing in the open piece, to begin with
         p.update(level="ok", approved=True, ocr_status="NONE")
-    r.totals.refresh()
-    assert not any(b.isEnabled() for b in r.totals.buttons.values()) and r.totals.read.text().startswith(f"{len(ctl.pages) + 1} pages")
+    assert r.totals.table.isHidden()
+    r.totals.bar.click()
+    assert not r.totals.table.isHidden() and ctl.cfg["all_pieces_open"]
+
+    def cell(piece, column):
+        """The row and column of it, and what it says."""
+        r.totals.refresh()
+        row, col = r.totals.pieces.index(piece), next(c for c in range(9) if r.totals.table.horizontalHeaderItem(c).text() == column)
+        return row, col, r.totals.table.item(row, col).text()
+    assert r.totals.read.text().startswith(f"2 pieces \u00b7 {len(ctl.pages) + 1} pages") and "to retake" not in r.totals.read.text()
+    assert cell("OTHER", "Pages")[2] == "1" and cell("OTHER", "To check")[2] == "0" and r.totals.pieces[0] == "BOOK"        # the open piece first
     before = ctl.elsewhere_found["OTHER"]
     assert (before["pages"], before["read"], before["deep"]) == (1, 1, 0)
     read(.1)
     assert count() == {"check": [1]}
-    assert r.totals.buttons["check"].text() == "To check: 1"
+    assert cell("OTHER", "To check")[2] == "1"
     update_meta(base, "OTHER", 1, codes=["cut_left"])
-    assert count()["problem"] == [1] and r.totals.buttons["problem"].text() == "To retake: 1"
-    r.totals.fill("problem")
-    act, = r.totals.buttons["problem"].menu().actions()
-    assert act.text().replace("&", "") == "OTHER:  1"
+    assert count()["problem"] == [1] and cell("OTHER", "To retake")[2] == "1" and "1 to retake" in r.totals.read.text()
     win.show_workspace(win.workspaces.index(r))
-    act.trigger()
+    r.totals.press(*cell("BOOK", "To retake")[:2])                        # none: nothing happens
+    assert ctl.eng.prefix == "BOOK"
+    r.totals.press(*cell("OTHER", "To retake")[:2])
     ctl._pump()
     app.processEvents()
     assert ctl.eng.prefix == "OTHER" and ctl.sel == 1 and r.view.caption == "Page 1 / 1"
-    r.totals.fill("problem")
-    assert "open now" in r.totals.buttons["problem"].menu().actions()[0].text()
+    assert cell("OTHER", "Piece")[::2] == (0, "OTHER  (open)")
+    r.totals.press(*cell("BOOK", "Piece")[:2])                            # its name opens it
+    ctl._pump()
+    app.processEvents()
+    assert ctl.eng.prefix == "BOOK"
+    r.totals.press(*cell("OTHER", "To retake")[:2])
+    ctl._pump()
+    app.processEvents()
     assert ctl.issues() == ([1], [])                                      # the same as was counted
     update_meta(base, "OTHER", 1, approved=True)
     assert count() == {}

@@ -23,7 +23,7 @@ class ReadingChoice(QWidget):
             ("", "Off", "off", "<b>Don't read the pages</b><br>There is nothing to search then, and PageTurner cannot tell you that writing is hard to read "
              "or that a photo holds two pages. The pages can be read later."),
             ("", "Quick", "light", "<b>Read each page within seconds of it being saved</b><br>For searching and your word list. Good with print and typing."),
-            ("", "Deep", "deep", DEEP)], height=16)
+            ("", "Deep", "deep", DEEP)])
         self.buttons = {level: b for b, level in buttons}
         row.addWidget(w)
         self.bar = QueueBar()

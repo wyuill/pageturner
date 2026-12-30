@@ -92,7 +92,7 @@ def said(have):
     if not have:
         return "Not translated yet."
     changed = f" The text has changed since: translate again to do the {have['left']} that are new." if have["left"] else ""
-    return f"Translated by {have['by']}.{changed} A machine translation of text that may be misread: check anything you rely on."
+    return f"Translated by {have['by']}.{changed} By machine, from text that may be misread: check it."
 
 
 def install_bar(ctl):

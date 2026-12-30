@@ -182,8 +182,8 @@ def main():
         settle(2)
         if ctl.counted_elsewhere:
             break
-    save("app-3-review.png", win, [(rev.next, "top"), (rev.page.view, "below"), (named(rev.page, "Crop"), "top"), (named(rev.page, "Read area"), "top"),
-                                     (rev.fgroup.button(1), "top")])
+    save("app-3-review.png", win, [(rev.prev, "left"), (rev.page.view, "below"), (named(rev.page, "Crop"), "top"), (named(rev.page, "Read area"), "top"),
+                                     (rev.show_box, "top"), (rev.all_more, "top"), (rev.totals.bar, "top")])
     rev.find.focus()
     rev.find.q.setText("Smith")
     settle(20)
@@ -196,8 +196,8 @@ def main():
 
     win.show_workspace(2)
     ana.search.q.setText("Smith")
-    save("app-5-search.png", win, [(ana.search.q, "end"), (ana.search.fuzzy, "top"), (ana.search.all, "top"), (ana.search.more, "top"),
-                                     (ana.search.how, "top")])
+    save("app-5-search.png", win, [(ana.search.q, "end"), (ana.search.fuzzy, "top"), (ana.search.all, "top"), (ana.search.how, "top"),
+                                     (ana.search.more, "top")])
     ana.tabs.setCurrentWidget(ana.matches)
     tabs = ana.tabs.tabBar()
     marks = [(QRect(tabs.mapTo(win, tabs.tabRect(i).topLeft()), tabs.tabRect(i).size()), "top") for i in (1, 3, 4, 5)]
