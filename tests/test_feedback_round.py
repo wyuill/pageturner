@@ -139,7 +139,7 @@ def test_overlap_buttons_and_page_choices(window):
 
 def test_the_crop_can_be_undone_and_put_back(window):
     app, ctl, win = window
-    bar = win.workspace("Capture").actions
+    bar = win.workspace("Capture").of_page
 
     def state():
         """(whether it can be chosen, whether it undoes the crop)"""
@@ -363,7 +363,43 @@ def test_help_can_be_searched(window):
     assert d.count.text() == f"{len(d.hits)} of {len(d.hits)}" and d.text.verticalScrollBar().value() > 0
     d.q.setText("zzzz")
     d.find()
-    assert d.count.text() == "none"
+    assert d.count.text() == "none" and not any(item.isHidden() for item in d.items)
+
+
+def test_help_is_short_pages_that_link_to_each_other(window):
+    import re
+    from PySide6.QtCore import QUrl
+    from pageturner.ui.guide import Guide
+    from pageturner.ui.help import DO, pages
+    from pageturner.ui.help_dialog import HelpDialog
+    app, ctl, win = window
+    all_pages = pages()
+    keys = [key for _g, key, _t, _h in all_pages]
+    assert len(set(keys)) == len(keys) and {"trouble", "phonebanner"} <= set(keys)          # Settings and messages name these
+    for group, key, _title, html in all_pages:
+        assert set(re.findall(r"href='#(\w+)'", html)) <= set(keys), key
+        words = len(re.sub(r"<style>.*?</style>|<[^>]+>", " ", html, flags=re.S).split())
+        assert words <= (300 if group == DO else 400), key
+    for which, picture in re.findall(r"href='guide:(\w+)/([^']+)'", "".join(html for *_x, html in all_pages)):
+        g = Guide(which, at=picture)                                            # it opens at that step
+        assert g.steps[g.i][1] == picture and g.picture.there()
+    d = HelpDialog(win)
+    d.show()
+    assert d.keys[d.at] == "start" and not d.back.isEnabled()
+    d._link(QUrl("#finish"))
+    assert d.keys[d.at] == "finish" and d.list.currentItem().text() == "Finish and leave"
+    d.back.click()
+    assert d.keys[d.at] == "start" and not d.back.isEnabled()
+    d.list.setCurrentItem(d.items[keys.index("keys")])
+    assert d.keys[d.at] == "keys" and "Retake the selected page" in d.text.toPlainText()
+    d.q.setText("memory")                                                      # only the pages with it are left, and it is marked
+    d.find()
+    assert d.keys[d.at] == "update" and not d.items[keys.index("update")].isHidden() and d.items[keys.index("start")].isHidden()
+    marked = d.text.extraSelections()
+    assert marked and marked[0].cursor.selectedText() == "memory"
+    d.q.setText("How do I split a photo with two pages?")                      # a question: the pages with all its words
+    d.find()
+    assert d.hits and not d.items[keys.index("two")].isHidden()
 
 
 def test_arrows_to_the_next_possible_match(window):
