@@ -95,13 +95,10 @@ def test_the_window_starts_at_once_and_fills_in(window):
     ctl.hub.pages.clear()
     ctl.svc.start = ctl.names.start = lambda: None
     ctl.hub.loading = True
-    cap = win.workspace("Capture")
     win.show_workspace(1)
     ctl.select(1)
     page_text = win.workspace("Review").text.browser
     assert "loading" in page_text.toPlainText()
-    cap.reading.refresh()
-    assert "Loading" in cap.reading.bar.format()
     reading = next(w for w in ctl.work_list() if w["key"] == "read")
     assert reading["on"] and "loading" in reading["text"]
     ctl._load_saved()
@@ -139,12 +136,10 @@ def test_overlap_buttons_and_page_choices(window):
 
 def test_the_crop_can_be_undone_and_put_back(window):
     app, ctl, win = window
-    bar = win.workspace("Capture").of_page
 
     def state():
         """(whether it can be chosen, whether it undoes the crop)"""
-        bar.more.menu().aboutToShow.emit()
-        return bar.whole.isEnabled(), "whole photo" in bar.whole.text()
+        return n not in ctl.crop_wanted, bool(ctl.pages[n]["cropped"])
 
     def finish():
         for job in iter(lambda: ctl.eng.jobs.get_nowait() if not ctl.eng.jobs.empty() else None, None):
@@ -154,7 +149,7 @@ def test_the_crop_can_be_undone_and_put_back(window):
     n = next(k for k, p in ctl.pages.items() if p["cropped"])
     ctl.select(n)
     assert state() == (True, True)
-    bar.whole.trigger()
+    ctl.toggle_crop(n)
     assert not state()[0]                                                 # being done
     finish()
     assert not ctl.pages[n]["cropped"] and state() == (True, False)
@@ -162,10 +157,10 @@ def test_the_crop_can_be_undone_and_put_back(window):
     ctl.eng.recrop(n, quad=corners)                                       # corners set by hand...
     finish()
     assert state()[1]
-    bar.whole.trigger()
+    ctl.toggle_crop(n)
     finish()
     assert not state()[1]
-    bar.whole.trigger()                                                   # ...come back
+    ctl.toggle_crop(n)                                                   # ...come back
     finish()
     from pageturner.pages import load_meta
     m = load_meta(ctl.cfg["base_dir"], "BOOK", n)

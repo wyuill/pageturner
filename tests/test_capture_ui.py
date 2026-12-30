@@ -31,7 +31,7 @@ def _no_waiting(monkeypatch):
 
 def test_a_photo_left_on_the_phone_is_red_and_can_be_copied_again(window, monkeypatch):
     app, ctl, win = window
-    bar = win.workspace("Capture").actions
+    bar = win.workspace("Capture").of_camera
     real = ctl.eng.phone.pull
     monkeypatch.setattr(ctl.eng.phone, "pull", offline)
     ctl.eng.set_prefix("BOOK")

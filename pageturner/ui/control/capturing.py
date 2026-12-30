@@ -47,7 +47,7 @@ class Capturing:
         self.eng.paused, self.eng.pause_reason, self.eng.armed = False, "", False
         self.eng.running = True
         self._log("Capturing. Turn a page and hold still - the photo is taken automatically." if not self.cfg.get("manual_mode")
-                  else "Capturing. Press Space (or Take photo) for each page.")
+                  else "Capturing. Press Space, or the green button, for each page.")
         self._emit_step(force=True)
 
     def stop_capture(self):

@@ -79,6 +79,9 @@ def main():
         photo(p, i, day, lines, 420 if i == len(LETTERS) - 1 else 0)
     cfg = dict(settings.DEFAULTS, base_dir=str(tmp / "Pages"), deep_read=False, find_names=False, auto_ocr=False, live_ocr=False)
     ctl = Controller(cfg, FakePhone(cfg, photos), demo=True)
+    tell = ctl.eng.info
+    ctl.eng.info = lambda text, *a, **k: tell(text.replace(str(tmp), "C:"), *a, **k)       # not the name of whoever runs this, in a picture everyone gets
+    ctl.text_level = lambda: "light"                                                       # as it usually is
     win = MainWindow(ctl)
     win.resize(*SIZE)
     win.show()
@@ -157,7 +160,7 @@ def main():
     win.book.setEditText("ABC 12/345")
     cap, rev, ana = (win.workspace(n) for n in ("Capture", "Review", "Analysis"))
     bar = cap.actions
-    save("app-1-start.png", win, [(win.book, "end"), (named(bar, "Auto"), "top"), (named(bar, "1 page"), "top"), (bar.primary, "top")])
+    save("app-1-start.png", win, [(win.book, "end"), (cap.of_camera.auto, "top"), (named(bar, "1 page"), "top"), (cap.of_camera.primary, "top")])
 
     prefix, run = ctl.eng.prefix, ocr._load_rapid()
     folder = Path(cfg["base_dir"]) / prefix
@@ -172,7 +175,7 @@ def main():
     ctl.select(len(photos))
     camera(3)
     ctl._emit_step(force=True)
-    save("app-2-follow.png", win, [(win.banner.text, "end"), (cap.page.view, "in"), (bar.primary, "top"), (cap.strip, "in"), (cap.chips["problem"], "left")])
+    save("app-2-follow.png", win, [(win.banner.text, "end"), (cap.page.view, "in"), (cap.of_camera.primary, "top"), (cap.strip, "in"), (cap.chips["problem"], "left")])
 
     win.show_workspace(1)
     ctl.select(1)

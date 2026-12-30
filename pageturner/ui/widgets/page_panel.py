@@ -77,7 +77,7 @@ def page_checks(cfg, p, pg, with_text=True, deep_wait=None, reading=False):
         if not cuts and "covered" not in c and "not_found" not in c:
             out.append(("idle", "Cropped loosely", "The edges were not certain enough to straighten the page, so more "
                         "of the photo was kept.") if p.get("how") == "box" else
-                       ("ok", "One sheet", "Cropped to the one sheet with the writing on it. More, Crop to the whole open file shows the rest.")
+                       ("ok", "One sheet", "Cropped to the one sheet with the writing on it. Right-click its small picture, Crop to the whole open file shows the rest.")
                        if p.get("how") == "sheet" else
                        ("ok", "Edges found", "Page edges found; the page was flattened and cropped.") if p.get("cropped")
                        else ("idle", "Not cropped", "The whole photo was kept."))
@@ -398,7 +398,7 @@ class PagePanel(QFrame):
         self.status.setToolTip(html.escape(p["notes"]) if p["notes"] else "")
         items = page_checks(self.ctl.cfg, p, self.ctl.ocr_page(n), with_text=self.text_checks,
                             deep_wait=self.ctl.deep.waiting(self.ctl.eng.prefix, n), reading=self.ctl.to_read(n))
-        self.checks.setText(checks_html(items))
+        self.checks.setText(checks_html([i for i in items if i[0] in ("problem", "check")] if self.banner else items))        # while taking photos only what is wrong
         self.checks.setToolTip(checks_tip(items))
         if self.view.interactive:                    # pages are turned one by one here: have the next one ready
             photos().soon([self.ctl.page_ref(self.ctl.eng.prefix, k) for k in self.ctl.beside(n)])

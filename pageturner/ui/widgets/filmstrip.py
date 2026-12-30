@@ -341,8 +341,11 @@ class Filmstrip(QListView):
         m.addAction(icons.icon("keep"), "Keep as it is", lambda: self.ctl.keep(n))
         m.addAction(icons.icon("rotate"), "Rotate 90\u00b0", lambda: self.ctl.rotate(n))
         m.addAction(icons.icon("sync"), "Find the edges again", lambda: self.ctl.recrop(n))
-        m.addAction(icons.icon("expand"), "Crop to the whole open file", lambda: self.ctl.recrop(n, whole_file=True))
-        m.addAction(icons.icon("photo"), "Use the whole photo (no crop)", lambda: self.ctl.recrop(n, crop=False))
+        p = self.ctl.page(n) or {}
+        if self.ctl.cfg.get("crop_sheet") or p.get("how") == "sheet":             # otherwise it is the same as finding the edges
+            m.addAction(icons.icon("expand"), "Crop to the whole open file", lambda: self.ctl.recrop(n, whole_file=True))
+        m.addAction(icons.icon("photo"), "Use the whole photo" if p.get("cropped") else "Crop it to the page again", lambda: self.ctl.toggle_crop(n)
+                    ).setEnabled(bool(p.get("original")) and self.ctl.crop_wanted.get(n) is None)          # None: not being done now
         if self.ctl.can_split(n):
             m.addAction(icons.icon("page_tb"), "Split into two pages\u2026", lambda: split(self.ctl, n, self))
         if self.ctl.can_join(n):

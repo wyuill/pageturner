@@ -66,9 +66,9 @@ def test_the_coloured_buttons_go_round_the_pages(window):
 def test_the_reading_choice(window):
     _app, ctl, win = window
     r = win.workspace("Capture").reading
-    assert r.buttons["off"].isChecked() and "is off" in r.bar.format()
+    assert r.buttons["off"].isChecked()
     r.buttons["light"].click()
-    assert ctl.text_level() == "light" and r.bar.format().startswith("Read 0 of")
+    assert ctl.text_level() == "light" and r.buttons["light"].isChecked()
     r.installed = True
     r.buttons["deep"].click()
     assert ctl.text_level() == "deep" and ctl.cfg["deep_read"]
@@ -126,4 +126,25 @@ def test_the_buttons_for_a_page_are_with_the_page(window):
     ctl.set_book("EMPTY")
     ctl._pump()
     app.processEvents()
-    assert of.isHidden() and cap.of_piece.isVisible()                          # no page, but photos can be added to the piece
+    assert of.isHidden() and cap.actions.add.isEnabled()                       # no page, but photos can be added to the piece
+
+
+def test_auto_is_one_switch_and_only_what_is_wrong_is_said(window):
+    app, ctl, win = window
+    cap = win.workspace("Capture")
+    win.show_workspace(0)
+    auto = cap.of_camera.auto
+    assert auto.isChecked() and not ctl.cfg.get("manual_mode")
+    auto.click()
+    assert ctl.cfg["manual_mode"] and not auto.isChecked()
+    ctl.set_option("manual_mode", False)                                       # changed elsewhere
+    assert auto.isChecked()
+    ctl.pages[1].update(level="ok", codes=[], approved=False, ocr_status="NONE", sharpness=900)
+    ctl.pages[2].update(level="check", codes=["blurry"], approved=False, sharpness=5)
+    cap._counts()
+    ctl.select(1)
+    assert cap.page.checks.text() == "" and "Sharp" in cap.page.checks.toolTip()
+    ctl.select(2)
+    assert "Blurry" in cap.page.checks.text() and "found" not in cap.page.checks.text()
+    assert cap.chips["check"].styleSheet() and not cap.chips["hit"].styleSheet()
+    app.processEvents()

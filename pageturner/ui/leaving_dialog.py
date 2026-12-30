@@ -47,6 +47,7 @@ class LeavingDialog(QDialog):
             b.clicked.connect(lambda: fn())
             row.addWidget(b)
             return b
+        self.copy = button("Copy from the phone", self._copy, "primary")
         self.fix = button("Copy to the backup", lambda: self.run(repair=True), "primary")
         self.choose = button("Choose a backup folder\u2026", self._choose, "primary")
         self.again = button("Check again", self.run)
@@ -65,7 +66,7 @@ class LeavingDialog(QDialog):
 
     def run(self, repair=False):
         """Comparing every file takes a moment, so it is done off the screen's thread. So is looking through the other pieces."""
-        for b in (self.fix, self.again, self.choose):
+        for b in (self.copy, self.fix, self.again, self.choose):
             b.setEnabled(False)
         self.heading.setText("Copying to the backup\u2026" if repair else "Checking every photo\u2026")
         self._files, self._counted = None, False
@@ -118,7 +119,7 @@ class LeavingDialog(QDialog):
             f"<tr><td style='color:{theme.level_color(level)}; font-weight:700'>{theme.LEVELS[level][2]}</td><td>{text}</td></tr>" for level, text in self.results) + "</table>")
         self.again.setEnabled(True)
         copying = any("from the backup" in t or "from their backup" in t for _l, t in self._files)
-        for b, on in ((self.fix, copying), (self.choose, not self.ctl.cfg.get("backup_dir"))):
+        for b, on in ((self.copy, any("Copy from the phone" in t for _l, t in self._files)), (self.fix, copying), (self.choose, not self.ctl.cfg.get("backup_dir"))):
             b.setEnabled(on)
             b.setVisible(on)
 
@@ -131,6 +132,11 @@ class LeavingDialog(QDialog):
         piece, _bar, n = link.rpartition("|")
         self.go = piece, next(m for m in self.ctl.totals()[piece]["problem"] + self.ctl.totals()[piece]["check"] if str(m) == n)
         self.accept()
+
+    def _copy(self):
+        """The photos that are still only on the phone."""
+        self.ctl.copy_again()
+        self.run()
 
     def _choose(self):
         if self.main.choose_backup(self):

@@ -102,3 +102,26 @@ def test_home_asks_once_for_a_second_folder(window, monkeypatch, tmp_path):
     while not (tmp_path / "usb" / "BOOK" / "BOOK_0001.jpg").exists() and time.time() < end:
         time.sleep(.02)
     assert (tmp_path / "usb" / "BOOK" / "BOOK_0001.jpg").exists()
+
+
+def test_photos_still_on_the_phone_are_copied_from_the_same_window(window, monkeypatch):
+    app, ctl, win = window
+    from pageturner import leaving_check
+    from pageturner.ui.leaving_dialog import LeavingDialog
+    from types import SimpleNamespace
+    left, asked = [SimpleNamespace(prefix="BOOK", pages=[2])], []
+    monkeypatch.setattr(leaving_check.not_saved, "everywhere", lambda _base: left)
+    monkeypatch.setattr(ctl, "copy_again", lambda: (asked.append(1), left.clear()))
+    d = LeavingDialog(ctl, win)
+
+    def look():
+        end = time.time() + 10
+        while (d._files is None or not d._counted) and time.time() < end:
+            ctl._pump()
+            app.processEvents()
+            time.sleep(.01)
+    look()
+    assert not d.copy.isHidden() and "BOOK page 2" in d.result.text()
+    d.copy.click()
+    look()
+    assert asked and d.copy.isHidden() and "not saved on this computer" not in d.result.text()

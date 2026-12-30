@@ -31,7 +31,7 @@ class DeepReading:
         """Deep read the area drawn on the photo of a page. box: fractions of the page as it is shown. Returns whether it will be."""
         pg, ref = self.hub.get(prefix, n), self.page_ref(prefix, n)
         page = f"page {n}" if prefix == self.eng.prefix else f"page {n} of {prefix}"
-        why = ("the text of the page has to be read first: More, Read the text again" if not pg or not pg["ocr"].get("rv") else
+        why = ("the text of the page has to be read first: right-click the page, Read the text again" if not pg or not pg["ocr"].get("rv") else
                "the deep reader is not installed. See Settings, Reading the text" if not self._deep_installed() else
                "the deep reader has stopped. Restart PageTurner to try again" if self.deep.broken else "")
         if why:
@@ -123,20 +123,6 @@ class DeepReading:
         self.page_updated.emit(n)
         if self.sel == n:
             self.selected.emit(n)
-
-    def backlog(self):
-        """How far reading has got on this piece, for the progress bars."""
-        prefix = self.eng.prefix
-        pgs = [self.hub.get(prefix, n) for n in self.pages]
-        read = sum(1 for pg in pgs if pg and pg["ocr"].get("rv"))
-        fast_wait = self.ocr_waiting
-        fast_eta = fast_wait * self.ocr_avg
-        areas = self.deep.pending(prefix)
-        return {"deep_other": self.deep.pending() - areas, "pages": len(self.pages), "read": read, "fast_wait": fast_wait, "fast_eta": fast_eta,
-                "deep_state": self.deep_state(), "deep_done": sum(1 for pg in pgs if pg and not self.not_deep_read(pg)),
-                "deep_areas": areas,
-                # the deep read only works once the fast reader is idle
-                "deep_eta": (fast_eta + self.deep.seconds_left(prefix)) if areas else 0.0}
 
     def work_list(self):
         """What is going on in the background, for the signs at the top of the window: [{"key", "on" (at work now),

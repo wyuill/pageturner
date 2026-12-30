@@ -177,7 +177,7 @@ class UpToDateDialog(QDialog):
             line = QHBoxLayout()
             line.addWidget(self.boxes[key], 1)
             if key == "deep":
-                self.deep_switch = Switch("Deep read on or off, for new pages too. The same as Quick and Deep on Take photos.")
+                self.deep_switch = Switch("Deep read on or off, for new pages too. The same as Quick read and Deep read on Take photos.")
                 self.deep_switch.clicked.connect(self._switch_deep)
                 line.addWidget(QLabel("Deep read"))
                 line.addWidget(self.deep_switch)

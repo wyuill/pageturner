@@ -41,15 +41,15 @@ def pages():
 <ol>
 <li>On <b>Home</b>, press <b>Take photos</b>. Type the reference of the piece and press <b>Next</b>.</li>
 <li><a href='#phone'>Connect the phone</a>. The screen shows the steps, and the yellow bar goes away when it is ready.</li>
-<li>Press the big green button, <b>Start capturing</b>.</li>
+<li>Press the green button, <b>Start capturing</b>.</li>
 <li>Put a page under the phone and hold still. The photo is taken by itself.</li>
 <li>When the bar at the top turns {green}, turn the page.</li>
 <li>If the bar turns {red}, do what it says and press <b>Retake</b>. If the page is fine, press <b>Keep anyway</b>.</li>
 <li>Press <b>I've finished</b> before you leave: see <a href='#finish'>Finish and leave</a>.</li>
 </ol>
-<p>The big green button always shows what to do next. To rest, press <b>Pause</b>.</p>
+<p>The green button always shows what to do next. To rest, press <b>Pause</b>.</p>
 <h2>To take each photo yourself</h2>
-<p>At the bottom, beside <b>Take photos</b>, choose <b>Space</b>. A photo is then only taken when you press the space bar.</p>
+<p>Turn <b>Auto</b> off, beside the green button. A photo is then only taken when you press that button or the space bar.</p>
 <h2>To go on another day</h2>
 <p>Press <b>Carry on</b> on Home, or choose the piece in the <b>Piece</b> box at the top.</p>
 <p>More: <a href='#photos'>Take better photos</a> &middot; <a href='#capture'>The Take photos screen</a> &middot; <a href='#two'>Two pages in one photo</a></p>""", guide="app/app-1-start.png")
@@ -104,7 +104,7 @@ another colour: dark under white paper, light under brown or blue.</li>
 <p><b>Don't delete photos from the phone until it says that your photos are saved.</b></p>
 <h2>Photos still on the phone</h2>
 <p>If the cable came loose, a photo may not have been copied. Its page is red and keeps its number. Plug the phone in and unlock it, and it is copied by itself, also after a restart.
-For all of them at once, on Take photos press <b>&middot;&middot;&middot;</b> beside <b>This piece so far</b>, then <b>Copy photos not saved yet</b>.</p>
+For all of them at once, press <b>I've finished</b>, then <b>Copy from the phone</b>.</p>
 <h2>What the backup holds</h2>
 <p>Every page, the photos as taken, and your notes, corrections and findings. Each file is compared with its copy. A copy that differs is renamed and kept, never overwritten.</p>""")
 
@@ -128,7 +128,7 @@ For all of them at once, on Take photos press <b>&middot;&middot;&middot;</b> be
 <p>More: <a href='#colours'>See why a page is red or amber</a> &middot; <a href='#correct'>Correct the text</a> &middot; <a href='#notes'>Add notes and tags</a></p>""", guide="app/app-3-review.png")
 
     page(DO, "two", "Two pages in one photo", """
-<p><b>Every photo shows two pages?</b> On Take photos, beside <b>Each photo has</b>, press <b>2 L/R</b> (side by side, like an open book) or <b>2 T/B</b> (one above the other). Each photo is then split in two.
+<p><b>Every photo shows two pages?</b> On Take photos, press <b>2 pages side by side</b> (like an open book) or <b>2 pages top and bottom</b>. Each photo is then split in two.
 <b>% overlap</b> is how much of the middle goes on both pages.</p>
 <p><b>Only one photo does?</b> In Check photos, answer <b>Split it</b> when you are asked, or right-click any page and choose <b>Split into two pages&hellip;</b></p>
 <p><b>Split by mistake?</b> Right-click it, <b>Make it one page again</b>. Its notes and tags are kept.</p>
@@ -223,7 +223,7 @@ Its text can be searched. It is saved in the piece's folder, in <b>_export</b>.<
 <p>Set the name of the archive and the layout in Settings, Notes, citations and PDF. The numbers are PageTurner's image numbers, not the folio numbers on the documents.</p>""")
 
     page(DO, "add", "Add photos I already have", """
-<p>On <b>Home</b>, press <b>Add photos that are already on this computer</b>, and choose them. On Take photos it is under <b>&middot;&middot;&middot;</b> beside <b>This piece so far</b>. They become new pages of the piece you choose, and are cropped and read like the others.</p>
+<p>On <b>Home</b>, press <b>Add photos that are already on this computer</b>, and choose them. On Take photos, <b>Add photos</b> is at the bottom. They become new pages of the piece you choose, and are cropped and read like the others.</p>
 <p>The photos are copied. The files themselves are not touched.</p>""")
 
     page(DO, "trouble", "Put right something that goes wrong", _table(
@@ -231,7 +231,7 @@ Its text can be searched. It is saved in the piece's folder, in <b>_export</b>.<
         ("No photos are taken in Auto", "Hold the page still until the outline is green, with the whole page in view. Or press the space bar to take one anyway."),
         ("It paused by itself", "A page needs you, and the bar says which. If it says no photo came three times in a row, check that the camera app is open and in front, then press <b>Resume</b>."),
         ("Good pages are called cut off", "Press <b>Keep</b>. If it happens often, leave more space round the page."),
-        ("The computer is slow", "On Take photos, beside <b>Read the text</b>, press <b>Quick</b> instead of <b>Deep</b>. See <a href='#text'>How pages are read</a>."),
+        ("The computer is slow", "On Take photos, press <b>Quick read</b> instead of <b>Deep read</b>. See <a href='#text'>How pages are read</a>."),
         ("Little of the text is read", "Use more even light and hold still. For faint pages, try <b>Image</b> in Check photos. Handwriting is often hard to read whatever you do."),
         ("A page is read sideways", "Press the turn button until it is the right way up. It is then read again."),
         ("Reading the text stopped", "It starts again by itself. If it keeps stopping, restart PageTurner. Pages not read yet are read then."),
@@ -250,16 +250,17 @@ still, whether the light is good, and a quick test of whether the text can be re
 {_table(
     ("Retake", "Takes it again. The old photo is kept in the <i>_replaced</i> folder."),
     ("Keep", "Clears its warning."),
-    ("&middot;&middot;&middot;", "Crop it, use the whole photo, split it or read it again."))}
+    ("Crop", "<a href='#crop'>Set the corners</a> yourself, or use the whole photo."),
+    ("Split", "Makes two pages of it. On a page that was split it says <b>Join</b>."))}
 <h2>This piece so far</h2>
-<p>Every page. Click one to show it. The counts above go to the next page to retake, to check, or with a word you are looking for. With <b>&middot;&middot;&middot;</b> you add photos you
-already have, or copy those not saved yet.</p>
+<p>Every page. Click one to show it, or right-click it for everything you can do with it. The counts above go to the next page to retake, to check, or with a word you are looking for.</p>
 <h2>The buttons at the bottom</h2>
 {_table(
-    ("Take photo", "Now, without waiting for the page to be still."),
     ("Auto, Space", "Photos by themselves, or only when you press the space bar."),
-    ("1 page, 2 L/R, 2 T/B", "How many pages are in each photo: see <a href='#two'>Two pages in one photo</a>."),
-    ("Off, Quick, Deep", "How pages are read: see <a href='#text'>How pages are read</a>."))}
+    ("1 page, 2 pages", "How many pages are in each photo: see <a href='#two'>Two pages in one photo</a>."),
+    ("Don't read, Quick read, Deep read", "How pages are read: see <a href='#text'>How pages are read</a>."),
+    ("Add photos", "Puts photos that are already on this computer in this piece."),
+    ("I've finished", "Checks that everything is saved: see <a href='#finish'>Finish and leave</a>."))}
 <h2>Activity</h2>
 <p>At the bottom right is what has happened, newest last. Scroll it to look back, or click a message to read all of it. A warning that is about no page, such as a backup that failed,
 stays at the top until you press <b>OK</b>.</p>
@@ -267,11 +268,11 @@ stays at the top until you press <b>OK</b>.</p>
 <p>Cropping, reading, deep read, finding names and translating. One with a dot is busy. Hover over it, or click it, to see how much is left.</p>""")
 
     page(MORE, "text", "How pages are read", f"""
-<p>On Take photos, beside <b>Read the text</b>, you choose how:</p>
+<p>At the bottom of Take photos you choose how:</p>
 {_table(
-    ("Off", "Pages are not read. You cannot search them, and PageTurner cannot tell you that writing is hard to read."),
-    ("Quick", "Each page is read within seconds. Good with print and typing."),
-    ("Deep", "The hard parts, mostly handwriting, are then read again by a slower reader. It works in the background and keeps the computer busy, so choose Quick if that is a nuisance."))}
+    ("Don't read", "Pages are not read. You cannot search them, and PageTurner cannot tell you that writing is hard to read."),
+    ("Quick read", "Each page is read within seconds. Good with print and typing."),
+    ("Deep read", "The hard parts, mostly handwriting, are then read again by a slower reader. It works in the background and keeps the computer busy, so choose Quick read if that is a nuisance."))}
 <p>It all happens on this computer. Nothing is sent anywhere.</p>
 <h2>What you see</h2>
 <p><b>% text read</b> is how much of what looks like writing was read with confidence, not how much is right. Below 50% the page is marked to check.</p>
@@ -281,7 +282,7 @@ text to see where they are. The place can be a little off.</p>
 <p>In Check photos, press <b>Read area</b> and drag a box round the writing. It is read next, even with the deep read off.</p>
 <p>Writing that shows through from the back of thin paper is left out. Now and then real writing is left out with it: use <b>Read area</b> then.</p>
 <h2>When a page is read again</h2>
-<p>By itself, when you crop it, turn it or change its image. Otherwise: <b>&middot;&middot;&middot;</b>, <b>Read the text again</b>.</p>
+<p>By itself, when you crop it, turn it or change its image. Otherwise: right-click its small picture, <b>Read the text again</b>.</p>
 <p>More: <a href='#deep'>The deep read</a> &middot; <a href='#limits'>What to be careful about</a></p>""")
 
     page(MORE, "deep", "The deep read", """
@@ -292,7 +293,7 @@ and is not there.</p>
 <p>PageTurner leaves out what the reader was only guessing at, and what cannot be of the time, such as websites. It catches most of it, not all. Under the page text, <b>Left out</b> can show
 these lines and put back any that are right. You can turn this off in Settings, Reading the text, More options.</p>
 <h2>How long it takes</h2>
-<p>The bar beside <b>Deep</b> shows how far it is. It falls behind while you take photos, and catches up when you stop. The open piece goes first, then the others. <b>Priority read</b>, under a
+<p>Hover over the &#9670; at the top right to see how far it is. It falls behind while you take photos, and catches up when you stop. The open piece goes first, then the others. <b>Priority read</b>, under a
 photo that is waiting, puts that page first. A small window tells you when it finds a word you are looking for.</p>
 <p>In Settings, Reading the text, More options, you can:</p>
 <ul>
@@ -317,7 +318,7 @@ Settings, Saving, More options.</p>
 <p>Choose <b>This piece&hellip;</b> in the settings menu. <b>Loose sheets</b> turns off warnings about edges, and you can choose how to crop and which warnings are fine.</p>
 <h2>One sheet of an open file</h2>
 <p>Settings, Saving, More options, <b>In an open file, crop to the one sheet with the writing on it</b> leaves out the papers turned over above the page and the bigger sheet under it. It needs one
-download (40 MB). If another sheet may matter too, the whole file is kept, which is quite often. If it leaves out too much, press <b>&middot;&middot;&middot;</b>,
+download (40 MB). If another sheet may matter too, the whole file is kept, which is quite often. If it leaves out too much, right-click its small picture,
 <b>Crop to the whole open file</b>.</p>
 <p>More: <a href='#update'>Crop and read many pages again</a></p>""")
 

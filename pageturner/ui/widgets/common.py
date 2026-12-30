@@ -4,7 +4,7 @@ import re
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QMenu, QProgressBar, QPushButton, QSizePolicy, QToolButton, QToolTip, QVBoxLayout
+from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QToolButton, QToolTip, QVBoxLayout
 
 from pageturner.ui import icons, theme
 
@@ -169,13 +169,6 @@ def badge(level, text):
     return f"<span style='background:{tint}; color:{fg}; font-weight:700'>&nbsp;{html.escape(text).replace(' ', '&nbsp;') if len(text) < 24 else html.escape(text)}&nbsp;</span>"
 
 
-def eta_short(seconds):
-    """The same for a progress bar: '(approx 4min)', '(approx 4hr 30min)'."""
-    m = int(round(float(seconds or 0) / 60))
-    h, m = divmod(max(m, 1), 60)
-    return "(approx " + " ".join(x for x in (f"{h}hr" if h else "", f"{m}min" if m else "") if x) + ")"
-
-
 def eta_text(seconds):
     """A rough, friendly time: 'under a minute', 'about 4 min', 'about 1 h 20 min'."""
     s = float(seconds or 0)
@@ -205,34 +198,3 @@ class OneLine(QLabel):
         return QSize(0, self.height())
 
 
-class QueueBar(QProgressBar):
-    """A slim labelled progress bar for the reading backlog (text drawn on the bar)."""
-
-    def __init__(self, tip=""):
-        super().__init__()
-        self.setTextVisible(True)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setFixedHeight(20)
-        self.setToolTip(tip)
-        self._level = None
-        self.set_state("idle")
-
-    def set_state(self, level):
-        """idle (still working), ok (all done), off (not in use), disabled (turned off with its switch: pale yellow).
-        The bar itself is a plain progress bar whatever the level; only "turned off" is coloured."""
-        if level == self._level:
-            return                      # restyling every second would be wasteful
-        self._level = level
-        track, edge, fill = theme.INPUT_BG, theme.BORDER, "#b3cde6"
-        fg = theme.MUTED if level == "off" else theme.TEXT
-        if level == "disabled":
-            track, edge = "#fff9d6", "#c9a800"
-        self.setStyleSheet(f"QProgressBar {{ background: {track}; border: 1px solid {edge}; border-radius: 0;"
-                           f" max-height: 20px; color: {fg}; font-size: 9.5pt; font-weight: 600; }}"
-                           f" QProgressBar::chunk {{ background: {fill}; border-radius: 0; }}")
-
-    def show_progress(self, done, total, text, level):
-        self.setMaximum(max(total, 1))
-        self.setValue(min(done, max(total, 1)) if total else (1 if level == "ok" else 0))
-        self.setFormat(text)
-        self.set_state(level)

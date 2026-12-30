@@ -22,9 +22,9 @@ The documents in the pictures are made up.
 ![Choose a piece, then start](assets/guide/app-1-start.png)
 
 1. **Piece**: type the reference, e.g. ABC 12/345, and press Enter, or pick it from your file list. Each piece has its own folder.
-2. **Take photos**: with **Auto**, a photo is taken when a new page is still. With **Space** you take each one yourself.
-3. **Each photo has** 1 page, or two that are split: side by side (L/R) or one above the other (T/B).
-4. **Start capturing**. This big button always shows the next thing to do.
+2. With **Auto** on, a photo is taken when a new page is still. Turn it off to take each one yourself, with the space bar.
+3. How many pages each photo shows. Two are split, side by side or one above the other.
+4. **Start capturing**. This green button always shows the next thing to do.
 
 ### Take photos: Follow the banner
 
@@ -32,7 +32,7 @@ The documents in the pictures are made up.
 
 1. The **banner** says what to do now. Green: turn the page. Red: something needs you.
 2. The **page just taken**, as it was saved. Look at it now and then. Under it you can take it again, or **Keep** it (K) if the warning doesn't matter.
-3. The big button is always what to do next. Here it takes the page again.
+3. The green button is always what to do next. Here it takes the page again.
 4. **This piece so far**: all its pages. Click one to see it; amber and red ones have a warning.
 5. How many are still to retake and to check, and how many have a word you are looking for. Press one to go to the next such page.
 
@@ -104,8 +104,8 @@ The documents in the pictures are made up.
 3. **Reading the text**: turn on the deep read, which is slower but better at handwriting.
 4. **Word list and file list**: type in the names and words to look for on every page. You can also choose a list of the pieces to pick from in the Piece box.
 
-**This piece** and **Crop and read again** (for this piece or all of them) are in the settings menu at the top right. **Add photos from this computer** is on Home, and under … beside **This piece so far**
-on the Take photos screen, and splitting all pages that look like two, or reading those not read yet, is under the … beside **Pages** in Check photos.
+**This piece** and **Crop and read again** (for this piece or all of them) are in the settings menu at the top right. **Add photos** from this computer is on Home, and at the bottom of the Take photos
+screen, and splitting all pages that look like two, or reading those not read yet, is under the … beside **Pages** in Check photos.
 
 ## How to take good photos
 
@@ -133,7 +133,7 @@ The one that helps most is step 2, the plain paper between the pages.
 ![Cover the pages beside it](assets/guide/3-paper-beside.svg)
 
 - Lay another plain sheet over the facing page, or over the papers you have already turned. Otherwise their writing may be read too.
-- If you want both pages, leave them open and choose 2 L/R: one photo then gives two pages.
+- If you want both pages, leave them open and choose 2 pages side by side: one photo then gives two pages.
 - Short of time? Do this and the sheet underneath for thin paper and loose sheets first. They need it most.
 
 ### 4. Get the whole page in view
@@ -156,7 +156,7 @@ The one that helps most is step 2, the plain paper between the pages.
 ![Turn the page, let go, hold still](assets/guide/6-hands.svg)
 
 - In Auto, the photo is taken once the page is still. Keep your hands out of the picture until the banner turns green.
-- If you would rather decide yourself, choose Space and press it for each page.
+- If you would rather decide yourself, turn Auto off and press the space bar for each page.
 - Take the first page, then look at it closely in Check photos before you go on: is it sharp right into the corners?
 
 ### 7. Put red pages right straight away

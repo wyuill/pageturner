@@ -1,5 +1,5 @@
-"""Take photos: live camera and last page side by side (both 4:3), and the piece so far at the right. What can be done with a page is under its photo,
-and with the piece above its pages. At the bottom the action bar, and beside it the list of what has happened. The gaps can be dragged."""
+"""Take photos: live camera and last page side by side (both 4:3), and the piece so far at the right. What can be done with a page is under its photo.
+At the bottom the action bar, and beside it the list of what has happened. The gaps can be dragged."""
 import html
 import time
 
@@ -8,15 +8,14 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from pageturner import page_detect as pd
-from pageturner import waiting
 from pageturner.image_checks import similarity
 from pageturner.ocr import READ_CONF
 from pageturner.ui import icons, theme
-from pageturner.ui.widgets.action_bar import ActionBar, PageActions
+from pageturner.ui.widgets.action_bar import ActionBar, CameraActions, PageActions
 from pageturner.ui.widgets.activity_log import ActivityLog
 from pageturner.ui.widgets.aspect_box import AspectBox
 from pageturner.ui.widgets.checklist import Checklist
-from pageturner.ui.widgets.common import OneLine, badge, icon_button, more_button, panel, set_status
+from pageturner.ui.widgets.common import OneLine, badge, icon_button, panel, set_status
 from pageturner.ui.widgets.filmstrip import Filmstrip
 from pageturner.ui.widgets.image_view import ImageView
 from pageturner.ui.widgets.phone_chip import PhoneChip
@@ -104,12 +103,16 @@ class CaptureWorkspace(Workspace):
         self.live_line.setTextFormat(Qt.TextFormat.RichText)
         self.live_line.setStyleSheet(f"color: {theme.MUTED}; font-size: 11.5pt;")
         ll.addWidget(self.live_line)
+        self.of_camera = CameraActions(ctl)
+        self.of_camera.focus_book.connect(main.focus_book)
+        ll.addWidget(self.of_camera)
         lf.setMinimumWidth(300)
         self.split.addWidget(lf)
 
         # ---------------- last page (the same photo panel as Review)
         self.page = PagePanel(ctl, main, "Last page", aspect=True, interactive=False, text_checks=True, one_line=True)
         self.page.banner = True
+        self.page.status.setMinimumHeight(54)        # as high as the two lines under the live picture, so that the photos are equally big
         self.page.box.set_ratio(ratio)
         self.check = Checklist()
         self.check.fix.connect(self._fix)
@@ -124,14 +127,8 @@ class CaptureWorkspace(Workspace):
         self.split.addWidget(self.page)
 
         # ---------------- the pages so far, the newest at the bottom
-        col, cl, head, _ = panel("This piece so far", "")
+        col, cl, _, _ = panel("This piece so far", "")
         cl.setContentsMargins(8, 8, 8, 8)
-        self.of_piece, m = more_button("<b>More for this piece</b><br>Add photos you already have, or copy those that are still only on the phone.")
-        self.add = m.addAction(icons.icon("photo"), "Add photos from this computer\u2026", main._add_photos)
-        self.copy_left = m.addAction(icons.icon("phone"), "Copy photos not saved yet", lambda: ctl.copy_again())
-        m.aboutToShow.connect(lambda: (self.add.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting),
-                                       self.copy_left.setVisible(bool(waiting.everywhere(ctl.cfg["base_dir"])))))
-        head.addWidget(self.of_piece)
         chips = QHBoxLayout()
         chips.setSpacing(4)
         self.chips = {}
@@ -159,12 +156,11 @@ class CaptureWorkspace(Workspace):
         self.reading = ReadingChoice(ctl)
         self.reading.get_deep.connect(lambda: main.open_settings("Reading the text"))
         ctl.models_changed.connect(lambda _e: self.reading.look())
-        ctl.deep_queue.connect(lambda *_: self.reading.refresh())
         self.actions = ActionBar(ctl, self.reading)
-        self.actions.focus_book.connect(main.focus_book)
         self.actions.finished.connect(main.finished)
+        self.actions.add_photos.connect(main._add_photos)
 
-        # ---------------- the buttons, and beside them what has happened: as high as the rows of buttons, or higher if you drag it
+        # ---------------- the buttons, and beside them what has happened: as high as the two rows of buttons, or higher if you drag it
         self.log = ActivityLog()
         self.log.open_piece = lambda: ctl.eng.prefix
         self.log.page_clicked.connect(ctl.select)
@@ -391,14 +387,17 @@ class CaptureWorkspace(Workspace):
                                          ("hit", hits, "match" if len(hits) == 1 else "matches", "star")):
             chip = self.chips[level]
             chip.setText(f"{len(items)} {word}")
-            chip.setIcon(icons.icon(icon, theme.level_color(level) if items else theme.MUTED, 16))      # only the sign has the colour: the banner says what is urgent
+            loud = level if items and level != "hit" else ""                     # there is something to do
+            chip.setIcon(icons.icon(icon, theme.on(level) if loud else theme.level_color(level) if items else theme.MUTED, 16))
+            chip.setStyleSheet(f"QPushButton {{ background: {theme.level_color(level)}; color: {theme.on(level)}; font-weight: 700; }}" if loud else "")
             chip.setEnabled(bool(items))         # always shown (no shifting); grey at 0
         if not self.ctl.pages:
             self._show_page(0)
 
     def _step(self, s):
+        self.of_camera.apply_step(s)
         self.actions.apply_step(s)
-        self.of_page.apply_step(s)
+        self.of_page.refresh()
         self._checklist()
 
     def _checklist(self):
