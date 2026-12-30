@@ -12,7 +12,7 @@ CFG_PATH = USER_DIR / "capture_config.json"     # your own settings, saved as yo
 SHARED_PATH = APP_DIR / "config.json"           # shared starting settings; Settings -> Export writes it
 # Personal or machine-specific settings: never exported to config.json (it may be committed or shared).
 PRIVATE_KEYS = ("base_dir", "backup_dir", "last_prefix", "word_list", "file_list", "adb_path", "serial",
-                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "live_ratio", "deepl_agreed",
+                "deep_read_dir", "viewfinder_rect", "window_geometry", "capture_split", "capture_low", "live_ratio", "deepl_agreed",
                 "deep_read_speeds", "deep_read_graphics", "deep_read_share", "ocr_seconds", "timeline_split", "recent", "last_screen", "had_pages", "backup_asked")
 DEFAULTS = {
     "adb_path": "adb",
@@ -97,7 +97,7 @@ DEFAULTS = {
     "find_similar": True,          # the Find box in Review and the big viewer also finds similar spellings
     "live_ratio": 0,               # shape of the camera picture last time, so the panels start the right size
     "capture_split": [],           # remembered panel sizes on the Capture screen
-    "show_activity": False         # on Take photos: the list of all messages
+    "capture_low": [],             # the same: how high the photos are, and the buttons with the activity below them
 }
 
 # Status colours (engine banner states). The UI maps them to its theme.

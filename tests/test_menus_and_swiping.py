@@ -126,16 +126,13 @@ def test_the_logo_while_it_opens(window):
 def test_the_activity_list_can_be_made_taller(window):
     app, ctl, win = window
     cap = win.workspace("Capture")
-    assert not cap.log_panel.isVisible()                     # not there until you ask for it
-    cap.line.all.click()
+    win.show_workspace(0)
     app.processEvents()
-    was = cap.log_panel.height()
-    assert cap.log_panel.isVisible() and ctl.cfg["show_activity"]
+    was = cap.log.height()
+    assert cap.log.isVisible() and abs(was - cap.actions.height()) <= 2        # as high as the buttons beside it
     cap.halves.setSizes([100, 900])
     app.processEvents()
-    assert cap.log_panel.height() > was
-    cap.line.all.click()
-    assert not cap.log_panel.isVisible() and not ctl.cfg["show_activity"]
+    assert cap.log.height() > was
 
 
 def test_the_guides_are_links_and_do_not_open_by_themselves(window, monkeypatch):
@@ -204,7 +201,6 @@ def test_a_swipe_scrolls_and_presses_nothing(finger):
 def test_a_swipe_in_the_activity_list_opens_no_page(finger):
     _app, _ctl, win, at, wait = finger
     log, opened = win.workspace("Capture").log, []
-    win.workspace("Capture").show_messages()
     for i in range(40):
         log.add(f"Page {i + 1} saved.")
     log.page_clicked.connect(opened.append)

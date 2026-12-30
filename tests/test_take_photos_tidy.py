@@ -3,25 +3,48 @@
 
 def test_a_warning_that_nothing_else_says_stays_until_it_was_seen(window):
     _app, ctl, win = window
-    line = win.workspace("Capture").line
+    log = win.workspace("Capture").log
+    line = log.pinned
 
     def said():
         ctl._pump()
-        return line.says.toolTip()                                        # all of it: the line itself may be too short
+        return line.says.toolTip() if line.stays else ""                  # all of it: the line itself may be too short
     ctl.eng.info("Page 3 saved.", "ok")
-    assert "Page 3 saved." in said() and line.ok.isHidden()
+    assert not said() and line.isHidden() and "Page 3 saved." in log.list.item(log.list.count() - 1).text()
     ctl.eng._say_once("disk", True, "The disk is nearly full.", "problem")
     ctl.eng.info("Page 4 saved.", "ok")
-    assert "disk is nearly full" in said() and not line.ok.isHidden()
+    assert "disk is nearly full" in said() and not line.isHidden()
+    full = next(it for i in range(log.list.count()) if "nearly full" in (it := log.list.item(i)).text())
+    assert full.isHidden()                                                # not said twice
     ctl.eng.info("Backup of A_0001.jpg failed.", "check", stay=True)
     ctl.eng.info("Backup of A_0002.jpg failed.", "check", stay=True)       # the same about another page takes its place
     assert "A_0002" in said() and "next (1)" in line.ok.text()
     line.ok.click()
     assert "disk is nearly full" in said() and line.ok.text() == "OK"
     line.ok.click()
-    assert line.ok.isHidden() and "Page 4 saved" not in line.stays
+    assert line.isHidden() and not full.isHidden()                        # still to be found
     ctl.eng.info("Page 5: blurry", "check")                               # about a page: the banner and the strip say it too
-    assert "Page 5" in said() and line.ok.isHidden()
+    assert not said() and line.isHidden()
+
+
+def test_the_activity_list_stays_put_while_you_look_further_up(window):
+    app, _ctl, win = window
+    win.show_workspace(0)
+    log = win.workspace("Capture").log
+    bar = log.list.verticalScrollBar()
+
+    def add(k):
+        for i in range(k):
+            log.add(f"Message {i}")
+        app.processEvents()
+    add(20)
+    assert bar.maximum() > 0 and bar.value() == bar.maximum()
+    bar.setValue(0)
+    add(3)
+    assert bar.value() == 0
+    log.looking -= 60                                                     # a minute later it follows again
+    add(1)
+    assert bar.value() == bar.maximum()
 
 
 def test_the_coloured_buttons_go_round_the_pages(window):

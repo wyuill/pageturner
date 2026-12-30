@@ -83,8 +83,8 @@ word-list words before you take the photo ({_tag('hit', 'FOUND')}). The test use
 <tr><td><b>Last page</b></td><td>The page just saved, flattened and cropped. The tags underneath show each check, so you can see
 <b>why</b> a page is red, amber or green (hover over or tap them for details). Buttons: the pen (<b>highlight</b>: what is outlined, key H),
 <b>Original</b> the photo as taken, &#8635; rotate, &#10530; bigger. Click the page to open it big, next to its text and your notes.</td></tr>
-<tr><td><b>Bottom right</b></td><td>What happened last. A warning that isn't about a page, such as a backup that failed or a phone that is nearly full, stays there until
-you press <b>OK</b>. <b>All messages</b> shows everything that has happened, newest at the bottom: click one to see all of it and to show its page.</td></tr>
+<tr><td><b>Bottom right</b></td><td>What has happened, newest at the bottom. Scroll or swipe it to look back, click a message to see all of it and to show its page, or drag the gap above it to
+see more. A warning that isn't about a page, such as a backup that failed or a phone that is nearly full, stays at the top of it until you press <b>OK</b>.</td></tr>
 <tr><td><b>The pages so far</b></td><td>In a column at the right. Click one to show it. The coloured buttons above them go to
 the next page <b>to retake</b>, <b>to check</b>, or with a word from your list (<b>matches</b>).</td></tr>
 </table>

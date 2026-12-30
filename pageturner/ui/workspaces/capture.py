@@ -1,18 +1,18 @@
 """Take photos: live camera and last page side by side (both 4:3), with the pages so far in a column at the right. At the bottom the action bar, and
-beside it what happened last. The list of all messages is above them if you ask for it. The gaps can be dragged."""
+beside it the list of what has happened. The gaps can be dragged."""
 import html
 import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from pageturner import page_detect as pd
 from pageturner.image_checks import similarity
 from pageturner.ocr import READ_CONF
 from pageturner.ui import icons, theme
 from pageturner.ui.widgets.action_bar import ActionBar
-from pageturner.ui.widgets.activity_log import ActivityLine, ActivityLog
+from pageturner.ui.widgets.activity_log import ActivityLog
 from pageturner.ui.widgets.aspect_box import AspectBox
 from pageturner.ui.widgets.checklist import Checklist
 from pageturner.ui.widgets.common import OneLine, badge, icon_button, panel, set_status
@@ -159,37 +159,30 @@ class CaptureWorkspace(Workspace):
         self.actions.adjust_crop.connect(lambda: main.open_review(crop=True))
         self.actions.finished.connect(main.finished)
 
-        # ---------------- all messages, only if you ask for them
-        self.log_panel = QFrame()
-        self.log_panel.setObjectName("panel")
-        al = QVBoxLayout(self.log_panel)
-        al.setContentsMargins(12, 8, 12, 8)
+        # ---------------- the buttons, and beside them what has happened: as high as the two rows of buttons, or higher if you drag it
         self.log = ActivityLog()
         self.log.open_piece = lambda: ctl.eng.prefix
         self.log.page_clicked.connect(ctl.select)
         self.log.other_page_clicked.connect(lambda prefix, n: main.open_page([(prefix, n)], 0))
-        al.addWidget(self.log)
-        self.log_panel.setMinimumHeight(110)
+        self.low = QWidget()
+        low = QHBoxLayout(self.low)
+        low.setContentsMargins(0, 0, 0, 0)
+        low.setSpacing(8)
+        low.addWidget(self.actions, 0, Qt.AlignmentFlag.AlignTop)
+        low.addWidget(self.log, 1)
         self.halves = QSplitter(Qt.Orientation.Vertical)
         self.halves.setHandleWidth(10)
         self.halves.setChildrenCollapsible(False)
         self.halves.addWidget(self.split)
-        self.halves.addWidget(self.log_panel)
+        self.halves.addWidget(self.low)
         self.halves.setStretchFactor(0, 1)
         self.halves.setStretchFactor(1, 0)
-        self.halves.setSizes([500, 170])
+        sizes = ctl.cfg.get("capture_low") or []
+        self.halves.setSizes(sizes if len(sizes) == 2 else [10000, 1])                 # the photos have the room to begin with
+        self.halves.splitterMoved.connect(lambda *_: ctl.cfg.__setitem__("capture_low", self.halves.sizes()))
         root.addWidget(self.halves, 1)
 
-        # ---------------- the buttons, and beside them what happened last
-        low = QHBoxLayout()
-        low.setSpacing(8)
-        low.addWidget(self.actions)
-        self.line = ActivityLine()
-        self.line.pressed.connect(lambda: self.show_messages(not self.ctl.cfg.get("show_activity")))
-        low.addWidget(self.line, 1)
-        root.addLayout(low)
         self._count_t = QTimer(self, singleShot=True, interval=60, timeout=self._counts)      # once for a batch of pages
-        self.show_messages(bool(ctl.cfg.get("show_activity")))
 
         # ---------------- signals
         ctl.live.connect(self._live)
@@ -201,8 +194,7 @@ class CaptureWorkspace(Workspace):
         ctl.page_removed.connect(lambda _n: self._counts())
         ctl.pages_changed.connect(lambda: (self._counts(), self._show_page(ctl.sel)))
         ctl.log.connect(self.log.add)
-        ctl.log.connect(self.line.add)
-        ctl.notice.connect(self.line.stay)
+        ctl.notice.connect(self.log.pinned.stay)
         ctl.step.connect(self._step)
         ctl.selected.connect(self.actions.refresh)
         ctl.page_updated.connect(self.actions.refresh)
@@ -215,7 +207,7 @@ class CaptureWorkspace(Workspace):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self.actions.fit(self.width() - 24 - 8 - self.line.minimumWidth())
+        self.actions.fit(self.width() - 24 - 8 - self.log.minimumWidth())
 
     # ------------------------------------------------------------ live
     def _rotate_view(self):
@@ -382,15 +374,6 @@ class CaptureWorkspace(Workspace):
         last = n == max(self.ctl.pages)
         self.page.title.setText(f"Last page \u00b7 {n}" if last else f"Page {n}")
         self.page.show_page(n, keep_focus=True)
-
-    def show_messages(self, on=True):
-        """The list of everything that has happened: not there to begin with, as the photos need the room."""
-        if bool(self.ctl.cfg.get("show_activity")) != on:
-            self.ctl.set_option("show_activity", on)
-        self.line.all.setChecked(on)
-        self.log_panel.setVisible(on)
-        if on:
-            QTimer.singleShot(0, self.log, self.log.list.scrollToBottom)
 
     # ------------------------------------------------------------ counts, steps, checklist
     def _counts(self):
