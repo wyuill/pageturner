@@ -82,35 +82,28 @@ reader is not busy, the live picture is read to check the text will come out ({_
 word-list words before you take the photo ({_tag('hit', 'FOUND')}). The test uses the phone's screen, so the real photo reads better.</td></tr>
 <tr><td><b>Last page</b></td><td>The page just saved, flattened and cropped. The tags underneath show each check, so you can see
 <b>why</b> a page is red, amber or green (hover over or tap them for details). Buttons: the pen (<b>highlight</b>: what is outlined, key H),
-<b>Original</b> the photo as taken, &#8635; rotate, &#10530; bigger. Click the page to open it big next to its text.</td></tr>
-<tr><td><b>Page text</b></td><td>The words read from the page. Beside the heading is how much of the writing could be read, and the number of words
-in brackets. <b>Copy</b> (the two sheets) copies the text, and the pencil <a href='#correct'>corrects</a> it. The pills are the word-list terms found, with how many
-times, e.g. <span style='background:{L['hit'][0]}; color:{theme.on('hit')}'>&nbsp;&#9733; Smith (3)&nbsp;</span>. Click a pill to
-jump to the next place it was found; it is outlined on the photo too. If there are many pills they scroll on their own.</td></tr>
-<tr><td><b>Magnifying glass</b><br>and <b>&middot;&middot;&middot;</b></td><td>Beside <b>Page text</b>: correct or copy the text, cite the page, notes and tags. The magnifying glass beside it finds a word.</td></tr>
-<tr><td><b>Activity</b></td><td>Everything that has happened, newest at the bottom. Click a line to see all of it and to show
-that page.</td></tr>
-<tr><td><b>Page strip</b></td><td>Every page saved. Click one to show it. Scroll with the wheel or two fingers, or drag the pictures along. The <b>to retake</b> and <b>to check</b> buttons jump to
-the next page that needs you.</td></tr>
+<b>Original</b> the photo as taken, &#8635; rotate, &#10530; bigger. Click the page to open it big, next to its text and your notes.</td></tr>
+<tr><td><b>Bottom right</b></td><td>What happened last. A warning that isn't about a page, such as a backup that failed or a phone that is nearly full, stays there until
+you press <b>OK</b>. <b>All messages</b> shows everything that has happened, newest at the bottom: click one to see all of it and to show its page.</td></tr>
+<tr><td><b>The pages so far</b></td><td>In a column at the right. Click one to show it. The coloured buttons above them go to
+the next page <b>to retake</b>, <b>to check</b>, or with a word from your list (<b>matches</b>).</td></tr>
 </table>
 
-<a name='bar'></a><h2>The buttons under the pictures</h2>
+<a name='bar'></a><h2>The buttons under the photos</h2>
 <p>The buttons stay in the same place; any that can't be used right now are greyed out with a dashed edge.</p>
 <table>
 <tr><td><b>Big green button</b></td><td>Always the next thing to do: Choose a piece, Start capturing, Pause, Resume, Retake page 12&hellip;</td></tr>
 <tr><td><b>Take photo</b></td><td>Take a photo now, without waiting for the page to be still (Space).</td></tr>
 <tr><td><b>Retake</b></td><td>Take the selected page again. The old photo is kept in the <i>_replaced</i> folder (R).</td></tr>
 <tr><td><b>Keep</b></td><td>The warning on the selected page is wrong or doesn't matter: clear it (K).</td></tr>
-<tr><td><b>Crop</b></td><td>Blue when the selected page is cropped. If the crop cut something off, press it to use the whole photo; press it again to crop.
-Corners you set by hand (More, Adjust crop) come back too.</td></tr>
-<tr><td><b>&middot;&middot;&middot; More</b></td><td>Adjust the crop, find the edges again, split into two pages or make one page of them again, read the text again. To turn the page use the button above it; to discard it, Del or a right-click on it in the strip. Also for the piece: add photos you already have, and copy those not saved yet.</td></tr>
+<tr><td><b>&middot;&middot;&middot; More</b></td><td>Adjust the crop, use the whole photo if the crop cut something off (and crop it again), find the edges again, split into two pages or make one page of them again, read the text again. To turn the page use the button above it; to discard it, Del or a right-click on it in the strip. Also for the piece: add photos you already have, and copy those not saved yet.</td></tr>
 <tr><td><b>Auto / Space</b></td><td>Take photos by themselves when the page is still, or only when you press Space.</td></tr>
 <tr><td><b>1 page, 2 L/R, 2 T/B</b></td><td>One page per photo, two pages side by side (an open book, split into left and right), or two
 pages stacked (split into top and bottom). If you chose <b>Split them for me</b> in Settings there is also <b>1 or 2</b>: see <a href='#two'>Two pages in one photo</a>.</td></tr>
 <tr><td><b>% overlap</b></td><td>Only there for two pages per photo: how much of the middle goes on both pages, so text near the fold isn't lost.
 Press &minus; and + to change it, or type a number.</td></tr>
-<tr><td><b>On / Off switches</b><br>(bottom right)</td><td>Beside the two progress bars. <b>Text read</b>: the fast reader reads each page as it is saved and checks it against the word list. <b>Deep read</b>: then a slower read of the hard parts (handwriting) in the background. A bar with a yellow edge is switched off.</td></tr>
-<tr><td><b>Finishing</b></td><td>Press <b>Pause</b> (P) when you are done or need a break; nothing is lost, and Resume carries on with the next page number.</td></tr>
+<tr><td><b>Off, Quick, Deep</b><br>(under the pages)</td><td>How pages are read, with how far that has got beside it. <b>Quick</b>: each page is read as it is saved, and checked against the word list. <b>Deep</b>: then the hard parts (handwriting) are read again, slowly, in the background; it keeps the computer busy, so choose Quick if that is a nuisance. <b>Off</b>: pages are not read, so PageTurner cannot search them, or tell you that writing is hard to read or that a photo holds two pages.</td></tr>
+<tr><td><b>Finishing</b></td><td>Press <b>I've finished</b>: see <a href='#leaving'>Before you leave</a>. For a break, press <b>Pause</b> (P); Resume carries on with the next page number.</td></tr>
 </table>
 
 <a name='colours'></a><h2>Colours and warnings</h2>
@@ -176,7 +169,7 @@ it counts as a match and you are not asked; otherwise hover over the word to see
 match (green, and counted in Explore the text, the CSV files and the PDF summary), <b>Not a match</b> removes it from the page, and
 <b>Undo</b> puts it back. The arrows go to the possible match before or after it, also on other pages. Click a ? pill to pick which word; the <b>Maybe</b> filter above the pages lists the pages still to
 decide. Your decisions are kept if the page is re-cropped, read again or retaken.</p>
-<p><b>How far reading has got.</b> Two bars at the bottom right of Take photos, above the to-retake and to-check counts, show
+<p><b>How far reading has got.</b> The bar beside <b>Off, Quick, Deep</b>, under the pages on Take photos, shows
 how many pages each reader has finished and roughly how long is left, e.g. <i>Deep read: 63/126 (approx 4hr 30min)</i>. Under the photo, a line says where that page is in the queue (for example &ldquo;&#9670; 6th in line &middot; about
 5 min&rdquo; for the deep read). <b>Priority read</b> beside it moves that page to the front of the deep-read
 queue. A page already being read pauses after the area it is on and carries on afterwards. The times are estimates. They

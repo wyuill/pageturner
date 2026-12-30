@@ -46,8 +46,8 @@ def test_the_button_stops_taking_photos_and_the_pdf_is_there(window, monkeypatch
     ctl.eng.running, made = True, []
     monkeypatch.setattr(ctl, "export", lambda: made.append(1))
     monkeypatch.setattr(LeavingDialog, "exec", lambda self: self.pdf.click())
-    cap._counts()
-    cap.done_btn.click()
+    cap.actions.refresh()
+    cap.actions.done.click()
     assert made and not ctl.eng.running
 
 

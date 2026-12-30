@@ -56,29 +56,12 @@ def test_search_choices_are_in_a_menu_on_the_same_row(window):
     assert find.scope == "page" and [h["n"] for h in find.hits] == [1] and "this page" in find.q.placeholderText()
 
 
-def test_searching_in_capture(window):
+def test_searching_from_take_photos_goes_to_where_the_text_is(window):
     app, ctl, win = window
-    cap = win.workspace("Capture")
-    ctl.hub.add("BOOK", 2, ctl.pages[2]["path"], text("nothing", "Captain Rowe"))
-    ctl.hub.flush()
-    ctl.select(1)
+    win.show_workspace(0)
     win._find()                                            # Ctrl+F
-    assert cap.finder.isVisible() and win.current == 0
-    cap.finder.find.q.setText("Rowe")
-    cap.finder.find.search()
     app.processEvents()
-    assert ctl.sel == 2 and cap.text.search                # it goes to the page and marks the word
-    cap.finder.close()
-    cap.finder.find.q.clear()
-    cap.finder.find.search()
-    assert not cap.text.search
-    more = cap.text.more_btn
-    assert all(a.isEnabled() for a in more.menu().actions()) and words(more.menu()) == ["Correct the text\u2026", "Copy the text", "Copy a citation", "Notes and tags\u2026", "Word list\u2026"]
-    cap.text.copy()
-    assert "Captain Rowe" in app.clipboard().text()
-    cap._open_notes()
-    assert win.page_dlg.isVisible() and win.page_dlg.tabs.currentIndex() == 1
-    win.page_dlg.close()
+    assert win.current == 1 and win.workspace("Review").find.isVisible()
 
 
 def test_the_lists_can_be_added_from_where_they_are_used(window, monkeypatch):
@@ -89,20 +72,15 @@ def test_the_lists_can_be_added_from_where_they_are_used(window, monkeypatch):
     asked = []
     monkeypatch.setattr(main_window, "SettingsDialog", lambda _c, _w, at: type("S", (), {"exec": lambda _s: asked.append(at)})())
     cap = win.workspace("Capture")
-    ctl.set_book("EMPTY")                                    # no page, so no text: the word list can still be chosen
-    ctl._pump()
-    state = {a.text(): a.isEnabled() for a in cap.text.more_btn.menu().actions()}
-    assert state["Word list\u2026"] and not state["Copy the text"]
-    next(a for a in cap.text.more_btn.menu().actions() if a.text() == "Word list\u2026").trigger()
     next(l for l in cap.check.findChildren(QLabel) if "'lists'" in l.text()).linkActivated.emit("lists")
     win.book.showPopup()                                     # nothing to pick from: it says how to get a list
     app.processEvents()
     m = next(m for m in win.book.findChildren(QMenu) if m.isVisible() and "file list" in "".join(words(m)))
     m.actions()[0].trigger()
     m.close()
-    assert asked == [LISTS] * 3
+    assert asked == [LISTS] * 2
     win.open_settings()                                      # an error after it is closed is only seen when called like this
-    assert asked[3:] == [""]
+    assert asked[2:] == [""]
     ctl.files = [{"rank": 1, "ref": "ABC 1", "title": "One"}]
     win._fill_books()
     win.book.showPopup()
@@ -125,7 +103,7 @@ def test_the_getting_started_card_fills_its_panel(window):
     def under():
         app.processEvents()
         return page.height() - page.body.geometry().bottom()
-    assert page.status.isVisible() and page.checks.isVisible() and under() > 40          # a page, and what was found about it
+    assert page.status.isVisible() and page.checks.isVisible() and under() > 30          # a page, and what was found about it
     ctl.set_book("EMPTY")
     ctl._pump()
     assert check.isVisible() and under() < 20 and check.height() == page.body.height()
@@ -146,14 +124,18 @@ def test_the_logo_while_it_opens(window):
 
 
 def test_the_activity_list_can_be_made_taller(window):
-    app, _ctl, win = window
-    side = win.workspace("Capture").side
-    side.setSizes([10, 1000])
+    app, ctl, win = window
+    cap = win.workspace("Capture")
+    assert not cap.log_panel.isVisible()                     # not there until you ask for it
+    cap.line.all.click()
     app.processEvents()
-    assert side.sizes()[1] > side.sizes()[0] * 1.8
-    side.setSizes([1000, 10])
+    was = cap.log_panel.height()
+    assert cap.log_panel.isVisible() and ctl.cfg["show_activity"]
+    cap.halves.setSizes([100, 900])
     app.processEvents()
-    assert side.sizes()[0] > side.sizes()[1] * 1.8
+    assert cap.log_panel.height() > was
+    cap.line.all.click()
+    assert not cap.log_panel.isVisible() and not ctl.cfg["show_activity"]
 
 
 def test_the_guides_are_links_and_do_not_open_by_themselves(window, monkeypatch):
@@ -222,6 +204,7 @@ def test_a_swipe_scrolls_and_presses_nothing(finger):
 def test_a_swipe_in_the_activity_list_opens_no_page(finger):
     _app, _ctl, win, at, wait = finger
     log, opened = win.workspace("Capture").log, []
+    win.workspace("Capture").show_messages()
     for i in range(40):
         log.add(f"Page {i + 1} saved.")
     log.page_clicked.connect(opened.append)

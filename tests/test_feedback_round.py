@@ -3,8 +3,6 @@ import json
 import threading
 import time
 
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QWheelEvent
 
 from pageturner import results
 from test_names import page
@@ -98,15 +96,17 @@ def test_the_window_starts_at_once_and_fills_in(window):
     ctl.svc.start = ctl.names.start = lambda: None
     ctl.hub.loading = True
     cap = win.workspace("Capture")
+    win.show_workspace(1)
     ctl.select(1)
-    assert "loading" in cap.text.browser.toPlainText()
-    cap._bars()
-    assert "loading" in cap.fast_bar.format() or ctl.text_level() == "off"
+    page_text = win.workspace("Review").text.browser
+    assert "loading" in page_text.toPlainText()
+    cap.reading.refresh()
+    assert "Loading" in cap.reading.bar.format()
     reading = next(w for w in ctl.work_list() if w["key"] == "read")
     assert reading["on"] and "loading" in reading["text"]
     ctl._load_saved()
     ctl._pump()
-    assert "Capt. Smith" in cap.text.browser.toPlainText() and not ctl.hub.loading
+    assert "Capt. Smith" in page_text.toPlainText() and not ctl.hub.loading
 
 
 # ---------------------------------------------------------------- the header
@@ -122,38 +122,6 @@ def test_work_signs_say_what_is_going_on(window):
 
 
 # ---------------------------------------------------------------- capture
-def test_strip_scrolls_with_wheel_swipe_and_drag(window):
-    app, ctl, win = window
-    strip = win.workspace("Capture").strip
-    strip.setFixedWidth(200)
-    app.processEvents()
-    sb = strip.horizontalScrollBar()
-    assert sb.maximum() > 0
-
-    def wheel(x, y):
-        strip.wheelEvent(QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(x, y), Qt.MouseButton.NoButton,
-                                     Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
-    sb.setValue(0)
-    wheel(0, -60)
-    assert sb.value() == 60
-    wheel(-40, 5)                                                # a sideways swipe on a touchpad
-    assert sb.value() == 100
-    from PySide6.QtTest import QTest
-    clicked = []
-    strip.page_clicked.connect(clicked.append)
-    view = strip.viewport()
-    QTest.mousePress(view, Qt.MouseButton.LeftButton, pos=QPoint(60, 40))
-    from PySide6.QtCore import QEvent
-    from PySide6.QtGui import QMouseEvent
-    p = QPointF(110, 40)
-    app.sendEvent(view, QMouseEvent(QEvent.Type.MouseMove, p, view.mapToGlobal(p), Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
-                                    Qt.KeyboardModifier.NoModifier))
-    QTest.mouseRelease(view, Qt.MouseButton.LeftButton, pos=QPoint(110, 40))
-    assert sb.value() == 50 and not clicked                      # dragged along, and no page chosen by it
-    QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=QPoint(60, 40))
-    assert len(clicked) == 1
-
-
 def test_overlap_buttons_and_page_choices(window):
     app, ctl, win = window
     bar = win.workspace("Capture").actions
@@ -169,9 +137,14 @@ def test_overlap_buttons_and_page_choices(window):
     assert bar.ov.value() == before + 1 and ctl.cfg["spread_overlap"] == round((before + 1) / 100, 4)
 
 
-def test_crop_button_turns_the_crop_off_and_on(window):
+def test_the_crop_can_be_undone_and_put_back(window):
     app, ctl, win = window
     bar = win.workspace("Capture").actions
+
+    def state():
+        """(whether it can be chosen, whether it undoes the crop)"""
+        bar.more.menu().aboutToShow.emit()
+        return bar.whole.isEnabled(), "whole photo" in bar.whole.text()
 
     def finish():
         for job in iter(lambda: ctl.eng.jobs.get_nowait() if not ctl.eng.jobs.empty() else None, None):
@@ -180,24 +153,23 @@ def test_crop_button_turns_the_crop_off_and_on(window):
         app.processEvents()
     n = next(k for k, p in ctl.pages.items() if p["cropped"])
     ctl.select(n)
-    bar.refresh()
-    assert bar.crop.isEnabled() and bar.crop.isChecked()
-    bar.crop.click()
-    assert not bar.crop.isEnabled() and not bar.crop.isChecked()          # being done
+    assert state() == (True, True)
+    bar.whole.trigger()
+    assert not state()[0]                                                 # being done
     finish()
-    assert not ctl.pages[n]["cropped"] and bar.crop.isEnabled() and not bar.crop.isChecked()
+    assert not ctl.pages[n]["cropped"] and state() == (True, False)
     corners = [[40.0, 40.0], [200.0, 44.0], [204.0, 300.0], [38.0, 296.0]]
     ctl.eng.recrop(n, quad=corners)                                       # corners set by hand...
     finish()
-    assert bar.crop.isChecked()
-    bar.crop.click()
+    assert state()[1]
+    bar.whole.trigger()
     finish()
-    assert not bar.crop.isChecked()
-    bar.crop.click()                                                      # ...come back
+    assert not state()[1]
+    bar.whole.trigger()                                                   # ...come back
     finish()
     from pageturner.pages import load_meta
     m = load_meta(ctl.cfg["base_dir"], "BOOK", n)
-    assert bar.crop.isChecked() and m["manual_quad"] and m["quad"] == corners
+    assert state()[1] and m["manual_quad"] and m["quad"] == corners
 
 
 def test_page_text_heading_and_copy(window):
@@ -205,8 +177,8 @@ def test_page_text_heading_and_copy(window):
     ctl.hub.terms = [word_term("Nobody")]
     ctl.hub.add("BOOK", 1, ctl.pages[1]["path"], text("Capt. J. Smith", "13 Corps"))
     ctl.hub.pages[("BOOK", 1)]["deep"] = {"chunks": [{"band": [0, .98, 1, 1], "text": "written note"}], "lines": [{"text": "written note", "box": [0, 0, 1, 1], "chunk": 0, "conf": 1}]}
-    panel = win.workspace("Capture").text
-    ctl.select(1)
+    win.open_page([("BOOK", 1)], 0)
+    panel = win.page_dlg.text
     panel.title_lbl.setFixedWidth(1200)
     app.processEvents()
     panel._update_title()

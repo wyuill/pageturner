@@ -171,8 +171,9 @@ def text_boxes(cfg, pg, rot, focus=-1, state="all"):
 
 
 def render_page(ctl, view, ref, original=False, focus=-1, load=True, extra_boxes=(), keep_zoom=False,
-                find_boxes=(), picked=()):
-    """Draw a saved page (ref from ctl.page_ref) into an ImageView. load=False only redraws the overlays."""
+                find_boxes=(), picked=(), words=True):
+    """Draw a saved page (ref from ctl.page_ref) into an ImageView. load=False only redraws the overlays. words: say on the photo that it is to
+    be retaken or checked; the coloured frame says so too."""
     p = ref["state"]
     view.showing_original = bool(original)
     if load:
@@ -207,7 +208,7 @@ def render_page(ctl, view, ref, original=False, focus=-1, load=True, extra_boxes
     vr = int(ctl.cfg.get("view_rotation", 0))
     arrow = MOVE[pd.rotate_side(cut_codes[0], vr)] if len(cut_codes) == 1 else ""
     label = {"problem": "Retake", "check": "Check", "maybe": "Maybe match"}.get(lv, "")
-    view.set_overlay(boxes=boxes, status=(lv, label) if label else None,
+    view.set_overlay(boxes=boxes, status=(lv, label if words else "") if label else None,
                      cut=[pd.rotate_side(s, deg) for s in cut_codes], arrow=arrow)
 
 
@@ -221,7 +222,7 @@ def page_status(ctl, p):
     if lv == "maybe":
         return "maybe", "Possible match"
     if lv == "hit":
-        return "hit", "Word-list match"
+        return "hit", "Word-list match" + (f": {p['summary']}" if p["summary"] else "")
     if p["approved"] and p["codes"]:
         return "ok", "Kept"
     how = {"box": "cropped loosely", "sheet": "cropped to one sheet"}.get(p.get("how"), "cropped")
@@ -246,6 +247,7 @@ class PagePanel(QFrame):
         self.picked = []                 # the boxes of the words selected in the page text
         self.find = None                 # a FindBar searching this panel's pages (Review)
         self.after_draw = lambda: None   # e.g. put the pins back
+        self.banner = False              # the banner tells what is wrong with a page (Take photos): not here again
         self.setObjectName("panel")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 8)
@@ -383,7 +385,10 @@ class PagePanel(QFrame):
         self.orig_btn.setEnabled(bool(p.get("original")))
         self._draw(load=True)
         lv, txt = page_status(self.ctl, p)
+        said = self.banner and n == self.ctl.problem and lv == "problem"
         set_status(self.status, lv, txt)
+        if said:
+            self.status.setText("")
         self.status.setToolTip(html.escape(p["notes"]) if p["notes"] else "")
         items = page_checks(self.ctl.cfg, p, self.ctl.ocr_page(n), with_text=self.text_checks,
                             deep_wait=self.ctl.deep.waiting(self.ctl.eng.prefix, n), reading=self.ctl.to_read(n))
@@ -397,7 +402,7 @@ class PagePanel(QFrame):
         render_page(self.ctl, self.view, ref, original=self.show_original, focus=self.focus, load=load,
                     extra_boxes=[b["box"] for b in self.extra.get((self.ctl.eng.prefix, self.n), [])],
                     find_boxes=(self.find.boxes(self.ctl.eng.prefix, self.n) if self.find else []) + ([(self.line, True)] if self.line else []),
-                    picked=self.picked)
+                    picked=self.picked, words=not self.banner)
         self.after_draw()
 
     def redraw(self):

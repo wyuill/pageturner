@@ -35,7 +35,7 @@ class Finding:
 
     def _findings_start(self):
         self._places = None
-        self.findings = FindingsStore(self.cfg, on_error=lambda t: self._log(t, "problem"))
+        self.findings = FindingsStore(self.cfg, on_error=lambda t: self._log(t, "problem", stay=True))
         self.findings_waiting = {}        # (save folder, subject) -> fields typed that could not be saved yet
         self._copies = set()              # subjects whose .md copy is out of date
         self._page_by_id = {}             # (piece, page id) -> its number now, looked up once
@@ -76,11 +76,11 @@ class Finding:
             self.findings_waiting.pop(key, None)
         elif not self.findings.path(sid).exists():        # taken away, or another save folder: nowhere to keep it
             self.findings_waiting.pop(key, None)
-            self._log(f"What you typed about the subject was not saved: {why}.", "problem")
+            self._log(f"What you typed about the subject was not saved: {why}.", "problem", stay=True)
             return False
         else:
             if key not in self.findings_waiting:
-                self._log(f"Your findings could not be saved yet ({why}). They are kept, and PageTurner goes on trying.", "problem")
+                self._log(f"Your findings could not be saved yet ({why}). They are kept, and PageTurner goes on trying.", "problem", stay=True)
             self.findings_waiting[key] = fields
             self._notes_retry.start()
         self._found(sid, shown=set(fields) <= {"text"})

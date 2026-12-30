@@ -497,9 +497,8 @@ class MainWindow(QMainWindow):
             self.toast.show_message(f"Copied: {text}")
 
     def _find(self):
-        if self.current == 0:
-            self.workspace("Capture").open_find()
-        elif self.current == 1:
+        if self.current in (0, 1):                   # on Take photos there is no text
+            self.show_workspace(1)
             self.workspace("Review").find.focus()
         else:
             self.show_workspace(2)
@@ -643,7 +642,7 @@ class MainWindow(QMainWindow):
             return
         self.workspace("Review").notes.flush()          # anything typed in the last moment
         self.workspace("Analysis").findings.flush()
-        for w in (self.workspace("Review"), self.workspace("Capture"), self.page_dlg):
+        for w in (self.workspace("Review"), self.page_dlg):
             if w:
                 w.text.flush()
         if self.page_dlg:

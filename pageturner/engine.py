@@ -171,13 +171,14 @@ class Engine:
         self.live_thumb = None          # the page in the live picture now (flattened thumbnail)
         self.live_ref, self.live_ref_n = None, 0
         self.live_same = None           # difference from live_ref (as for duplicates: lower = more alike)
-        self.notes = NotesStore(cfg, on_error=lambda t: self.info(t, "problem"))
+        self.notes = NotesStore(cfg, on_error=lambda t: self.info(t, "problem", stay=True))
         self.outlines = {}              # piece -> boxes of its recent trustworthy outlines (see usual_box)
         self.redetect_undo = {}         # piece -> (folder of copies, {page: its state after}) of the last "re-detect all"
 
     # ------------------------------------------------------------ small helpers
-    def info(self, text, level="info"):
-        self.ev.put({"type": "info", "text": f"{datetime.now():%H:%M:%S}  {text}", "level": level})
+    def info(self, text, level="info", stay=False):
+        """stay: a warning that nothing else on the screen says, so it has to be seen."""
+        self.ev.put({"type": "info", "text": f"{datetime.now():%H:%M:%S}  {text}", "level": level, "stay": stay})
 
     def named(self, prefix, n):
         """A page at the start of a message. The activity list opens the right piece from this."""
@@ -306,7 +307,7 @@ class Engine:
         try:
             self._backup_copy(path, prefix, sub)
         except Exception as e:
-            self.info(f"Backup of {Path(path).name} failed ({e}). 'Back up now' in Settings will retry it.", "check")
+            self.info(f"Backup of {Path(path).name} failed ({e}). 'Back up now' in Settings will retry it.", "check", stay=True)
 
     # ------------------------------------------------------------ retake / approve / discard
     def spread_pair(self, n):
@@ -554,12 +555,12 @@ class Engine:
                 self._busy_checks.discard(name)
         threading.Thread(target=go, daemon=True, name=name).start()
 
-    def _say_once(self, what, state, text, level="check"):
+    def _say_once(self, what, state, text, level="check", stay=True):
         """Say something when it becomes true (state is new), not every time it is looked at."""
         if self._said.get(what) != state:
             self._said[what] = state
             if state:
-                self.info(text, level)
+                self.info(text, level, stay)
 
     def check_phone(self):
         self._in_background("preflight", self.preflight)
@@ -773,7 +774,7 @@ class Engine:
                 frame = self.phone.screen()
             except PhoneError as e:
                 self.bar("phone", "Check the phone - it is not answering", ERR, force=True)
-                self._say_once("screen", str(e), str(e), "problem")
+                self._say_once("screen", str(e), str(e), "problem", stay=False)            # the banner says it
                 self.phone_ok = False
                 time.sleep(1.5); prev = None; continue
             self._said["screen"] = None
@@ -984,7 +985,7 @@ class Engine:
             (special[job[0]](*job[1:]) if job[0] in special else self.finish(*job))
         except Exception as e:
             if job[0] == "__renamed__":
-                self.info(f"Page {job[2]} could not be given its new number in the backup folder ({e}). 'Back up now' in Settings puts it right.", "check")
+                self.info(f"Page {job[2]} could not be given its new number in the backup folder ({e}). 'Back up now' in Settings puts it right.", "check", stay=True)
             elif job[0] == "__tidy__" and short_of_memory(e) and tries < len(WAITS):
                 self.free_memory()
                 self.jobs.put(("__later__", time.time() + WAITS[tries], tries + 1, job))
@@ -1291,7 +1292,7 @@ class Engine:
                 except Exception as e:
                     backup = f"FAILED: {e}"
                     self.backup_todo.add((prefix, page_n))
-                    self.info(f"{self.named(prefix, page_n)}: the backup failed ({e}). The photo is saved here and the copy will be retried.", "check")
+                    self.info(f"{self.named(prefix, page_n)}: the backup failed ({e}). The photo is saved here and the copy will be retried.", "check", stay=True)
             self.not_redone.pop((prefix, page_n), None)
             level = page_level(pcodes)
             all_notes = "; ".join([advice_for(pcodes)] + pnotes if pcodes else pnotes)

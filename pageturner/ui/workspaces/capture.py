@@ -1,30 +1,27 @@
-"""Capture: live camera and last page side by side (both 4:3), text + activity beside them, the action bar and
-the page strip below. The three columns, and text vs activity, can be resized by dragging the gaps between them."""
+"""Take photos: live camera and last page side by side (both 4:3), with the pages so far in a column at the right. At the bottom the action bar, and
+beside it what happened last. The list of all messages is above them if you ask for it. The gaps can be dragged."""
 import html
 import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
-from pageturner import deep_read
 from pageturner import page_detect as pd
 from pageturner.image_checks import similarity
 from pageturner.ocr import READ_CONF
 from pageturner.ui import icons, theme
 from pageturner.ui.widgets.action_bar import ActionBar
-from pageturner.ui.widgets.activity_log import ActivityLog
+from pageturner.ui.widgets.activity_log import ActivityLine, ActivityLog
 from pageturner.ui.widgets.aspect_box import AspectBox
 from pageturner.ui.widgets.checklist import Checklist
-from pageturner.ui.widgets.common import OneLine, QueueBar, badge, eta_short, icon_button, info_icon, panel, set_status
+from pageturner.ui.widgets.common import OneLine, badge, icon_button, panel, set_status
 from pageturner.ui.widgets.filmstrip import Filmstrip
-from pageturner.ui.widgets.find_bar import FindPopup
 from pageturner.ui.widgets.image_view import ImageView
 from pageturner.ui.widgets.phone_chip import PhoneChip
 from pageturner.ui.widgets.phone_steps import PhoneSteps
-from pageturner.ui.widgets.switch import Switch
+from pageturner.ui.widgets.reading_choice import ReadingChoice
 from pageturner.ui.widgets.page_panel import PagePanel
-from pageturner.ui.widgets.text_panel import TextPanel
 from pageturner.ui.workspaces.base import Workspace
 
 MOVE = {"left": "right", "right": "left", "top": "down", "bottom": "up"}
@@ -110,7 +107,8 @@ class CaptureWorkspace(Workspace):
         self.split.addWidget(lf)
 
         # ---------------- last page (the same photo panel as Review)
-        self.page = PagePanel(ctl, main, "Last page", aspect=True, interactive=False, text_checks=False)
+        self.page = PagePanel(ctl, main, "Last page", aspect=True, interactive=False, text_checks=True, one_line=True)
+        self.page.banner = True
         self.page.box.set_ratio(ratio)
         self.check = Checklist()
         self.check.fix.connect(self._fix)
@@ -121,126 +119,77 @@ class CaptureWorkspace(Workspace):
         self.page.setMinimumWidth(300)
         self.split.addWidget(self.page)
 
-        # ---------------- side column: page text + activity
-        self.side = QSplitter(Qt.Orientation.Vertical)
-        self.side.setHandleWidth(10)
-        self.side.setChildrenCollapsible(False)
-        tw = QFrame()
-        tw.setObjectName("panel")
-        tl = QVBoxLayout(tw)
-        tl.setContentsMargins(12, 8, 12, 8)
-        th = QHBoxLayout()
-        t = QLabel("Page text")
-        t.setObjectName("panelTitle")
-        t.setMinimumHeight(30)                 # level with the headings that have buttons beside them
-        th.addWidget(t, 1)
-        hb, mb = theme.HIT_HL, theme.MAYBE_HL
-        th.addWidget(info_icon("The words read from the selected page.<br>The coloured pills are the word-list terms found, with how "
-                               "many times. <b>Click a pill</b> to go to the next place it was found (it is outlined on the photo too).<br>"
-                               f"<span style='background:{hb[0]}; color:{hb[1]}'>&nbsp;found&nbsp;</span> &nbsp;"
-                               f"<span style='background:{mb[0]}; color:{mb[1]}'>&nbsp;maybe&nbsp;</span>"))
-        tl.addLayout(th)
-        self.text = TextPanel(ctl, stats=True)
-        self.finder = FindPopup(ctl, lambda: (ctl.eng.prefix, ctl.sel), self)
-        self.page.find = self.finder.find
-        self.finder.find.go_to.connect(ctl.select)
-        self.finder.find.changed.connect(self._found)
-        self.find_btn = icon_button("search", "Find a word in the text of this piece (Ctrl+F)", self.open_find)
-        th.addWidget(self.find_btn)
-        th.addWidget(self.text.more_menu(("cite", "Copy a citation", main.copy_citation), ("tag", "Notes and tags\u2026", self._open_notes),
-                                         always=(("star", "Word list\u2026", main.open_lists),)))
-        self.text.set_title(t)
-        self.text.hit_focused.connect(self.page.set_focus)
-        self.page.join(self.text)
-        self.text.edit_elsewhere = lambda reader, line: (self.page.open_dialog(), main.page_dlg and main.page_dlg.text.edit(reader, line))
-        tl.addWidget(self.text, 1)
-        aw = QFrame()
-        aw.setObjectName("panel")
-        al = QVBoxLayout(aw)
+        # ---------------- the pages so far, the newest at the bottom
+        col = QWidget()
+        cl = QVBoxLayout(col)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(6)
+        chips = QHBoxLayout()
+        chips.setSpacing(4)
+        self.chips = {}
+        for kind, tip in (("problem", "Pages that need to be taken again."), ("check", "Pages worth a quick look (blurry, maybe a duplicate, text hard to read)."),
+                          ("hit", "Pages with a word from your word list.")):
+            chip = QPushButton()
+            chip.setObjectName("count")
+            chip.setToolTip(f"{tip} Press to go to the next one.")
+            chip.clicked.connect(lambda _c=False, kind=kind: ctl.next_issue(kind))
+            chips.addWidget(chip, 1)
+            self.chips[kind] = chip
+        cl.addLayout(chips)
+        self.strip = Filmstrip(ctl, main.thumbs, size=145)
+        self.strip.page_clicked.connect(ctl.select)
+        cl.addWidget(self.strip, 1)
+        self.reading = ReadingChoice(ctl)
+        self.reading.get_deep.connect(lambda: main.open_settings("Reading the text"))
+        ctl.models_changed.connect(lambda _e: self.reading.look())
+        ctl.deep_queue.connect(lambda *_: self.reading.refresh())
+        cl.addWidget(self.reading)
+        col.setMinimumWidth(318)                     # two pages beside each other
+        self.split.addWidget(col)
+        self.split.setStretchFactor(0, 1)
+        self.split.setStretchFactor(1, 1)
+        self.split.setStretchFactor(2, 0)            # what room there is, is for the photos
+        sizes = ctl.cfg.get("capture_split") or []
+        self.split.setSizes(sizes if len(sizes) == 3 else [500, 500, 318])
+        self.split.splitterMoved.connect(lambda *_: ctl.cfg.__setitem__("capture_split", self.split.sizes()))
+        # ---------------- action bar
+        self.actions = ActionBar(ctl)
+        self.actions.focus_book.connect(main.focus_book)
+        self.actions.add_photos.connect(main._add_photos)
+        self.actions.adjust_crop.connect(lambda: main.open_review(crop=True))
+        self.actions.finished.connect(main.finished)
+
+        # ---------------- all messages, only if you ask for them
+        self.log_panel = QFrame()
+        self.log_panel.setObjectName("panel")
+        al = QVBoxLayout(self.log_panel)
         al.setContentsMargins(12, 8, 12, 8)
         self.log = ActivityLog()
         self.log.open_piece = lambda: ctl.eng.prefix
         self.log.page_clicked.connect(ctl.select)
         self.log.other_page_clicked.connect(lambda prefix, n: main.open_page([(prefix, n)], 0))
         al.addWidget(self.log)
-        self.text.stack.setMinimumHeight(40)
-        for w in (tw, aw):
-            w.setMinimumHeight(96)               # either can be made nearly as tall as the window
-            self.side.addWidget(w)
-        self.side.setMinimumWidth(240)
-        self.split.addWidget(self.side)
-        self.split.setStretchFactor(0, 4)
-        self.split.setStretchFactor(1, 4)
-        self.split.setStretchFactor(2, 3)
-        cs, ss = ctl.cfg.get("capture_split") or [], ctl.cfg.get("side_split") or []
-        self.split.setSizes(cs if len(cs) == 3 else [500, 500, 330])
-        self.side.setSizes(ss if len(ss) == 2 else [300, 300])
-        self.split.splitterMoved.connect(lambda *_: ctl.cfg.__setitem__("capture_split", self.split.sizes()))
-        self.side.splitterMoved.connect(lambda *_: ctl.cfg.__setitem__("side_split", self.side.sizes()))
-        root.addWidget(self.split, 1)
+        self.log_panel.setMinimumHeight(110)
+        self.halves = QSplitter(Qt.Orientation.Vertical)
+        self.halves.setHandleWidth(10)
+        self.halves.setChildrenCollapsible(False)
+        self.halves.addWidget(self.split)
+        self.halves.addWidget(self.log_panel)
+        self.halves.setStretchFactor(0, 1)
+        self.halves.setStretchFactor(1, 0)
+        self.halves.setSizes([500, 170])
+        root.addWidget(self.halves, 1)
 
-        # ---------------- action bar
-        self.actions = ActionBar(ctl)
-        self.actions.focus_book.connect(main.focus_book)
-        self.actions.add_photos.connect(main._add_photos)
-        self.actions.adjust_crop.connect(lambda: main.open_review(crop=True))
-        root.addWidget(self.actions)
-
-        # ---------------- page strip
-        strip = QHBoxLayout()
-        self.strip = Filmstrip(ctl, main.thumbs)
-        self.strip.page_clicked.connect(ctl.select)
-        strip.addWidget(self.strip, 1)
-        right = QVBoxLayout()
-        right.setSpacing(6)
+        # ---------------- the buttons, and beside them what happened last
+        low = QHBoxLayout()
+        low.setSpacing(8)
+        low.addWidget(self.actions)
+        self.line = ActivityLine()
+        self.line.pressed.connect(lambda: self.show_messages(not self.ctl.cfg.get("show_activity")))
+        low.addWidget(self.line, 1)
+        root.addLayout(low)
         self._count_t = QTimer(self, singleShot=True, interval=60, timeout=self._counts)      # once for a batch of pages
-        # how far the two readers have got (the deep read only works while the fast reader is idle)
-        self.fast_bar = QueueBar("The fast reader reads each page within seconds of it being saved.\n"
-                                 "The time left is a rough estimate.")
-        self.deep_bar = QueueBar("The deep read (better at handwriting) re-reads the hard parts of each page in the "
-                                 "background, while the fast reader is idle.\nAnything new it finds pops up. "
-                                 "The time left is a rough estimate.")
-        self.deep_tip = self.deep_bar.toolTip()
-        # each reader has its on/off switch beside its progress bar
-        self.fast_switch = Switch("<b>Text reading</b><br>On: each page is read within seconds of it being saved, for "
-                                  "searching and word-list matches.<br>Off: pages are not read.")
-        self.deep_switch = Switch("<b>Deep read</b><br>On: the hard parts of each page (handwriting, form entries) are "
-                                  "read again, slowly, in the background.<br>Turning it on turns text reading on too.")
-        self.deep_switch_tip = self.deep_switch.toolTip()
-        self._deep_there()
-        ctl.models_changed.connect(lambda _e: (self._deep_there(), self._bars()))
-        self._deep_wanted = ctl.text_level() == "deep"      # comes back when text reading is switched on again
-        self.fast_switch.clicked.connect(self._switch_fast)
-        self.deep_switch.clicked.connect(self._switch_deep)
-        for bar, switch in ((self.fast_bar, self.fast_switch), (self.deep_bar, self.deep_switch)):
-            bar.setMinimumWidth(230)
-            row = QHBoxLayout()
-            row.addWidget(bar, 1)
-            row.addWidget(switch)
-            right.addLayout(row)
-        ctl.deep_queue.connect(lambda *_: self._bars())
-        chips = QHBoxLayout()
-        self.red_chip = QPushButton()
-        self.red_chip.setObjectName("count")
-        self.red_chip.setToolTip("Pages that need to be taken again. Click to go to the next one.")
-        self.red_chip.clicked.connect(lambda: ctl.next_issue("problem"))
-        self.amber_chip = QPushButton()
-        self.amber_chip.setObjectName("count")
-        self.amber_chip.setToolTip("Pages worth a quick look (blurry, maybe a duplicate, text hard to read). "
-                                   "Click to go to the next one.")
-        self.amber_chip.clicked.connect(lambda: ctl.next_issue("check"))
-        chips.addWidget(self.red_chip)
-        chips.addWidget(self.amber_chip)
-        right.addLayout(chips)
-        self.done_btn = QPushButton("I've finished")
-        self.done_btn.setIcon(icons.icon("keep", "white", 18))
-        self.done_btn.setObjectName("good")
-        self.done_btn.setToolTip("Before you leave: are all photos saved, and does any page have to be taken again? You can make a PDF there too.")
-        self.done_btn.clicked.connect(main.finished)
-        right.addWidget(self.done_btn)
-        right.addStretch()
-        strip.addLayout(right)
-        root.addLayout(strip)
+        self.show_messages(bool(ctl.cfg.get("show_activity")))
 
         # ---------------- signals
         ctl.live.connect(self._live)
@@ -252,6 +201,8 @@ class CaptureWorkspace(Workspace):
         ctl.page_removed.connect(lambda _n: self._counts())
         ctl.pages_changed.connect(lambda: (self._counts(), self._show_page(ctl.sel)))
         ctl.log.connect(self.log.add)
+        ctl.log.connect(self.line.add)
+        ctl.notice.connect(self.line.stay)
         ctl.step.connect(self._step)
         ctl.selected.connect(self.actions.refresh)
         ctl.page_updated.connect(self.actions.refresh)
@@ -261,6 +212,10 @@ class CaptureWorkspace(Workspace):
         ctl.ocr_queue.connect(lambda *_: self._live_line())
         self._counts()
         self._checklist()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.actions.fit(self.width() - 24 - 8 - self.line.minimumWidth())
 
     # ------------------------------------------------------------ live
     def _rotate_view(self):
@@ -422,98 +377,34 @@ class CaptureWorkspace(Workspace):
             self.page.body.setCurrentWidget(self.check if not self.ctl.pages else self.page.box)
             self.page.show_page(0)
             self.page.title.setText("Last page")
-            self.text.show_page(0)
             return
         self.page.body.setCurrentWidget(self.page.box)
         last = n == max(self.ctl.pages)
         self.page.title.setText(f"Last page \u00b7 {n}" if last else f"Page {n}")
         self.page.show_page(n, keep_focus=True)
-        self.text.show_page(n)
-        self.finder.find.page_changed()
-        self._found()
 
-    def _found(self):
-        self.page.redraw()
-        self.text.set_search(self.finder.find.spans(self.ctl.eng.prefix, self.ctl.sel))
-
-    def open_find(self):
-        self.finder.open_under(self.find_btn)
-
-    def _open_notes(self):
-        self.page.open_dialog()
-        if self.main.page_dlg:
-            self.main.page_dlg.tabs.setCurrentIndex(1)
+    def show_messages(self, on=True):
+        """The list of everything that has happened: not there to begin with, as the photos need the room."""
+        if bool(self.ctl.cfg.get("show_activity")) != on:
+            self.ctl.set_option("show_activity", on)
+        self.line.all.setChecked(on)
+        self.log_panel.setVisible(on)
+        if on:
+            QTimer.singleShot(0, self.log, self.log.list.scrollToBottom)
 
     # ------------------------------------------------------------ counts, steps, checklist
-    def _deep_there(self):
-        """Whether the deep reader is installed: it can be downloaded while PageTurner is running."""
-        self.deep_installed = deep_read.engine_paths(self.ctl.cfg) is not None
-        self.deep_switch.setEnabled(self.deep_installed)
-        self.deep_switch.setToolTip(self.deep_switch_tip + ("" if self.deep_installed else "<br><br><b>Not installed.</b> Download it in Settings, Reading the text "
-                                                            f"({deep_read.MODELS[deep_read.chosen_model(self.ctl.cfg)]['mb'] / 1000:.1f} GB)."))
-
-    def _switch_fast(self, on):
-        if not on:
-            self._deep_wanted = self.ctl.text_level() == "deep"
-        self.ctl.set_text_level(("deep" if (self._deep_wanted or self.ctl.cfg.get("deep_read")) and self.deep_installed else "light") if on else "off")
-        self._bars()
-
-    def _switch_deep(self, on):
-        self._deep_wanted = on
-        if on:
-            self.ctl.set_text_level("deep")                  # needs the fast reader too
-        else:
-            self.ctl.set_deep(False)
-        self._bars()
-
-    def _bars(self):
-        level = self.ctl.text_level()
-        self.fast_switch.setChecked(level != "off")
-        self.deep_switch.setChecked(bool(self.ctl.cfg.get("deep_read", True)) and self.deep_installed)
-        b = self.ctl.backlog()
-        n, read, done = b["pages"], b["read"], b["deep_done"]
-        self.deep_bar.setToolTip(self.deep_tip)
-        if n and not self.ctl.hub.is_loaded(self.ctl.eng.prefix):
-            self.fast_bar.show_progress(0, 0, "Text read: loading\u2026", "off")
-            self.deep_bar.show_progress(0, 0, "Deep read: loading\u2026", "off")
-            return
-        if level == "off":                                # turned off: yellow, so it is not missed
-            self.fast_bar.show_progress(0, 0, "Text read: off" + (f" ({read}/{n})" if n else ""), "disabled")
-        elif not n:
-            self.fast_bar.show_progress(0, 0, "Text read: no pages yet", "off")
-        elif b["fast_wait"] or read < n:
-            self.fast_bar.show_progress(read, n, f"Text read: {read}/{n}" + (f" {eta_short(b['fast_eta'])}" if b["fast_wait"] else ""), "idle")
-        else:
-            self.fast_bar.show_progress(n, n, f"Text read: {n}/{n} \u2713", "ok")
-        state = b["deep_state"]
-        if state:
-            self.deep_bar.show_progress(0, 0, f"Deep read: {state}", "disabled" if state == "off" else "off")
-        elif not n:
-            self.deep_bar.show_progress(0, 0, "Deep read: no pages yet", "off")
-        elif b["deep_areas"] or done < read or read < n:
-            areas = b["deep_areas"]
-            self.deep_bar.show_progress(done, n, f"Deep read: {done}/{n}" + (f" {eta_short(b['deep_eta'])}" if areas else ""), "idle")
-            self.deep_bar.setToolTip(self.deep_tip + f"\n\n{areas} hard area{'s' if areas != 1 else ''} still to read.")
-        else:
-            self.deep_bar.show_progress(n, n, f"Deep read: {n}/{n} \u2713", "ok")
-            now = self.ctl.deep.current
-            if b["deep_other"] and now:                   # done here, and carrying on elsewhere
-                self.deep_bar.setToolTip(self.deep_tip + f"\n\nThis piece is done. Reading {now[0]} page {now[1]}.")
-
     def _counts(self):
         red, amber = self.ctl.issues()
-        self._bars()
-        for chip, items, level, word, icon, shadow in ((self.red_chip, red, "problem", "to retake", "cancel", "#55150b"),
-                                                 (self.amber_chip, amber, "check", "to check", "warn", "#8a3d12")):
+        hits = [n for n, p in self.ctl.pages.items() if p["ocr_status"] == "HIT"]
+        self.reading.refresh()
+        for level, items, word, icon, shadow in (("problem", red, "to retake", "cancel", "#55150b"), ("check", amber, "to check", "warn", "#8a3d12"),
+                                                 ("hit", hits, "match" if len(hits) == 1 else "matches", "star", "#003a21")):
+            chip = self.chips[level]
             chip.setText(f"{len(items)} {word}")
-            chip.setIcon(icons.icon(icon, theme.on(level), 18))
+            chip.setIcon(icons.icon(icon, theme.on(level), 16))
             chip.setEnabled(bool(items))         # always shown (no shifting); grey at 0
-            if items:
-                chip.setStyleSheet(f"QPushButton#count {{ color: {theme.on(level)}; background: {theme.LEVELS[level][0]};"
-                                   f" border: none; border-bottom: 3px solid {shadow}; }}")
-            else:
-                chip.setStyleSheet("")
-        self.done_btn.setEnabled(bool(self.ctl.pages))
+            chip.setStyleSheet("QPushButton#count { padding: 6px 4px; }" + (
+                f"QPushButton#count {{ color: {theme.on(level)}; background: {theme.LEVELS[level][0]}; border: none; border-bottom: 3px solid {shadow}; }}" if items else ""))
         if not self.ctl.pages:
             self._show_page(0)
 

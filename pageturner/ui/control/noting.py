@@ -47,7 +47,7 @@ class Noting:
             self.notes_waiting.pop(key, None)
         else:
             if not self.notes_waiting:
-                self._log(f"Your notes on {prefix} page {n} could not be saved yet ({why}). They are kept, and PageTurner goes on trying.", "problem")
+                self._log(f"Your notes on {prefix} page {n} could not be saved yet ({why}). They are kept, and PageTurner goes on trying.", "problem", stay=True)
             self.notes_waiting[key] = (n, changes)
             self._notes_retry.start()
         return ok

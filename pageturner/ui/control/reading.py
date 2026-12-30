@@ -114,7 +114,7 @@ class Reading:
 
     def _on_ocr(self, token, res, err):                         # OCR reader thread
         if token == "__restarted__":
-            self.ev.put({"type": "info", "text": err, "level": "problem" if self.svc.broken else "check"})
+            self.ev.put({"type": "info", "text": err, "level": "problem" if self.svc.broken else "check", "stay": self.svc.broken})
             if not self.svc.broken and self.cfg.get("auto_ocr", True):
                 threading.Timer(5.0, self.ocr_backlog, kwargs={"quiet": True}).start()   # pick up anything missed
             return
@@ -259,9 +259,9 @@ class Reading:
         self.cfg["auto_ocr"] = level != "off"
         self.cfg["deep_read"] = level == "deep"
         save_cfg(self.cfg)
-        self._log({"off": "Text reading is off: pages are not read.",
-                   "light": "Light text reading: each page is read by the fast reader.",
-                   "deep": "Deep text reading: the fast reader, then the deep read for the hard parts."}[level])
+        self._log({"off": "Reading is off: pages are not read.",
+                   "light": "Quick reading: each page is read as it is saved.",
+                   "deep": "Deep reading: each page is read as it is saved, and then the hard parts again."}[level])
         if level == "off" or (level == "light" and was == "deep"):
             self.deep.cancel_all()                           # nothing more for the deep read to do
             self.deep_tried.clear()

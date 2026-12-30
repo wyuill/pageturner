@@ -171,7 +171,7 @@ class Words:
         if uid and {k: v for k, v in after.items() if v} == before:
             return True                                      # nothing has changed
         if not uid or not self.notes.set_text_fixes(prefix, uid, after):
-            self._log(f"Page {n}: your corrections were NOT saved, as its files cannot be read just now. Try again in a moment.", "problem")
+            self._log(f"Page {n}: your corrections were NOT saved, as its files cannot be read just now. Try again in a moment.", "problem", stay=True)
             return False
         pg = self.hub.correct(prefix, n, uid)
         if prefix == self.eng.prefix and n in self.pages:

@@ -1,11 +1,11 @@
 """The search box for the page text: "3 of 7", previous / next, and in its "..." menu similar spellings or exact, this page or the
-whole piece. FindPopup is the same box, called up by a button where there is no room for it (Capture)."""
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
+whole piece."""
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QActionGroup
-from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
 from pageturner.settings import save_cfg
-from pageturner.ui import icons, theme
+from pageturner.ui import icons
 from pageturner.ui.widgets.common import icon_button, more_button, small
 
 
@@ -174,24 +174,3 @@ class FindBar(QWidget):
             if (h["prefix"], h["n"]) == (prefix, n) and h["source"] != "note":
                 out.setdefault((h["source"], h["line"]), []).append((h["a"], h["b"], i == self.i))
         return out
-
-
-class FindPopup(QFrame):
-    """The search box, opened under a button. A click beside it or Esc closes it; what was found stays marked until the box is emptied."""
-
-    def __init__(self, ctl, current, parent):
-        super().__init__(parent, Qt.WindowType.Popup)
-        self.setObjectName("findPopup")
-        self.setStyleSheet(f"QFrame#findPopup {{ background: {theme.PANEL}; border: 2px solid {theme.TEXT}; }}")
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 10, 10, 10)
-        self.find = FindBar(ctl, current)
-        lay.addWidget(self.find)
-        self.setFixedWidth(440)
-
-    def open_under(self, button):
-        """Level with the right side of the button, as it is at the right of the window."""
-        self.adjustSize()
-        self.move(button.mapToGlobal(QPoint(button.width() - self.width(), button.height() + 4)))
-        self.show()
-        self.find.focus()

@@ -18,7 +18,7 @@ from pageturner.deep_read import in_place
 from pageturner.results import all_hits, as_read, corrected, only_fast
 from pageturner.search import in_order, page_text, place_of, same_lines, span_box
 from pageturner.ui import icons, theme
-from pageturner.ui.widgets.common import Corner, badge, eta_text, more_button
+from pageturner.ui.widgets.common import Corner, badge, eta_text
 from pageturner.ui.widgets.flow import FlowLayout
 from pageturner.ui.widgets.image_view import rot_box
 from pageturner.ui.widgets.text_editor import TextEditor
@@ -137,7 +137,6 @@ class TextPanel(QWidget):
         self.stack.addWidget(self.browser)
         self.stack.addWidget(self.editor)
         lay.addWidget(self.stack, 1)
-        self.edit_elsewhere = None       # fn(reader, line): correct in a bigger window, where this panel is too small to type in
         self.show_left_out = False       # the lines the deep read seemed to make up are listed only when asked for
         self.words_lbl = QLabel()        # words highlighted while working, with remove / save links
         self.words_lbl.setTextFormat(Qt.TextFormat.RichText)
@@ -177,10 +176,6 @@ class TextPanel(QWidget):
 
     def edit(self, reader="ocr", line=0):
         """Correct the page shown, starting at a line."""
-        if self.edit_elsewhere:
-            self._edit_state()
-            self.edit_elsewhere(reader, line)
-            return
         if self.key and self.editor.start(*self.key, reader, line):
             self.stack.setCurrentWidget(self.editor)
             self.editing_changed.emit(True)
@@ -370,20 +365,8 @@ class TextPanel(QWidget):
         pg = self.ctl.hub.get(*self.key) if self.key else None
         if pg:
             QApplication.clipboard().setText(plain_text(pg))
-            b = self.copy_btn if hasattr(self, "copy_btn") else self.more_btn
+            b = self.copy_btn
             QToolTip.showText(b.mapToGlobal(b.rect().bottomLeft()), "Copied the text of this page", b)
-
-    def more_menu(self, *others, always=()):
-        """The same in one "..." button, for a narrow panel. others: (icon, words, what it does); always: those that need no text."""
-        b, m = more_button("Correct or copy the text, cite the page, write a note, or choose the word list")
-        self.needs_text = [m.addAction(icons.icon(icon), words, fn) for icon, words, fn in (
-            ("edit", "Correct the text\u2026", self.toggle_edit), ("copy", "Copy the text", self.copy), *others)]
-        for a in self.needs_text:
-            a.setEnabled(False)
-        for icon, words, fn in always:
-            m.addAction(icons.icon(icon), words, fn)
-        self.more_btn = b
-        return b
 
     # ------------------------------------------------------------ search and words
     def set_search(self, spans):
@@ -529,8 +512,6 @@ class TextPanel(QWidget):
         state = self.ctl.page(n) if prefix == self.ctl.eng.prefix else None
         pg = self.ctl.hub.get(prefix, n) if n else None
         self.hits, self.groups = [], []
-        for a in getattr(self, "needs_text", ()):
-            a.setEnabled(bool(pg))
         if hasattr(self, "copy_btn"):
             self.copy_btn.setEnabled(bool(pg))
         if hasattr(self, "edit_btn"):

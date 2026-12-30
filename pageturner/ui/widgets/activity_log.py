@@ -1,4 +1,5 @@
-"""Activity list: each event with a coloured icon badge above its time, and a tinted row for anything that matters.
+"""Activity: what happened last (ActivityLine), and the list of everything (ActivityLog), which is only shown if you ask for it.
+The list: each event with a coloured icon badge above its time, and a tinted row for anything that matters.
 Up to two lines of text show; click an entry to see all of it (and to show the page it names).
 Filters: All / Needs check / Text."""
 import html
@@ -8,16 +9,18 @@ import time
 from PySide6.QtCore import QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
-                               QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
+                               QSizePolicy, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from pageturner.pages import page_no
 from pageturner.ui import icons, theme
+from pageturner.ui.widgets.common import small
 
 LEVEL_ROLE = Qt.ItemDataRole.UserRole
 TIME_ROLE = Qt.ItemDataRole.UserRole + 1
 PAGE_ROLE = Qt.ItemDataRole.UserRole + 2
 OPEN_ROLE = Qt.ItemDataRole.UserRole + 3
 PIECE_ROLE = Qt.ItemDataRole.UserRole + 4      # the piece an entry is about
+CLOCK = re.compile(r"^(\d\d:\d\d)(:\d\d)?\s+")           # engine messages carry their own time
 OTHER_PIECE = re.compile(r"^In (\S+), page (\d+(?:_[12])?)\b")
 LINES = 2                     # lines of text shown before an entry is clicked open
 GLYPH = {"problem": "error", "check": "warn", "maybe": "", "ok": "done", "hit": "star", "info": "info"}
@@ -135,6 +138,77 @@ class RowDelegate(QStyledItemDelegate):
         p.restore()
 
 
+class ActivityLine(QWidget):
+    """What happened last, in two lines. A warning that is not about a page (the backup failed, the phone is nearly full) stays until you have
+    pressed OK: nothing else on the screen says it."""
+    pressed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.last, self.stays = [], []
+        self.setObjectName("activity")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setMinimumWidth(270)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 4, 8, 4)
+        self.says = QLabel()
+        self.says.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        self.says.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.says.mouseReleaseEvent = lambda _e: self.pressed.emit()      # to read what does not fit
+        self.all = small(QPushButton("All messages"), 10)
+        self.all.setCheckable(True)
+        self.all.setToolTip("Show or hide the list of everything that has happened")
+        self.all.clicked.connect(lambda _on: self.pressed.emit())
+        self.ok = small(QPushButton("OK"), 14)
+        self.ok.setToolTip("I have seen this. It can still be found under All messages.")
+        self.ok.clicked.connect(self.seen)
+        side = QVBoxLayout()
+        side.setSpacing(4)
+        side.addStretch()
+        side.addWidget(self.ok)
+        side.addWidget(self.all)
+        side.addStretch()
+        lay.addWidget(self.says, 1)
+        lay.addLayout(side)
+        self._show()
+
+    def add(self, text, level="info"):
+        self.last = [(CLOCK.sub("", text), level), *self.last[:1]]
+        self._show()
+
+    def stay(self, text, level):
+        text = CLOCK.sub("", text)
+        if (text, level) not in self.stays:
+            self.stays.append((text, level))
+        self._show()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._show()
+
+    def seen(self):
+        self.stays.clear()
+        self._show()
+
+    def _show(self):
+        self.ok.setVisible(bool(self.stays))
+        more, shown = len(self.stays) - 1, self.stays[-1:] or self.last
+        fm, room = self.says.fontMetrics(), max(self.width() - 60 - self.all.sizeHint().width(), 80)
+        out, left = [], LINES
+        for i, (text, level) in enumerate(shown):
+            if left < 1:
+                break
+            lines = wrap(fm, text + (f" (and {more} more)" if more > 0 else ""), room, left)
+            left -= len(lines)
+            colour = theme.level_color(level) if level not in ("info", "idle", "maybe") else theme.MUTED
+            mark = theme.LEVELS.get(level, theme.LEVELS["info"])[2]
+            out.append(f"<tr><td style='color:{colour}; font-weight:700; padding-right:7px'>{mark}</td>"
+                       f"<td style='color:{theme.MUTED if i else theme.TEXT}'>{'<br>'.join(html.escape(x) for x in lines)}</td></tr>")       # the one before it is grey
+        self.says.setText("<table cellspacing='0' cellpadding='0'>" + "".join(out) + "</table>")
+        self.says.setToolTip(html.escape(shown[0][0]) if shown else "")
+        self.setStyleSheet(f"QWidget#activity {{ background: {theme.level_tint(shown[0][1]) if self.stays else theme.PANEL2}; }}")
+
+
 class ActivityLog(QWidget):
     FILTERS = (("All", None), ("Needs check", ("problem", "check")), ("Text", ("hit", "maybe")))
     page_clicked = Signal(object)
@@ -180,7 +254,7 @@ class ActivityLog(QWidget):
         self.open_piece = lambda: ""
 
     def add(self, text, level="info"):
-        stamp = re.match(r"^(\d\d:\d\d)(:\d\d)?\s+", text)      # engine messages carry their own time
+        stamp = CLOCK.match(text)
         if stamp:
             text = text[stamp.end():]
         it = QListWidgetItem(text)

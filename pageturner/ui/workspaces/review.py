@@ -161,7 +161,7 @@ class ReviewWorkspace(Workspace):
             sl.addWidget(b)
         self.keep_sel.setToolTip("Clear the warnings on all the selected pages (Ctrl or Shift + click to select)")
         gl.addLayout(sl)
-        self.grid = Filmstrip(ctl, main.thumbs, grid=True)
+        self.grid = Filmstrip(ctl, main.thumbs, several=True)
         self.grid.page_clicked.connect(ctl.select)
         self.fgroup.idClicked.connect(lambda i: self.grid.model_.set_filter(self.fgroup.button(i).property("key")))
         self.grid.setMinimumHeight(0)          # so that the text can have nearly all of the height

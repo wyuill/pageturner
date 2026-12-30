@@ -189,7 +189,7 @@ class SettingsDialog(QDialog):
         now.setToolTip("Copy every page that is not in the backup yet, or has another number there")
         now.setAutoDefault(False)
         now.setEnabled(bool(c.get("backup_dir")))              # the one that is saved, not what is being typed
-        now.clicked.connect(lambda: (ctl.sync_backup(), now.setEnabled(False), now.setText("Copying\u2026 see Activity")))
+        now.clicked.connect(lambda: (ctl.sync_backup(), now.setEnabled(False), now.setText("Copying\u2026")))
         row.layout().addWidget(now)
         s.add("Backup copy in", row, "Optional: a second copy of every page, e.g. on a USB drive. Leave empty for none.")
         check(s, "auto_crop", "Flatten and crop each photo to the page edges",
@@ -226,7 +226,7 @@ class SettingsDialog(QDialog):
         sh.setCurrentIndex(0 if c.get("shutter") != "tap" else 1)
         add(s, "shutter", "Take photos by", sh, "How PageTurner presses the shutter on the phone. To try another choice, save it first.")
         test = QPushButton("Try the shutter")
-        test.setToolTip("Take one photo on the phone, to see that it works. What happened is in Activity on the Take photos screen.")
+        test.setToolTip("Take one photo on the phone, to see that it works. What happened is at the bottom right of the Take photos screen.")
         test.setAutoDefault(False)
         test.clicked.connect(ctl.test_shutter)
         s.lay.addWidget(test, 0, Qt.AlignmentFlag.AlignLeft)

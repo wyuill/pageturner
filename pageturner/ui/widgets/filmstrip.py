@@ -1,4 +1,4 @@
-"""Strip (or grid) of page thumbnails. Virtualised, so hundreds of pages stay quick; thumbnails are loaded
+"""The pages as small pictures, in rows below each other. Virtualised, so hundreds of pages stay quick; thumbnails are loaded
 off the GUI thread and cached in memory."""
 import html
 
@@ -240,30 +240,27 @@ class TileDelegate(QStyledItemDelegate):
 class Filmstrip(QListView):
     page_clicked = Signal(object)
 
-    def __init__(self, ctl, cache, grid=False, parent=None):
+    def __init__(self, ctl, cache, several=False, size=150, parent=None):
+        """several: more than one page can be selected."""
         super().__init__(parent)
         self.ctl = ctl
         self.model_ = PageModel(ctl, self)
         self.setModel(self.model_)
-        size = QSize(150, 150) if grid else QSize(132, 120)
+        size = QSize(size, size)
         self.setItemDelegate(TileDelegate(ctl, cache, size, self))
         self.setUniformItemSizes(True)
-        self.setViewMode(QListView.ViewMode.IconMode if grid else QListView.ViewMode.ListMode)
+        self.setViewMode(QListView.ViewMode.IconMode)
         self.setFlow(QListView.Flow.LeftToRight)
-        self.setWrapping(grid)
+        self.setWrapping(True)
         self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setMovement(QListView.Movement.Static)
         self.setHorizontalScrollMode(QListView.ScrollMode.ScrollPerPixel)
         self.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
-        self.setSelectionMode(QListView.SelectionMode.ExtendedSelection if grid else     # Ctrl / Shift + click
+        self.setSelectionMode(QListView.SelectionMode.ExtendedSelection if several else     # Ctrl / Shift + click
                               QListView.SelectionMode.SingleSelection)
         self.setMouseTracking(True)
         self.shown = 0                            # the page last scrolled to
-        self.own_drag = not grid                  # see touch_scroll.py
-        self._from = None                         # [mouse x, scroll position, dragging yet] while the button is down on the strip
-        if not grid:
-            self.setFixedHeight(size.height() + 16)
-            self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setStyleSheet("QListView { background: transparent; border: none; }")
         cache.ready.connect(lambda _k: self.viewport().update())
         self.clicked.connect(lambda i: self.page_clicked.emit(self.model_.rows[i.row()]))
@@ -284,38 +281,6 @@ class Filmstrip(QListView):
             p.setPen(QColor(theme.MUTED))
             msg = "Saved pages appear here" if not self.model_.filter else "No pages match"
             p.drawText(self.viewport().rect(), Qt.AlignmentFlag.AlignCenter, msg)
-
-    def wheelEvent(self, e):
-        if not self.isWrapping():                 # horizontal strip: the mouse wheel scrolls sideways
-            sb = self.horizontalScrollBar()
-            d = e.pixelDelta() if not e.pixelDelta().isNull() else e.angleDelta()       # touchpads swipe sideways too
-            sb.setValue(sb.value() - (d.x() if abs(d.x()) > abs(d.y()) else d.y()))
-            e.accept()
-            return
-        super().wheelEvent(e)
-
-    # the strip can also be dragged along with the mouse or a finger
-    def mousePressEvent(self, e):
-        self._from = [e.position().x(), self.horizontalScrollBar().value(), False] \
-            if e.button() == Qt.MouseButton.LeftButton and not self.isWrapping() else None
-        super().mousePressEvent(e)
-
-    def mouseMoveEvent(self, e):
-        if self._from and e.buttons() & Qt.MouseButton.LeftButton:
-            moved = e.position().x() - self._from[0]
-            if self._from[2] or abs(moved) > 10:
-                self._from[2] = True
-                self.horizontalScrollBar().setValue(int(self._from[1] - moved))
-            return
-        super().mouseMoveEvent(e)
-
-    def mouseReleaseEvent(self, e):
-        dragged = bool(self._from and self._from[2])
-        self._from = None
-        if dragged:                               # a drag is not a click on the page under it
-            e.accept()
-            return
-        super().mouseReleaseEvent(e)
 
     def _reset(self):
         self.shown = 0

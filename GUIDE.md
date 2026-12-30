@@ -34,7 +34,7 @@ The documents in the pictures are made up.
 2. The **page just taken**, as it was saved. Look at it now and then.
 3. This button, or R, takes the page again. **Keep** (K) says that the warning doesn't matter.
 4. All pages so far. Click one to see it; amber and red ones have a warning.
-5. How many are still to retake and to check. Click to go to the next one.
+5. How many are still to retake and to check, and have a word from your list. Click to go to the next one.
 
 ### Check photos: Look at each page closely
 

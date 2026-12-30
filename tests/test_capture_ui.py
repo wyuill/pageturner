@@ -198,7 +198,12 @@ def test_the_deep_reader_can_be_downloaded_from_settings(window, monkeypatch):
             f.write_bytes(b"x")
     monkeypatch.setattr(deep_install, "install", install)
     capture = win.workspace("Capture")
-    assert not capture.deep_switch.isEnabled()
+    asked_for = []
+    capture.reading.get_deep.disconnect()
+    capture.reading.get_deep.connect(lambda: asked_for.append(1))
+    ctl.set_text_level("light")
+    capture.reading.buttons["deep"].click()                                      # not there yet: it says how to get it, and stays Quick
+    assert asked_for and capture.reading.buttons["light"].isChecked() and ctl.text_level() == "light"
     d = SettingsDialog(ctl, win)
     assert not d.get_deep.isHidden() and "1.4 GB" in d.get_deep.text()
     d.get_deep.click()
@@ -207,7 +212,9 @@ def test_the_deep_reader_can_be_downloaded_from_settings(window, monkeypatch):
         ctl._pump()
         time.sleep(.01)
     app.processEvents()
-    assert not ctl.installing and capture.deep_installed and capture.deep_switch.isEnabled() and asked == ["glm"]
+    assert not ctl.installing and capture.reading.installed and asked == ["glm"]
+    capture.reading.buttons["deep"].click()
+    assert ctl.text_level() == "deep" and capture.reading.buttons["deep"].isChecked()
     d = SettingsDialog(ctl, win)
     assert d.get_deep.isHidden()
     d.deep_model.setCurrentIndex(d.deep_model.findData("qwen"))                  # the other one: fetched when the choice is saved

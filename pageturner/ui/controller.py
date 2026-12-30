@@ -60,6 +60,7 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
     text_changed = Signal(str, object)   # the text of a page of any piece was read or read again (prefix, page)
     selected = Signal(object)            # page shown in the "last page" / review viewer (0 = none)
     log = Signal(str, str)               # text, level
+    notice = Signal(str, str)            # the same, of a warning that has to stay until it was seen (it is in log too)
     phone = Signal(dict)                 # connected, camera, battery, temp, free_gb
     book_changed = Signal(str)
     ocr_queue = Signal(int, int)         # pending, word-list terms
@@ -408,7 +409,7 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
                     changed = bool(self._event(e)) or changed
                 except Exception as ex:
                     logging.getLogger("pageturner").exception("handling %s", e["type"])
-                    self._log(f"Something went wrong ({type(ex).__name__}: {ex}). The details are in the log: see Help, If something goes wrong.", "problem")
+                    self._log(f"Something went wrong ({type(ex).__name__}: {ex}). The details are in the log: see Help, If something goes wrong.", "problem", stay=True)
         self._matched_again(again)
         if live_ev is not None:
             img = live_ev["img"]
@@ -431,6 +432,8 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
             self.motion.emit(e["value"])
         elif t == "info":
             self.log.emit(e["text"], e.get("level", "info"))
+            if e.get("stay"):
+                self.notice.emit(e["text"], e["level"])
         elif t == "prefix":
             self._load_pages()
             if self.cfg.get("auto_ocr", True) and not self.hub.loading and any(
@@ -463,7 +466,7 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
             self.exporting = False
             self.busy.emit("", 0, 0)
             if e.get("error"):
-                self._log(f"Export failed: {e['error']}", "problem")
+                self._log(f"Export failed: {e['error']}", "problem", stay=True)
             else:
                 self._log(f"Export complete: {', '.join(Path(p).name for p in e['pdfs'])} and the summary.", "ok")
                 self.toast.emit("PDF exported", lambda d=e["dir"]: os.startfile(d) if hasattr(os, "startfile") else None)
@@ -547,8 +550,8 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
             os.startfile(str(d))
 
     # ------------------------------------------------------------------ misc
-    def _log(self, text, level="info"):
-        self.eng.info(text, level)
+    def _log(self, text, level="info", stay=False):
+        self.eng.info(text, level, **({"stay": True} if stay else {}))
 
     def _chime(self, kind):
         if not self.cfg.get("audio_cues", False):

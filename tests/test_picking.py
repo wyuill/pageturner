@@ -110,7 +110,7 @@ def test_dragging_over_words_on_the_photo_selects_them(review):
     assert r.text.selected_word() == "Wxyz to"
 
 
-def test_the_big_view_and_capture(review):
+def test_the_big_view(review):
     app, ctl, win, r = review
     win.open_page([("BOOK", 1), ("BOOK", 2)], 0)
     d = win.page_dlg
@@ -122,18 +122,6 @@ def test_the_big_view_and_capture(review):
     d.step(1)
     assert not pick(d.view) and not d.text.picks()
     d.close()
-    win.show_workspace(0)
-    c = win.workspace("Capture")
-    ctl.select(1)
-    app.processEvents()
-    choose(c.text, "guns")
-    assert len(pick(c.page.view)) == 1
-    opened = []
-    c.page.view.clicked.connect(lambda: opened.append(1))
-    c.page.view._press = c.page.view._pick = None
-    QTest.mouseClick(c.page.view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot(c.page.view, .3, .115))
-    assert opened and c.text.selected_word() == "guns"                    # there a click still opens the page
-    win.page_dlg.close()
 
 
 def both_read(ctl, r):

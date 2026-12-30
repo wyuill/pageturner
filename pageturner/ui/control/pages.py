@@ -287,7 +287,8 @@ class Pages:
 
     def next_issue(self, kind=None):
         red, amber = self.issues()
-        pool = red if kind == "problem" else amber if kind == "check" else sorted(red + amber)
+        found = sorted(n for n, p in self.pages.items() if p["ocr_status"] == "HIT")
+        pool = {"problem": red, "check": amber, "hit": found}.get(kind) if kind else sorted(red + amber)
         if not pool:
             self._log("No pages need attention.", "ok")
             return

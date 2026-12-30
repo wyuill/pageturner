@@ -62,7 +62,7 @@ APP = (
       "The <b>page just taken</b>, as it was saved. Look at it now and then.",
       "This button, or R, takes the page again. <b>Keep</b> (K) says that the warning doesn't matter.",
       "All pages so far. Click one to see it; amber and red ones have a warning.",
-      "How many are still to retake and to check. Click to go to the next one.")),
+      "How many are still to retake and to check, and have a word from your list. Click to go to the next one.")),
     ("Check photos", "app-3-review.png", "Look at each page closely",
      ("Go from page to page with the arrows, or the arrow keys.",
       "Scroll to zoom in. Words on your word list are marked. Double-click a spot to look closer.",

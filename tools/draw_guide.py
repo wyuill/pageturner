@@ -172,7 +172,7 @@ def main():
     ctl.select(len(photos))
     camera(3)
     ctl._emit_step(force=True)
-    save("app-2-follow.png", win, [(win.banner.text, "end"), (cap.page.view, "in"), (bar.primary, "top"), (cap.strip, "in"), (cap.red_chip, "left")])
+    save("app-2-follow.png", win, [(win.banner.text, "end"), (cap.page.view, "in"), (bar.primary, "top"), (cap.strip, "in"), (cap.chips["problem"], "left")])
 
     win.show_workspace(1)
     ctl.select(1)

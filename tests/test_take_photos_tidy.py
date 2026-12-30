@@ -1,0 +1,82 @@
+"""Take photos with less on it: the line with what happened last, the coloured buttons, and what is only there if you ask."""
+
+
+def test_a_warning_that_nothing_else_says_stays_until_it_was_seen(window):
+    _app, ctl, win = window
+    line = win.workspace("Capture").line
+
+    def said():
+        ctl._pump()
+        return line.says.toolTip()                                        # all of it: the line itself may be too short
+    ctl.eng.info("Page 3 saved.", "ok")
+    assert "Page 3 saved." in said() and line.ok.isHidden()
+    ctl.eng._say_once("disk", True, "The disk is nearly full.", "problem")
+    ctl.eng.info("Page 4 saved.", "ok")
+    assert "disk is nearly full" in said() and not line.ok.isHidden()
+    ctl.eng.info("Backup of a.jpg failed.", "check", stay=True)
+    ctl.eng.info("Backup of a.jpg failed.", "check", stay=True)            # once is enough
+    assert "Backup" in said() and "1 more" in line.says.text()
+    line.ok.click()
+    assert line.ok.isHidden() and not line.stays
+    ctl.eng.info("Page 5: blurry", "check")                               # about a page: the banner and the strip say it too
+    assert "Page 5" in said() and line.ok.isHidden()
+
+
+def test_the_coloured_buttons_go_round_the_pages(window):
+    _app, ctl, win = window
+    cap = win.workspace("Capture")
+    first, last = min(ctl.pages), max(ctl.pages)
+    for n, p in ctl.pages.items():
+        p.update(level="ok", approved=True, ocr_status="HIT" if n in (first, last) else "NONE")
+    cap._counts()
+    assert cap.chips["hit"].text() == "2 matches" and not cap.chips["problem"].isEnabled()
+    ctl.select(first)
+    seen = []
+    for _ in range(3):
+        cap.chips["hit"].click()
+        seen.append(ctl.sel)
+    assert seen == [last, first, last]
+
+
+def test_the_reading_choice(window):
+    _app, ctl, win = window
+    r = win.workspace("Capture").reading
+    assert r.buttons["off"].isChecked() and "is off" in r.bar.format()
+    r.buttons["light"].click()
+    assert ctl.text_level() == "light" and r.bar.format().startswith("Read 0 of")
+    r.installed = True
+    r.buttons["deep"].click()
+    assert ctl.text_level() == "deep" and ctl.cfg["deep_read"]
+    r.buttons["off"].click()
+    assert ctl.text_level() == "off"
+
+
+def test_the_pages_are_in_a_column_with_the_newest_in_view(window):
+    app, ctl, win = window
+    cap = win.workspace("Capture")
+    win.show_workspace(0)
+    app.processEvents()
+    strip = cap.strip
+    assert strip.height() > strip.width() * .8 and strip.geometry().left() >= 0
+    first, second = (strip.visualRect(strip.model_.index(i)) for i in (0, 1))
+    assert first.top() == second.top() and first.right() < second.right() <= strip.viewport().width()             # two beside each other
+    strip.setFixedHeight(100)
+    app.processEvents()
+    ctl.select(1)
+    ctl.select(max(ctl.pages))
+    app.processEvents()
+    last = strip.visualRect(strip.model_.index(len(strip.model_.rows) - 1))
+    assert strip.viewport().rect().intersects(last)
+
+
+def test_what_the_banner_says_is_not_said_again_under_the_photo(window):
+    app, ctl, win = window
+    cap = win.workspace("Capture")
+    red = next(n for n, p in ctl.pages.items() if p["level"] == "problem")
+    ctl.problem = red
+    ctl.select(red)
+    app.processEvents()
+    assert cap.page.status.text() == "" and cap.page.view.status == ("problem", "") and cap.page.checks.text()
+    ctl.problem = 0
+    cap._show_page(red)
+    assert cap.page.status.text()                                         # another page is in the banner: then it is said here

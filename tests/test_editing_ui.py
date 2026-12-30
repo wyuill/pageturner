@@ -126,20 +126,6 @@ def test_remove_all_of_the_deep_read(review):
     assert r.text.editor.save() and shown(ctl, reader="deep") == [] and shown(ctl) == TEXT
 
 
-def test_in_capture_it_opens_the_big_viewer(review):
-    app, ctl, win, _r = review
-    win.show_workspace(0)
-    cap = win.workspace("Capture").text
-    cap.show("BOOK", 1)
-    cap.more_btn.menu().actions()[0].trigger()                      # Correct the text...
-    d = win.page_dlg
-    assert d.isVisible() and d.text.editing and not cap.editing
-    d.text.editor.edits["ocr"].setPlainText("Headquarters")
-    d.close()                                                                                  # kept, as when leaving a page
-    app.processEvents()
-    assert shown(ctl) == ["Headquarters"]
-
-
 def test_corrections_follow_a_discarded_page_back(review):
     _app, ctl, _win, _r = review
     said = []

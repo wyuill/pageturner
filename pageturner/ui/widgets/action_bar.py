@@ -1,9 +1,8 @@
-"""The capture controls, on one line: the big next-step button, a few secondary buttons, a 'More' menu, then the
-setup choices as icon toggles (how photos are taken, how many pages per photo, overlap). On a narrow window the page
-choices lose their words."""
+"""The capture controls: the big next-step button, and beside it two rows. Above, what to do with a page, a 'More' menu and "I've finished"; below, the
+setup choices as icon toggles (how photos are taken, how many pages per photo, overlap). On a narrow window the page choices lose their words."""
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QMenu, QPushButton, QSpinBox, QToolButton, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QSpinBox, QToolButton, QVBoxLayout, QWidget
 
 from pageturner import waiting
 from pageturner.ui import icons, theme
@@ -32,7 +31,7 @@ FITS = ((PAGES, "% overlap", MODES), ((PAGES[0], "1", *PAGES[2:]), "% overlap", 
         (NONE, "%", ("", "")))
 
 
-def _seg(options, icon_size=22):
+def seg(options, icon_size=22, height=28):
     """Joined toggle buttons. options: [(icon, text, value, tooltip)]"""
     w = QWidget()
     lay = QHBoxLayout(w)
@@ -43,15 +42,16 @@ def _seg(options, icon_size=22):
     rad = theme.RADIUS
     for i, (ic, text, value, tip) in enumerate(options):
         b = QPushButton(text)
-        b.setIcon(icons.icon(ic, size=icon_size))
-        b.setIconSize(QSize(icon_size, icon_size))
+        if ic:
+            b.setIcon(icons.icon(ic, size=icon_size))
+            b.setIconSize(QSize(icon_size, icon_size))
         b.setCheckable(True)
         b.setToolTip(tip)
         b.setAccessibleName(plain(tip))          # it may lose its words
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         r = f"{rad}px" if len(options) == 1 else (f"{rad}px 0 0 {rad}px" if i == 0 else f"0 {rad}px {rad}px 0" if i == len(options) - 1 else "0")
         pad = "6px 8px"
-        b.setStyleSheet(f"QPushButton {{ border-radius: {r}; padding: {pad}; min-height: 28px; }}"
+        b.setStyleSheet(f"QPushButton {{ border-radius: {r}; padding: {pad}; min-height: {height}px; }}"
                         + ("" if i == 0 else " QPushButton { border-left: 1px solid white; }"))
         g.addButton(b, i)
         lay.addWidget(b)
@@ -101,15 +101,23 @@ class ActionBar(QFrame):
     focus_book = Signal()
     adjust_crop = Signal()
     add_photos = Signal()
+    finished = Signal()
 
     def __init__(self, ctl, parent=None):
         super().__init__(parent)
-        self.ctl, self.needs = ctl, []
+        self.ctl, self.needs, self.room = ctl, [], 0
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setObjectName("toolbar")
         self.setStyleSheet("QPushButton, QToolButton { padding-left: 10px; padding-right: 10px; }")   # fits 1280 px
-        row = QHBoxLayout(self)
-        row.setContentsMargins(10, 8, 10, 8)
-        row.setSpacing(4)
+        whole = QHBoxLayout(self)
+        whole.setContentsMargins(8, 7, 8, 7)
+        whole.setSpacing(8)
+        rows = QVBoxLayout()
+        rows.setSpacing(5)
+        row, low = QHBoxLayout(), QHBoxLayout()
+        for r in (row, low):
+            r.setSpacing(4)
+            rows.addLayout(r)
         self.primary = QPushButton()
         self.primary.setObjectName("primary")
         self.primary.setProperty("big", True)     # the one to press next
@@ -117,13 +125,15 @@ class ActionBar(QFrame):
         self.primary.setIconSize(QSize(24, 24))
         self.primary.setCursor(Qt.CursorShape.PointingHandCursor)
         self.primary.clicked.connect(self._primary)
-        row.addWidget(self.primary)
+        self.primary.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)       # as high as the two rows
+        whole.addWidget(self.primary)
+        whole.addLayout(rows)
 
         def btn(ic, text, tip, cb):
             b = QPushButton(text)
             b.setIcon(icons.icon(ic, size=20))
             b.setIconSize(QSize(20, 20))
-            b.setMinimumHeight(42)
+            b.setFixedHeight(40)
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(cb)
@@ -132,20 +142,17 @@ class ActionBar(QFrame):
         self.take = btn("camera", "Take photo", "<b>Take photo now</b> (Space)<br>Takes a photo straight away, without waiting for the page to be still.", ctl.take_photo)
         self.retake = btn("retake", "Retake", "<b>Retake</b> (R)<br>Take the selected page again. Press again to cancel.", lambda: ctl.retake(ctl.sel))
         self.keep = btn("keep", "Keep", "<b>Keep as it is</b> (K)<br>The warning on the selected page is wrong, or good enough: clear it.", lambda: ctl.keep(ctl.sel))
-        self.crop = btn("crop", "Crop", "<b>Crop on / off</b><br>Blue: the selected page is cropped to its edges. If the crop has cut something off, "
-                        "press it to use the whole photo; press it again to crop.<br>To set the corners yourself, use More, Adjust crop.",
-                        lambda: (ctl.toggle_crop(ctl.sel), self.refresh()))
-        self.crop.setCheckable(True)
         self.more = QToolButton()
         self.more.setIcon(icons.icon("more", size=20))
         self.more.setIconSize(QSize(20, 20))
         self.more.setMinimumWidth(44)
-        self.more.setFixedHeight(42)
+        self.more.setFixedHeight(40)
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.more.setToolTip("<b>More</b><br>For the selected page: adjust the crop, find the edges again, split it, read it again. For the piece: add photos you already have.")
+        self.more.setToolTip("<b>More</b><br>For the selected page: adjust the crop or undo it, find the edges again, split it, read it again. For the piece: add photos you already have.")
         m = QMenu(self.more)
         m.addAction(icons.icon("crop"), "Adjust crop\u2026", self.adjust_crop.emit)
+        self.whole = m.addAction(icons.icon("photo"), "Use the whole photo", lambda: (ctl.toggle_crop(ctl.sel), self.refresh()))
         m.addAction(icons.icon("sync"), "Find the edges again", lambda: ctl.recrop(ctl.sel))
         m.addAction(icons.icon("expand"), "Crop to the whole open file", lambda: ctl.recrop(ctl.sel, whole_file=True))
         self.split = m.addAction(icons.icon("page_tb"), "Split into two pages\u2026", lambda: split(ctl, ctl.sel, self))
@@ -158,29 +165,33 @@ class ActionBar(QFrame):
         self.copy_left = m.addAction(icons.icon("phone"), "Copy photos not saved yet", lambda: ctl.copy_again())
         m.aboutToShow.connect(lambda: [a.setEnabled(ctl.sel in ctl.pages) for a in of_page])
         m.aboutToShow.connect(lambda: (self.add.setEnabled(bool(ctl.eng.prefix) and not ctl.redetecting),
-                                       self.copy_left.setVisible(bool(waiting.everywhere(ctl.cfg["base_dir"])))))
+                                       self.copy_left.setVisible(bool(waiting.everywhere(ctl.cfg["base_dir"]))), self._crop_state()))
         m.setToolTipsVisible(True)
         self.more.setMenu(m)
         row.addWidget(self.more)
-        row.addWidget(_divider())
+        row.addStretch()
+        self.done = btn("done", "I've finished", "<b>Before you leave</b><br>Are all photos saved, and does any page have to be taken again? You can make a PDF there too.",
+                        self.finished.emit)
+        self.done.setStyleSheet("QPushButton { font-weight: 700; }")           # not green: that is for what to do next
 
         # ---- setup, as icon toggles
-        self.mode_w, self.mode_g, self.mode_b = _seg([
+        self.mode_w, self.mode_g, self.mode_b = seg([
             ("auto", MODES[0], False, "<b>Take photos automatically</b><br>A photo is taken by itself once you have turned the page and it is still."),
-            ("keyboard", MODES[1], True, "<b>Take photos when I press Space</b><br>Only take a photo when you press Space or Take photo.")])
-        row.addWidget(self.mode_w)
-        self.lay_w, self.lay_g, self.lay_b = _seg([
+            ("keyboard", MODES[1], True, "<b>Take photos when I press Space</b><br>Only take a photo when you press Space or Take photo.")], height=26)
+        low.addWidget(self.mode_w)
+        low.addWidget(_divider())
+        self.lay_w, self.lay_g, self.lay_b = seg([
             ("page_auto", PAGES[0], "auto", "<b>Let PageTurner tell</b><br>A photo that turns out to hold two pages is split once it has been read. "
              "Press another button to say it yourself."),
             ("page1", PAGES[1], None, "<b>1 page per photo</b>"),
             ("page_lr", PAGES[2], "lr", "<b>2 pages side by side</b><br>An open book: each photo is split into a left page and a right page."),
-            ("page_tb", PAGES[3], "tb", "<b>2 pages stacked</b><br>Two pages one above the other: each photo is split into a top and a bottom page.")])
-        row.addWidget(self.lay_w)
+            ("page_tb", PAGES[3], "tb", "<b>2 pages stacked</b><br>Two pages one above the other: each photo is split into a top and a bottom page.")], height=26)
+        low.addWidget(self.lay_w)
         self.stepper = Stepper(0, 25, "% overlap", "<b>Overlap</b><br>How much of the middle to keep on both pages when splitting, so "
                                "words at the fold are not lost.")
         self.ov = self.stepper.box
-        row.addWidget(self.stepper)
-        row.addStretch()
+        low.addWidget(self.stepper)
+        low.addStretch()
 
         self._load()
         self.mode_g.idClicked.connect(lambda i: self.ctl.set_option("manual_mode", self.mode_b[i][1]))
@@ -209,8 +220,9 @@ class ActionBar(QFrame):
             self.stepper.setVisible(two)
             self.needs = []                      # it takes other room now
 
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
+    def fit(self, room):
+        """There is so much room for it."""
+        self.room = room
         self._fit()
 
     def showEvent(self, e):
@@ -224,7 +236,7 @@ class ActionBar(QFrame):
             for k in range(len(FITS)):
                 self._word(k)
                 self.needs.append(self.layout().sizeHint().width())
-        self._word(next((k for k, w in enumerate(self.needs) if w <= self.width()), len(FITS) - 1))
+        self._word(next((k for k, w in enumerate(self.needs) if w <= self.room), len(FITS) - 1))
 
     def _word(self, k):
         texts, suffix, modes = FITS[k]
@@ -270,15 +282,19 @@ class ActionBar(QFrame):
         self.retake.setEnabled(has_pages and k not in ("problem", "retake_shoot", "retake_wait"))
         # any warning on the selected page can be cleared here, including "hard to read" / "maybe match"
         self.keep.setEnabled(bool(sel) and self.ctl.tile_level(sel) in ("problem", "check"))
+        self.done.setEnabled(has_pages)
         self.more.setEnabled(bool(sel or self.ctl.eng.prefix))          # photos can be added to an empty piece
-        busy = self.ctl.crop_wanted.get(self.ctl.sel) if sel else None       # not None: being done now
-        self.crop.setEnabled(bool(sel) and bool(sel["original"]) and busy is None)
-        self.crop.setChecked(bool(sel) and bool(sel["cropped"] if busy is None else busy))
         # a stray click shouldn't change how pages are split in the middle of a run: pause first
         locked = running and k == "auto"
         self.mode_w.setEnabled(not locked)
         self.lay_w.setEnabled(not locked)
         self.stepper.setEnabled(not locked)
+
+    def _crop_state(self):
+        """What the menu can do about the crop of the selected page: undo it, or put it back."""
+        sel = self.ctl.page(self.ctl.sel)
+        self.whole.setEnabled(bool(sel) and bool(sel["original"]) and self.ctl.crop_wanted.get(self.ctl.sel) is None)       # None: not being done now
+        self.whole.setText("Use the whole photo" if not sel or sel["cropped"] else "Crop it to the page again")
 
     def refresh(self, *_):
         """Re-check which buttons apply, e.g. after another page is selected or a page's warning changes."""

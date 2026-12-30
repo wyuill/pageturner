@@ -35,7 +35,7 @@ class Downloads:
                     done = "New pages will be cropped to the one sheet with the writing on it."
                 else:
                     done = "Language models installed."
-                self._log(f"The download did not finish: {error}" if error else done, "check" if error else "ok")
+                self._log(f"The download did not finish: {error}" if error else done, "check" if error else "ok", stay=bool(error))
                 self.names.reload_tools()
                 self.models_changed.emit(error)
             self.ev.put({"type": "call", "fn": finished})
