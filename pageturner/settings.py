@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pageturner.pages import numbers, replace_file
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 APP_DIR = Path(__file__).resolve().parents[1]
 # what PageTurner writes for itself. As a program (tools/build_exe.py) not in its own folder, which a new version replaces
 USER_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "PageTurner" if getattr(sys, "frozen", False) else APP_DIR
