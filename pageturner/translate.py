@@ -4,6 +4,7 @@ On this computer: the OPUS-MT models of the University of Helsinki (installed by
 sentence. DeepL: only when you press its button, only the text of that page, with your own key.
 """
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -127,14 +128,16 @@ def deepl(texts, key, url=None):
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 got = json.load(r)["translations"]
+            out += [t["text"] for t in got]
+            found = found or got[0].get("detected_source_language", "").lower()
         except urllib.error.HTTPError as e:
             raise DeepLError({403: "DeepL did not accept the key. Check it in Settings, Entities and translation.",
                               456: "This month's free DeepL allowance is used up.",
                               429: "DeepL is busy. Try again in a minute."}.get(e.code, f"DeepL answered with an error ({e.code}).")) from e
-        except (OSError, ValueError, KeyError) as e:
+        except (OSError, http.client.HTTPException) as e:
             raise DeepLError(f"DeepL could not be reached ({e}).") from e
-        out += [t["text"] for t in got]
-        found = found or got[0].get("detected_source_language", "").lower()
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:          # not what DeepL sends
+            raise DeepLError("DeepL sent back an answer that could not be understood.") from e
     if len(out) != len(texts):
         raise DeepLError("DeepL sent back an incomplete answer.")
     return out, found

@@ -8,6 +8,7 @@ the original photo (see geometry.py), so they stay put when a page is re-cropped
 import copy, csv, os
 from pathlib import Path
 
+from pageturner.excel import safe_row
 from pageturner.own_files import OwnFiles, new_id as new_uid
 from pageturner.pages import load_meta, page_no, read_meta, update_meta
 
@@ -294,7 +295,7 @@ class NotesStore(OwnFiles):
             w = csv.writer(f)
             w.writerow(CSV_COLS)
             for prefix in prefixes:
-                w.writerows(self.csv_rows(prefix, uid_of_page(prefix) if callable(uid_of_page) else uid_of_page))
+                w.writerows(map(safe_row, self.csv_rows(prefix, uid_of_page(prefix) if callable(uid_of_page) else uid_of_page)))
         try:
             os.replace(tmp, path)
             return True

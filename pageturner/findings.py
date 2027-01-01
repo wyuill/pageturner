@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from pageturner import when
+from pageturner.excel import safe_row
 from pageturner.own_files import OwnFiles, new_id
 from pageturner.pages import replace_file
 from pageturner.settings import safe_prefix
@@ -190,10 +191,8 @@ def as_markdown(d, page_of=lambda source: None):
 
 def write_csv(path, d, page_of=lambda source: None):
     """A subject's findings in date order, for Excel."""
-    def safe(text):                                       # Excel would take "- ill" or "=..." for a sum, and show an error
-        return f" {text}" if text[:1] in ("=", "+", "-", "@") else text
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(CSV_COLS)
         for r in in_order(d["findings"]):
-            w.writerow([safe(x) for x in (d["name"], when.shown(r["date"]), r["text"], r.get("place", ""), r["source"].get("cite", ""), *_where(r["source"], page_of), "; ".join(r["tags"]))])
+            w.writerow(safe_row([d["name"], when.shown(r["date"]), r["text"], r.get("place", ""), r["source"].get("cite", ""), *_where(r["source"], page_of), "; ".join(r["tags"])]))

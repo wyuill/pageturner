@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pageturner import deep_read
 from pageturner import textfix
+from pageturner.excel import safe_row
 from pageturner.pages import load_meta, page_no, replace_file
 from pageturner.wordlist import RANK, match_page, word_term
 
@@ -519,7 +520,7 @@ class Results:
                                    ("matches.csv", ["prefix", "number", "file", "page_status", "term", "group", "strength", "matched_text", "notes", "line_text"], mr)):
             tmp = base / (name + ".tmp")
             with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
-                w = csv.writer(f); w.writerow(header); w.writerows(rows)
+                w = csv.writer(f); w.writerow(header); w.writerows(map(safe_row, rows))
             try:
                 os.replace(tmp, base / name)
             except PermissionError:                     # file open in Excel: leave the old one, try again next time

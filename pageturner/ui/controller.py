@@ -536,6 +536,8 @@ class Controller(Pages, Reading, Again, DeepReading, Capturing, Changing, Noting
         def go():
             try:
                 pdfs, summary = export_pdf.export_book(self.cfg, prefix, pages, ocr_pages, meta, bookmarks=bookmarks,
+                                                       on_backup_failed=lambda why: self.eng.info(
+                                                           f"The PDF is saved, but could not be copied to the backup folder ({why}).", "check", stay=True),
                                                        progress=lambda d, t: self.ev.put({"type": "busy", "text": "Exporting PDF", "done": d, "total": t}))
                 self.notes.write_csv(summary.parent / "notes.csv", [prefix], uid_map)
                 self.ev.put({"type": "export_done", "pdfs": [str(p) for p in pdfs], "dir": str(summary.parent)})

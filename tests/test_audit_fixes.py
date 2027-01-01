@@ -1,0 +1,121 @@
+"""Edge cases: exporting and copying when something is wrong, CSVs opened in Excel, awkward piece references, odd answers
+from the internet and the phone, and instructions on the screen that can be followed."""
+import csv
+import http.client
+import io
+
+import pytest
+
+from pageturner import export_pdf, ocr, settings, translate, updates
+from pageturner.excel import safe_row
+from pageturner.phone import Phone
+from pageturner.results import Results
+from pageturner.wordlist import word_term
+from test_editing_ui import lines
+from test_engine import engine, make_photos, shoot
+
+
+def test_excel_takes_no_text_for_a_sum():
+    assert safe_row(["- 2 -", "=1+1", "+44", "@x", "Smith", "", -3, 4.5]) == [" - 2 -", " =1+1", " +44", " @x", "Smith", "", -3, 4.5]
+
+
+def test_matches_csv_keeps_lines_that_begin_like_a_sum(cfg, tmp_path):
+    results = Results(cfg)
+    results.terms = [word_term("Smith")]
+    results.add("BOOK", 1, tmp_path / "BOOK_0001.jpg", {"lines": lines(["=Smith and others"])})
+    results.flush()
+    with open(tmp_path / "out" / "matches.csv", newline="", encoding="utf-8-sig") as f:
+        assert [row["line_text"] for row in csv.DictReader(f)] == [" =Smith and others"]
+
+
+def test_notes_csv_keeps_notes_that_begin_like_a_sum(cfg, tmp_path):
+    e, _ev = engine(cfg, make_photos(tmp_path))
+    e.notes.update("BOOK", "abc", 1, note="- not legible")
+    assert e.notes.write_csv(tmp_path / "notes.csv", ["BOOK"])
+    with open(tmp_path / "notes.csv", newline="", encoding="utf-8-sig") as f:
+        assert [row["text"] for row in csv.DictReader(f)] == [" - not legible"]
+
+
+def test_a_pdf_is_made_even_if_its_backup_copy_cannot_be(cfg, tmp_path):
+    e, _ev = engine(cfg, make_photos(tmp_path))
+    shoot(e, 0)
+    (tmp_path / "not_a_folder").write_text("x")
+    cfg["backup_dir"] = str(tmp_path / "not_a_folder")
+    said = []
+    pages = [{"n": 1, "path": str(tmp_path / "out" / "BOOK" / "BOOK_0001.jpg")}]
+    pdfs, summary = export_pdf.export_book(cfg, "BOOK", pages, {}, on_backup_failed=said.append)
+    assert pdfs[0].exists() and summary.exists()
+    assert len(said) == 1
+
+
+@pytest.mark.parametrize("typed, folder", [("aux", "aux-"), ("CON.1", "CON-.1"), ("lpt1", "lpt1-"), ("CONSUL", "CONSUL"), ("COM 1", "COM_1")])
+def test_a_reference_windows_keeps_for_itself_gets_a_folder_all_the_same(typed, folder):
+    assert settings.safe_prefix(typed) == folder
+    assert settings.safe_prefix(folder) == folder
+
+
+def test_a_very_long_reference_does_not_end_in_a_dot():
+    assert settings.safe_prefix("a" * 79 + ".b") == "a" * 79
+
+
+def test_one_backup_copy_that_fails_does_not_hold_up_the_others(cfg, tmp_path, monkeypatch):
+    e, _ev = engine(cfg, make_photos(tmp_path))
+    shoot(e, 0)
+    shoot(e, 0)
+    cfg["backup_dir"] = str(tmp_path / "backup")
+    e.backup_todo = {("BOOK", 1), ("BOOK", 2)}
+    real = e._backup_copy
+
+    def copy(src, prefix, sub=""):
+        if src.name == "BOOK_0001.jpg":
+            raise PermissionError("held")
+        real(src, prefix, sub)
+    monkeypatch.setattr(e, "_backup_copy", copy)
+    e.retry_backups()
+    assert e.backup_todo == {("BOOK", 1)}
+    assert (tmp_path / "backup" / "BOOK" / "BOOK_0002.jpg").exists()
+
+
+@pytest.mark.parametrize("answer", [b'{"translations": []}', b'{"translations": [{}]}', b'[]'])
+def test_an_odd_answer_from_deepl_is_said_plainly(monkeypatch, answer):
+    monkeypatch.setattr(translate.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(answer))
+    with pytest.raises(translate.DeepLError):
+        translate.deepl(["Bonjour."], "key:fx")
+
+
+def test_a_broken_answer_from_github_is_an_ordinary_failure(monkeypatch):
+    def broken(*a, **k):
+        raise http.client.IncompleteRead(b"")
+    monkeypatch.setattr(updates.urllib.request, "urlopen", broken)
+    with pytest.raises(OSError):
+        updates.latest()
+
+
+def test_the_phones_screen_setting_is_put_back_when_it_was_never_set(cfg, monkeypatch):
+    phone, sent = Phone(cfg), []
+
+    def adb(*args, timeout=20):
+        sent.append(args)
+        return b"null\n"
+    monkeypatch.setattr(phone, "adb", adb)
+    phone.stay_awake()
+    phone.restore_stay_awake()
+    assert sent[-1] == ("shell", "settings", "put", "global", "stay_on_while_plugged_in", "0")
+
+
+def test_no_message_sends_you_to_a_menu_that_is_not_there():
+    assert "More" not in ocr.GAVE_UP and "Read the text again" in ocr.GAVE_UP
+
+
+def test_a_page_that_is_not_read_can_be_read_from_where_that_is_said(window, monkeypatch):
+    app, ctl, win = window
+    win.show_workspace(1)
+    ctl.select(1)
+    app.processEvents()
+    panel = win.workspace("Review").text
+    assert "Read this page now" in panel.browser.toPlainText()
+    asked = []
+    monkeypatch.setattr(ctl, "reread", asked.append)
+    from PySide6.QtCore import QUrl
+    panel.browser.anchorClicked.emit(QUrl("read:"))
+    assert asked == [1]

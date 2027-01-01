@@ -276,7 +276,7 @@ class Engine:
             try:
                 self._backup_copy(src, prefix)
             except Exception:
-                return                                     # still failing: try again later
+                continue                                   # still failing: try again later, but not to the others' cost
             self.backup_todo.discard((prefix, n))
             self.log(prefix, n, src.name, "", "BACKED_UP", "", "backup retried OK", "yes", "")
             self.info(f"{self.named(prefix, n)}: the backup is now done.", "ok")

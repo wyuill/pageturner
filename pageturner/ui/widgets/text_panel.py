@@ -470,7 +470,7 @@ class TextPanel(QWidget):
             elif self.ctl.cfg.get("auto_ocr", True):
                 msg = "reading the text\u2026"
             else:
-                msg = "automatic text reading is off. Right-click the page's small picture and choose Read the text again."
+                msg = "automatic text reading is off. <a href='read:'>Read this page now</a>"
             self._put(f"<p style='color:{theme.MUTED}'>Page {n}: {msg}</p>")
             return
         self.hits = all_hits(pg)                 # the fast reader's matches, then the deep read's
@@ -587,6 +587,8 @@ class TextPanel(QWidget):
                 self.ctl.keep_guess(*self.key, None if what == "all" else [int(what)])
         elif s == "lost:drop":
             self.ctl.drop_lost(*self.key)
+        elif s == "read:":
+            self.ctl.reread(self.key[1])
 
     # ------------------------------------------------------------ text
     def _render(self):

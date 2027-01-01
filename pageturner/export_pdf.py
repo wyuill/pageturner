@@ -194,10 +194,11 @@ def _cover_sheet(lines, prefix, count):
     return cover
 
 
-def export_book(cfg, prefix, pages, ocr_pages, meta=None, progress=None, bookmarks=()):
+def export_book(cfg, prefix, pages, ocr_pages, meta=None, progress=None, bookmarks=(), on_backup_failed=lambda why: None):
     """Write <base>/<prefix>/_export/<prefix>_bundle.pdf and _summary.txt (and copy both to the backup folder).
     pages = [{"n", "path", "rotation", "level", "advice"}] in page order, optionally with "note", "tags" and "pins".
-    bookmarks = [(item title, page number)]. Returns (pdf paths, summary path)."""
+    bookmarks = [(item title, page number)]. Returns (pdf paths, summary path). If they are made but cannot be copied to the backup folder,
+    on_backup_failed(why) is called: the export has not failed."""
     out_dir = Path(cfg["base_dir"]) / prefix / "_export"
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = build_summary(prefix, pages, ocr_pages, meta)
@@ -213,7 +214,10 @@ def export_book(cfg, prefix, pages, ocr_pages, meta=None, progress=None, bookmar
                      progress=progress, extras=extras, bookmarks=[(t, index[n]) for t, n in bookmarks if n in index])
     if cfg.get("backup_dir"):
         b_dir = Path(cfg["backup_dir"]) / prefix / "_export"
-        b_dir.mkdir(parents=True, exist_ok=True)
-        for f in pdfs + [sum_path]:
-            shutil.copy2(f, b_dir / f.name)
+        try:
+            b_dir.mkdir(parents=True, exist_ok=True)
+            for f in pdfs + [sum_path]:
+                shutil.copy2(f, b_dir / f.name)
+        except OSError as e:
+            on_backup_failed(str(e))
     return pdfs, sum_path

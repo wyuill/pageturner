@@ -84,9 +84,10 @@ class Phone:
         """Keep the screen on while plugged in; remember the old setting so it can be restored."""
         if getattr(self, "_stayon_prev", None) is None:
             try:
-                self._stayon_prev = self.adb("shell", "settings", "get", "global", "stay_on_while_plugged_in", timeout=5).decode().strip() or "0"
+                was = self.adb("shell", "settings", "get", "global", "stay_on_while_plugged_in", timeout=5).decode().strip()
             except PhoneError:
-                self._stayon_prev = "0"
+                was = ""
+            self._stayon_prev = was if was.isdigit() else "0"           # "null": it was never set
         self.adb("shell", "svc", "power", "stayon", "usb")
 
     def restore_stay_awake(self):

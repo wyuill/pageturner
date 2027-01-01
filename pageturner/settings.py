@@ -195,7 +195,8 @@ def export_cfg(cfg, path=None):
 
 def safe_prefix(text):
     t = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", text.strip())
-    return re.sub(r"\s+", "_", t).strip("._")[:80]
+    t = re.sub(r"\s+", "_", t).strip("._")[:80].rstrip("._")          # Windows drops a dot at the end of a folder's name
+    return re.sub(r"^(con|prn|aux|nul|com\d|lpt\d)(?=$|\.)", r"\1-", t, flags=re.I)  # names of devices, which cannot be folders
 
 
 def piece_name(base, text):

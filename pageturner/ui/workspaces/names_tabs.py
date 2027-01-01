@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QComplet
 
 from pageturner import entities
 from pageturner import language_models as lm
+from pageturner.excel import safe_row
 from pageturner.pages import load_meta
 from pageturner.search import sentence_context, span_box
 from pageturner.settings import save_cfg
@@ -507,7 +508,7 @@ def write_csv(path, rows):
             spot = [n.place["name"] if n.place["level"] == "town" else "", n.place["county"], n.place["region"],
                     n.place["country"]] if n.place else [""] * 4
             for (piece, page), count in sorted(pages.items()):
-                w.writerow([n.kind, n.label, piece, page, count, "; ".join(forms[(piece, page)]), iso] + spot)
+                w.writerow(safe_row([n.kind, n.label, piece, page, count, "; ".join(forms[(piece, page)]), iso] + spot))
 
 
 class NetworkTab(_NamesBase):

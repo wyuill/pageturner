@@ -1,5 +1,6 @@
 """Is there a newer PageTurner? GitHub is asked at most once a day, and told nothing but that somebody asks. Home then says so in one line. Nothing is
 downloaded or installed by itself: the line opens the page to download it from."""
+import http.client
 import json
 import re
 import urllib.request
@@ -27,8 +28,11 @@ def newer(version, than):
 def latest(timeout=10):
     """The version of the last release, e.g. "0.4.0". Raises OSError or ValueError if it cannot be found out, e.g. without the internet."""
     req = urllib.request.Request(ASK, headers={"User-Agent": "PageTurner-updates", "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        found = json.loads(r.read(1_000_000))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            found = json.loads(r.read(1_000_000))
+    except http.client.HTTPException as e:                    # the answer broke off: not an OSError by itself
+        raise OSError(f"no answer from GitHub ({e!r})") from e
     tag = found.get("tag_name") if isinstance(found, dict) else None
     if number(tag) is None:
         raise ValueError(f"not a version: {tag!r}")
