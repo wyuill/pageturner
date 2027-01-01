@@ -442,7 +442,7 @@ def short_of_memory(err):
 
 
 GAVE_UP = ("the text reader crashed twice on this page, so it was skipped. "
-           "To try once more, right-click its small picture in Check photos and choose Read the text again.")
+           "To try once more, press \u00b7\u00b7\u00b7 under the photo in Check photos, then Read the text again.")
 GAVE_UP_ALL = ("The text reader keeps crashing, so text reading has stopped. Restart PageTurner to try again; "
                "pages saved meanwhile will be read then.")
 

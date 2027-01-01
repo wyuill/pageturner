@@ -31,7 +31,7 @@ class DeepReading:
         """Deep read the area drawn on the photo of a page. box: fractions of the page as it is shown. Returns whether it will be."""
         pg, ref = self.hub.get(prefix, n), self.page_ref(prefix, n)
         page = f"page {n}" if prefix == self.eng.prefix else f"page {n} of {prefix}"
-        why = ("the text of the page has to be read first: right-click the page, Read the text again" if not pg or not pg["ocr"].get("rv") else
+        why = ("the text of the page has to be read first: in Check photos, press \u00b7\u00b7\u00b7 under the photo, Read the text again" if not pg or not pg["ocr"].get("rv") else
                "the deep reader is not installed. See Settings, Reading the text" if not self._deep_installed() else
                "the deep reader has stopped. Restart PageTurner to try again" if self.deep.broken else "")
         if why:

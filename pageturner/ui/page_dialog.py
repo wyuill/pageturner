@@ -104,6 +104,10 @@ class PageView(PageReader):
         super().retake()
         self.dlg.close()
 
+    def discard(self):
+        super().discard()
+        self.dlg.close()                          # the page is gone, and Undo is in the main window
+
     def cite(self):
         """Copy a citation for the page shown."""
         if self.keys:

@@ -42,7 +42,7 @@ The documents in the pictures are made up.
 
 1. Go from page to page with the arrows, or the arrow keys.
 2. Scroll to zoom in. The words you are looking for are marked. Double-click a spot to look closer.
-3. **Crop**: set the corners of the page yourself. The buttons after it take the page again, or keep it as it is.
+3. **Crop**: set the corners of the page yourself. The buttons after it take the page again, or keep it as it is. **···** after them can split it, read its text again or discard it.
 4. **Read area**: drag a box round writing that was missed, to have it read.
 5. Show only some pages, such as those to retake or to check. The green button beside it goes to the next one that needs a look.
 6. **···** has **Export PDF**, which makes one file of the piece.

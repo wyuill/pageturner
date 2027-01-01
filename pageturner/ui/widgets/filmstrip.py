@@ -338,7 +338,7 @@ class Filmstrip(QListView):
         many = self.selected_pages()
         m = QMenu(self)
         from pageturner.ui import icons
-        from pageturner.ui.split_dialog import split
+        from pageturner.ui.widgets.page_menu import add_discard, add_rare
         if len(many) > 1 and n in many:
             m.addAction(icons.icon("keep"), f"Keep all {len(many)} selected", self.keep_selected)
             m.addAction(f"Tag {len(many)} selected\u2026", self.tag_selected)
@@ -350,21 +350,15 @@ class Filmstrip(QListView):
         m.addAction(icons.icon("rotate"), "Rotate 90\u00b0", lambda: self.ctl.rotate(n))
         m.addAction(icons.icon("sync"), "Find the edges again", lambda: self.ctl.recrop(n))
         p = self.ctl.page(n) or {}
-        if self.ctl.cfg.get("crop_sheet") or p.get("how") == "sheet":             # otherwise it is the same as finding the edges
-            m.addAction(icons.icon("expand"), "Crop to the whole open file", lambda: self.ctl.recrop(n, whole_file=True))
         m.addAction(icons.icon("photo"), "Use the whole photo" if p.get("cropped") else "Crop it to the page again", lambda: self.ctl.toggle_crop(n)
                     ).setEnabled(bool(p.get("original")) and self.ctl.crop_wanted.get(n) is None)          # None: not being done now
-        if self.ctl.can_split(n):
-            m.addAction(icons.icon("page_tb"), "Split into two pages\u2026", lambda: split(self.ctl, n, self))
-        if self.ctl.can_join(n):
-            m.addAction(icons.icon("page1"), "Make it one page again", lambda: self.ctl.join_page(n))
-        m.addAction(icons.icon("text"), "Read the text again", lambda: self.ctl.reread(n))
+        add_rare(m, self.ctl, n, self)
         m.addSeparator()
         m.addAction("Rename item\u2026" if self.ctl.item_at(n) else "Start item here\u2026",
                     lambda: ask_item(self.ctl, n, self))
         if self.ctl.item_at(n):
             m.addAction("Remove item", lambda: self.ctl.remove_item(n))
         m.addSeparator()
-        m.addAction(icons.icon("delete"), "Discard page", lambda: self.ctl.discard(n))
+        add_discard(m, lambda: self.ctl.discard(n))
         m.addAction(icons.icon("folder"), "Open folder", self.ctl.open_folder)
         m.exec(self.viewport().mapToGlobal(pos))

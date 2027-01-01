@@ -4,6 +4,7 @@ from pageturner.ui import theme
 from pageturner.ui.widgets.phone_steps import ONCE
 
 DO, MORE = "How do I\u2026", "In more detail"
+DOTS = "<b>&middot;&middot;&middot;</b>"
 
 STYLE = """<style>
 h1 { font-size: 21pt; margin-bottom: 4px; } h2 { font-size: 15pt; margin-top: 16px; margin-bottom: 2px; }
@@ -106,7 +107,8 @@ another colour: dark under white paper, light under brown or blue.</li>
 <p>If the cable came loose, a photo may not have been copied. Its page is red and keeps its number. Plug the phone in and unlock it, and it is copied by itself, also after a restart.
 For all of them at once, press <b>I've finished</b>, then <b>Copy from the phone</b>.</p>
 <h2>What the backup holds</h2>
-<p>Every page, the photos as taken, and your notes, corrections and findings. Each file is compared with its copy. A copy that differs is renamed and kept, never overwritten. A page you discard is moved to <i>_discarded</i> there too.</p>""")
+<p>Every page, the photos as taken, and your notes, corrections and findings. Each file is compared with its copy. A copy that differs is renamed and kept, never overwritten. A page you discard is moved to <i>_discarded</i> there too.</p>
+<p>If you ever need it: <a href='#restore'>Get my work back from the backup</a>.</p>""")
 
     page(DO, "review", "Check my photos", """
 <p>Open <b>Check photos</b>.</p>
@@ -122,16 +124,17 @@ For all of them at once, press <b>I've finished</b>, then <b>Copy from the phone
         ("Turn", "A quarter turn. The text is read again the right way up."),
         ("Image", "Makes faint or stained pages easier to read. The photo itself is not changed."),
         ("Crop", "<a href='#crop'>Set the corners</a> of the page yourself."),
-        ("Read area", "Drag a box round writing that was missed, to have it <a href='#text'>read</a>.")) + """
-<p>To throw a page away, right-click it and discard it, or press Delete. You can undo it.</p>
+        ("Read area", "Drag a box round writing that was missed, to have it <a href='#text'>read</a>."),
+        (DOTS, "Split the page, read its text again, or discard it.")) + """
+<p>If you discard a page, or press Delete, you can undo it. Later, it is still in the piece's <i>_discarded</i> folder.</p>
 <p><b>Summary of all pieces</b>, at the bottom, opens a table of every piece. Press a number in it to go to such a page.</p>
 <p>More: <a href='#colours'>See why a page is red or amber</a> &middot; <a href='#correct'>Correct the text</a> &middot; <a href='#notes'>Add notes and tags</a></p>""", guide="app/app-3-review.png")
 
-    page(DO, "two", "Two pages in one photo", """
+    page(DO, "two", "Two pages in one photo", f"""
 <p><b>Every photo shows two pages?</b> On Take photos, press <b>2 pages</b>, then <b>Side by side</b> (like an open book) or <b>Top and bottom</b>. Each photo is then split in two.
 <b>% overlap</b> is how much of the middle goes on both pages.</p>
-<p><b>Only one photo does?</b> In Check photos, answer <b>Split it</b> when you are asked, or right-click any page and choose <b>Split into two pages&hellip;</b></p>
-<p><b>Split by mistake?</b> Right-click it, <b>Make it one page again</b>. Its notes and tags are kept.</p>
+<p><b>Only one photo does?</b> In Check photos, answer <b>Split it</b> when you are asked, or press {DOTS} under the photo, then <b>Split into two pages&hellip;</b></p>
+<p><b>Split by mistake?</b> Press {DOTS}, then <b>Make it one page again</b>. Its notes and tags are kept.</p>
 <h2>Page numbers</h2>
 <p>If you split page 3 later, it becomes <b>3_1</b> and <b>3_2</b>. No other page changes its number, so what you wrote down stays right.</p>
 <h2>Doing it for many pages</h2>
@@ -226,6 +229,23 @@ Its text can be searched. It is saved in the piece's folder, in <b>_export</b>.<
 <p>On <b>Home</b>, press <b>Add photos that are already on this computer</b>, and choose them. On Take photos, <b>Add photos</b> is at the bottom. They become new pages of the piece you choose, and are cropped and read like the others.</p>
 <p>The photos are copied. The files themselves are not touched.</p>""")
 
+    page(DO, "restore", "Get my work back from the backup", """
+<p>For when a computer is lost or broken, or you move to a new one.</p>
+<ol>
+<li>Start PageTurner on the computer you want to use.</li>
+<li>In Windows, make a new folder, and <b>copy everything</b> in your backup folder into it. Leave the backup itself as it is.</li>
+<li>In Settings, Saving, choose the new folder at <b>Save pages in</b>, and press Save.</li>
+<li>Choose your backup folder again at <b>Backup copy in</b>.</li>
+</ol>
+<p><b>What comes back:</b> your pages, the photos as taken, notes, tags, corrections, translations and findings.</p>
+<p><b>What does not:</b></p>
+<ul>
+<li>The text that was read. To have it read again, open a piece in Check photos, press """ + DOTS + """ above the pages, then <b>Read text on unread pages</b>. It does every piece, which can take a while.</li>
+<li>Your settings, and a word list or file list of your own. Keep a copy of those files too.</li>
+<li>Pages you turned or kept since the backup was last brought up to date. <b>I've finished</b> and <b>Back up now</b>, in Settings, do that.</li>
+</ul>
+<p>Pages you discarded with version 0.3.2 or earlier can come back too. Discard them again.</p>""")
+
     page(DO, "update_app", "Get a new version", """
 <p>When there is a newer PageTurner, <b>Home</b> says so. Press <b>See what's new</b>.</p>
 <ol>
@@ -246,6 +266,8 @@ More options.</p>""")
         ("Little of the text is read", "Use more even light and hold still. For faint pages, try <b>Image</b> in Check photos. Handwriting is often hard to read whatever you do."),
         ("A page is read sideways", "Press the turn button until it is the right way up. It is then read again."),
         ("Reading the text stopped", "It starts again by itself. If it keeps stopping, restart PageTurner. Pages not read yet are read then."),
+        ("I discarded a page by mistake", "Press <b>Undo</b>. Later, <a href='#add'>add it again</a> from the piece's <i>_discarded</i> folder."),
+        ("The computer is lost", "<a href='#restore'>Use the backup</a>."),
         ("&ldquo;capture_log.csv cannot be written to&rdquo;", "It is open in Excel. Close it. Your pages are saved as usual."),
         ("&ldquo;Something went wrong&rdquo;", "PageTurner carries on where it can. If you report it, press <b>Show the log of errors</b> below and send its last lines. It has error messages "
          "and file names, not the text of your pages, and is not sent anywhere by itself.")))
@@ -293,7 +315,7 @@ text to see where they are. The place can be a little off.</p>
 <p>In Check photos, press <b>Read area</b> and drag a box round the writing. It is read next, even with the deep read off.</p>
 <p>Writing that shows through from the back of thin paper is left out. Now and then real writing is left out with it: use <b>Read area</b> then.</p>
 <h2>When a page is read again</h2>
-<p>By itself, when you crop it, turn it or change its image. Otherwise: right-click its small picture, <b>Read the text again</b>.</p>
+<p>By itself, when you crop it, turn it or change its image. Otherwise: in Check photos, press {DOTS} under the photo, then <b>Read the text again</b>.</p>
 <p>More: <a href='#deep'>The deep read</a> &middot; <a href='#limits'>What to be careful about</a></p>""")
 
     page(MORE, "deep", "The deep read", """
@@ -329,8 +351,8 @@ Settings, Saving, More options.</p>
 <p>Choose <b>This piece&hellip;</b> in the settings menu. <b>Loose sheets</b> turns off warnings about edges, and you can choose how to crop and which warnings are fine.</p>
 <h2>One sheet of an open file</h2>
 <p>Settings, Saving, More options, <b>In an open file, crop to the one sheet with the writing on it</b> leaves out the papers turned over above the page and the bigger sheet under it. It needs one
-download (40 MB). If another sheet may matter too, the whole file is kept, which is quite often. If it leaves out too much, right-click its small picture,
-<b>Crop to the whole open file</b>.</p>
+download (40 MB). If another sheet may matter too, the whole file is kept, which is quite often. If it leaves out too much, press <b>&middot;&middot;&middot;</b> under the photo
+in Check photos, then <b>Crop to the whole open file</b>.</p>
 <p>More: <a href='#update'>Crop and read many pages again</a></p>""")
 
     page(MORE, "update", "Crop and read many pages again", """
@@ -441,6 +463,7 @@ condition it should not have: only Stop has one.</p>""")
 <ul>
 <li><b>Swipe</b> up or down anywhere on a list or a text to scroll it.</li>
 <li><b>Press and hold</b> a button or tag for a second to see what it does, without pressing it.</li>
+<li><b>Tap &middot;&middot;&middot;</b> under the photo in Check photos for what else you can do with a page.</li>
 <li><b>Tap the &#9432; signs</b> for more about a part of the screen.</li>
 </ul>""")
 
@@ -449,8 +472,9 @@ condition it should not have: only Stop has one.</p>""")
 """ + _table(
         ("PIECE_0001.jpg", "The page, straightened and cropped."),
         ("PIECE_0003_1.jpg, _2.jpg", "The two pages of a photo that was split later."),
-        ("_originals", "The photos as they were taken."),
+        ("_originals, _spreads", "The photos as they were taken. Those of two pages are in _spreads."),
         ("_replaced", "The photos of pages you took again."),
+        ("_discarded", "The pages you discarded."),
         ("_waiting", "Notes of photos that are still only on the phone."),
         ("_export", "The PDF and its summary."),
         ("_redetect_undo", "To undo the last <i>Crop and read again</i>. Only there while PageTurner is open.")) + """

@@ -7,13 +7,14 @@ from pageturner import adjust as adj
 from pageturner.ui import icons, theme
 from pageturner.ui.split_dialog import split as split_by_hand
 from pageturner.ui.two_pages import shown_axis
-from pageturner.ui.widgets.common import small
+from pageturner.ui.widgets.common import more_button, small
 from pageturner.ui.widgets.find_bar import FindBar
 from pageturner.ui.widgets.notes_panel import NotesPanel, text_and_notes
 from pageturner.ui.widgets.translate_bar import TranslationPanel
 from pageturner.ui.widgets.maybe_bar import MaybeBar
 from pageturner.ui.widgets.image_view import adjusted, load_image, rot_box, upright_size
 from pageturner.ui.widgets.photos import photos
+from pageturner.ui.widgets.page_menu import add_discard, add_rare
 from pageturner.ui.widgets.page_panel import PagePanel
 from pageturner.ui.widgets.text_panel import TextPanel, small_button
 from pageturner.ui.workspaces.base import Workspace
@@ -62,8 +63,20 @@ class PageReader(Workspace):
     def keep(self):
         self.ctl.keep(self.n)
 
+    def discard(self):
+        self.ctl.discard(self.n)
+
     def cite(self):
         self.main.copy_citation()
+
+    def _fill_more(self):
+        """What the "..." has for the page shown."""
+        m = self.more.menu()
+        m.clear()
+        if self.here():
+            add_rare(m, self.ctl, self.n, self)
+            m.addSeparator()
+            add_discard(m, self.discard)
 
     def _build_photo(self):
         ctl, main = self.ctl, self.main
@@ -108,6 +121,9 @@ class PageReader(Workspace):
         self.area_btn.setCheckable(True)
         tool("retake", "Retake", "Take this page again (R)", self.retake)
         tool("keep", "Keep", "Clear this page's warning (K)", self.keep)
+        self.more, menu = more_button("More for this page: split it, read its text again, or discard it")
+        menu.aboutToShow.connect(self._fill_more)
+        head.addWidget(self.more)
         # crop editing bar
         self.crop_bar = QWidget()
         cb = QHBoxLayout(self.crop_bar)
@@ -285,6 +301,7 @@ class PageReader(Workspace):
             self.toggle_adjust(False)
         for b in self.tools:
             b.setEnabled(bool(p))
+        self.more.setEnabled(bool(p))
         self.area_btn.setEnabled(there)
         self._arrows(there)
         self.page.piece = None if open_piece else prefix
@@ -441,6 +458,7 @@ class PageReader(Workspace):
         self.crop_bar.show()
         for b in self.tools:
             b.setEnabled(False)
+        self.more.setEnabled(False)
         self.page.set_buttons_enabled(False)
 
     def _will_read(self, p):

@@ -66,7 +66,7 @@ APP = (
     ("Check photos", "app-3-review.png", "Look at each page closely",
      ("Go from page to page with the arrows, or the arrow keys.",
       "Scroll to zoom in. The words you are looking for are marked. Double-click a spot to look closer.",
-      "<b>Crop</b>: set the corners of the page yourself. The buttons after it take the page again, or keep it as it is.",
+      "<b>Crop</b>: set the corners of the page yourself. The buttons after it take the page again, or keep it as it is. <b>\u00b7\u00b7\u00b7</b> after them can split it, read its text again or discard it.",
       "<b>Read area</b>: drag a box round writing that was missed, to have it read.",
       "Show only some pages, such as those to retake or to check. The green button beside it goes to the next one that needs a look.",
       "<b>\u00b7\u00b7\u00b7</b> has <b>Export PDF</b>, which makes one file of the piece.",
