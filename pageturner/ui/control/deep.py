@@ -312,9 +312,10 @@ class DeepReading:
         try:
             with self.numbers_lock:
                 asked = {i for i, c in enumerate(res["chunks"]) if c.get("asked")}
-                was = len(((results.as_read(self.hub.get(prefix, n) or {}, "deep")) or {}).get("chunks", [])) if res.get("extra") else 0
+                extra, new = res.get("extra"), len(res["chunks"])
                 pg = self.hub.add_deep(prefix, n, res)
                 if pg:
+                    was = len(results.as_read(pg, "deep")["chunks"]) - new if extra else 0       # they come after what was there
                     self.ev.put({"type": "deep", "prefix": prefix, "n": n, "asked": {i + was for i in asked}})
         except Exception as ex:
             self.ev.put({"type": "info", "text": f"{self.eng.named(prefix, n)}: its deep read could not be stored: {ex}", "level": "check"})

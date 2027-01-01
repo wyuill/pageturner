@@ -2,6 +2,7 @@
 from pageturner import deep_read as dr
 from pageturner import results
 from pageturner import wordlist
+from pageturner.ocr import _unrotate
 from pageturner.pages import update_meta
 
 
@@ -115,3 +116,32 @@ def test_a_possible_match_the_deep_read_finds_is_accepted(tmp_path):
     assert maybe_terms(hub.get("P", 1)) == ["Egypt"]
     pg = hub.add_deep("P", 1, read("Mr Harris"))                          # read again, and it is something else
     assert maybe_terms(pg) == ["Hartley", "Egypt"]
+
+
+def test_every_possible_match_is_read_once_whatever_its_shape():
+    """A line up the margin, or a very tall one, was left outside the area read for it: its page was deep read again at every start."""
+    rows = [line(y, 0.97) for y in (0.08, 0.12, 0.16, 0.2, 0.32, 0.56, 0.8)]       # only part of its height has other lines beside it
+    for box in ([0.92, 0.80, 0.95, 0.88], [0.45, 0.56, 0.48, 0.74], [0.13, 0.50, 0.60, 0.65], [0.1, 0.301, 0.6, 0.305]):
+        for rot in ("none", "cw", "ccw", "180"):
+            ocr = {"rotation": rot, "unread": [], "lines": [{**l, "box": list(_unrotate(*l["box"], rot))} for l in rows + [{"text": "x", "conf": 0.97, "box": box}]]}
+            must = [ocr["lines"][-1]["box"], ocr["lines"][3]["box"]]
+            for poor in (True, False):
+                deep = {"chunks": [{"band": b} for b in dr.plan_chunks(ocr, must=must, poor_lines=poor)]}
+                assert all(dr.covers(deep, b, rot) for b in must), (box, rot)
+
+
+def test_areas_added_again_at_every_start_are_kept_once(tmp_path):
+    hub = hub_with(tmp_path, "Hartley,surname,HIT,no,,,\n")
+    hub.add("P", 1, tmp_path / "P_0001.jpg", {"rotation": "none", "rv": 2, "unread": [], "lines": [line(0.2, 0.5, "xx"), line(0.6, 0.95, "Mr Hartly")]})
+
+    def read(*areas, **more):
+        return {"engine": "glm-ocr", "v": 2, "rotation": "none", "seconds": 1.0, **more,
+                "chunks": [{"band": [0, y, 1, y + 0.1], "text": t, "seconds": 1.0, **({"asked": True} if asked else {})} for y, t, asked in areas],
+                "lines": [{"text": t, "box": [0, y, 1, y + 0.1], "chunk": i} for i, (y, t, _a) in enumerate(areas) if t]}
+    again = (0.55, "Mr Hartley", False)
+    hub.add_deep("P", 1, read((0.15, "Age 21", False), again, again, again, (0.15, "drawn by you", True)))
+    pg = hub.add_deep("P", 1, read((0.75, "new", False), extra=True))
+    assert [c["text"] for c in pg["deep"]["chunks"]] == ["Age 21", "Mr Hartley", "drawn by you", "new"]
+    assert [(l["text"], l["chunk"]) for l in pg["deep"]["lines"]] == [("Age 21", 0), ("Mr Hartley", 1), ("drawn by you", 2), ("new", 3)]
+    pg = hub.add_deep("P", 1, read((0.75, "", False), extra=True))                # nothing came of it this time: what there was is kept
+    assert "new" in [l["text"] for l in pg["deep"]["lines"]]

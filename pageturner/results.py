@@ -80,6 +80,19 @@ def as_read(pg, reader="ocr"):
     return pg.get("read", pg).get(reader)
 
 
+def without_repeats(deep, new=()):
+    """A deep read with each area in it once, and without those read again now (new: the areas), unless you drew them. Up to 0.3.3 some
+    areas were read again, and added again, at every start."""
+    seen, keep = {tuple(c["band"]) for c in new if c["text"]}, []
+    for i, c in enumerate(deep["chunks"]):
+        if c.get("asked") or tuple(c["band"]) not in seen:
+            keep.append(i)
+            if not c.get("asked"):
+                seen.add(tuple(c["band"]))
+    at = {i: k for k, i in enumerate(keep)}
+    return {**deep, "chunks": [deep["chunks"][i] for i in keep], "lines": [{**l, "chunk": at[l["chunk"]]} for l in deep["lines"] if l["chunk"] in at]}
+
+
 def corrected(pg):
     """How many lines of a page you have corrected, added or removed."""
     return sum(textfix.changes(as_read(pg, r)["lines"], pg[r]["lines"], pg.get("left_out", ()) if r == "deep" else ()) for r in textfix.READERS if pg.get(r) and as_read(pg, r))
@@ -258,6 +271,7 @@ class Results:
             if deep.pop("extra", False):
                 old = as_read(page, "deep")
                 if old:                          # more areas of a page already deep read: add them to it
+                    old = without_repeats(old, deep["chunks"])
                     k = len(old["chunks"])
                     deep = {**old, "chunks": old["chunks"] + deep["chunks"],
                             "lines": old["lines"] + [{**l, "chunk": l["chunk"] + k} for l in deep["lines"]],

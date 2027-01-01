@@ -240,7 +240,8 @@ def plan_chunks(ocr, poor_conf=POOR_CONF, max_chunks=MAX_CHUNKS, must=(), poor_l
     poor += [to_upright(b, rot) for b in ocr.get("unread", [])] if poor_lines else []
     writing = lambda b: 0.4 * h <= b[3] - b[1] <= 3 * h and (b[2] - b[0]) >= 0.6 * (b[3] - b[1])
     poor = [b for b in poor if writing(b)]
-    poor += [to_upright(b, rot) for b in must]
+    asked = [to_upright(b, rot) for b in must]
+    poor += asked
     if not poor:
         return []
     poor.sort(key=lambda b: b[1])
@@ -266,7 +267,8 @@ def plan_chunks(ocr, poor_conf=POOR_CONF, max_chunks=MAX_CHUNKS, must=(), poor_l
         merged[i:i + 2] = [[merged[i][0], merged[i + 1][1]]]
     out = []
     for y0, y1 in merged:                               # as wide as all the writing there, with a margin
-        y0, y1 = between_lines(y0, y1, [b for b in every if writing(b)], h)
+        # the boxes in must count whatever their shape (writing up the margin): left outside, they would be read again at every start
+        y0, y1 = between_lines(y0, y1, [b for b in every if writing(b)] + [b for b in asked if not writing(b)], h)
         there = [b for b in every if (writing(b) or b in poor) and y0 <= (b[1] + b[3]) / 2 <= y1] or [[0.0, y0, 1.0, y1]]
         out.append([round(max(0.0, min(b[0] for b in there) - 0.02), 4), round(y0, 4),
                     round(min(1.0, max(b[2] for b in there) + 0.02), 4), round(y1, 4)])
