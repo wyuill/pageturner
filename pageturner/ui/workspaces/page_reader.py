@@ -129,7 +129,7 @@ class PageReader(Workspace):
         self.crop_bar.hide()
         self.page.layout().insertWidget(self.page.layout().indexOf(self.page.body) + 1, self.crop_bar)
         self._build_adjust_bar()
-        hint2 = QLabel("Click a line to find it in the text \u00b7 scroll or double-click to zoom \u00b7 drag to move \u00b7 right-click to discard")
+        hint2 = QLabel("Click a line to find it in the text \u00b7 scroll or double-click to zoom \u00b7 drag to move \u00b7 Delete to discard")
         hint2.setObjectName("info")
         self.page.layout().addWidget(hint2)
         self.hint, self._usual_hint = hint2, hint2.text()

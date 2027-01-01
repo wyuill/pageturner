@@ -29,7 +29,7 @@ class PageView(PageReader):
         split.setSizes([900, 440])
         split.setStretchFactor(0, 1)
         self.find.set_scope("page")
-        self.hint.setText(self._usual_hint.replace("right-click to discard", "\u2190 \u2192 change page"))
+        self.hint.setText(self._usual_hint.replace("Delete to discard", "\u2190 \u2192 change page"))
         self._usual_hint = self.hint.text()
         self.to_review = QPushButton("Open in Check photos")
         self.to_review.setIcon(icons.icon("search"))

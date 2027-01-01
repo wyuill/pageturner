@@ -205,7 +205,9 @@ class Engine(Recropping, Splitting):
             try:
                 self._backup_copy(src, prefix)
             except Exception:
-                continue                                   # still failing: try again later, but not to the others' cost
+                if not Path(self.cfg["backup_dir"]).exists():
+                    return                                 # the drive is not there: all of them would fail
+                continue                                   # this one still fails: try it again later, the others now
             self.backup_todo.discard((prefix, n))
             self.log(prefix, n, src.name, "", "BACKED_UP", "", "backup retried OK", "yes", "")
             self.info(f"{self.named(prefix, n)}: the backup is now done.", "ok")
@@ -239,6 +241,33 @@ class Engine(Recropping, Splitting):
             self.info(f"Backup of {Path(path).name} failed ({e}). 'Back up now' in Settings will retry it.", "check", stay=True)
 
     # ------------------------------------------------------------ retake / approve / discard
+    def _in_backup(self, n, change):
+        """Make the same change to page n in the backup folder, if there is one. What was done here stands, whether or not it can be."""
+        if not self.cfg.get("backup_dir"):
+            return
+        try:
+            change()
+        except OSError as e:
+            self.info(f"Page {n}: the backup folder could not be brought up to date ({e}).", "check", stay=True)
+
+    def _discard_backup(self, prefix, n, name):
+        """Set the copies of a discarded page aside in the backup folder too (never deleted), so that the backup holds the pages
+        there are, and a new page with this number does not take the old copy's place."""
+        bd = self.cfg["backup_dir"]
+        aside = Path(bd) / prefix / "_discarded" / name
+        with self.backup_lock:
+            for src, dst in ((page_path(bd, prefix, n), aside), (meta_path(bd, prefix, n), aside.with_suffix(".json"))):
+                if src.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    replace_file(src, dst)
+
+    def _restore_backup(self, prefix, n):
+        """A discard was undone: back up the page and its record again."""
+        base = self.cfg["base_dir"]
+        for src, sub in ((page_path(base, prefix, n), ""), (meta_path(base, prefix, n), "_meta")):
+            if src.exists():
+                self._backup_copy(src, prefix, sub)
+
     def spread_pair(self, n):
         """The page numbers of the first and second half if page n came from a split spread, else None."""
         m = load_meta(self.cfg["base_dir"], self.prefix, n)
@@ -344,6 +373,7 @@ class Engine(Recropping, Splitting):
             self.notes.discard(self.prefix, uid, self._next_uid(n))
         self._flag(n)
         self._number_freed(n)
+        self._in_backup(n, lambda: self._discard_backup(self.prefix, n, moved.name))
         self.log(self.prefix, n, final.name, "", "DISCARDED", "", f"moved to {moved.name}", "", str(moved))
         if notes:
             self.info(f"Page {n} discarded (moved to _discarded).")
@@ -451,6 +481,7 @@ class Engine(Recropping, Splitting):
             uid = load_meta(self.cfg["base_dir"], self.prefix, n).get("uid")
             if uid:
                 self.notes.restore(self.prefix, uid)
+        self._in_backup(n, lambda: self._restore_backup(self.prefix, n))
         self.counter = max(self.counter, int(n) + 1)
         self.last_saved = max(self.last_saved, n)
         self.log(self.prefix, n, final.name, "", "RESTORED", "", "discard undone", "", "")

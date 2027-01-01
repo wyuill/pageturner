@@ -122,3 +122,5 @@ def test_a_photo_can_be_added_from_this_computer(capturing, tmp_path):
     before = max(ctl.pages)
     ctl.eng.counter = before + 1              # the fixture makes its pages without counting them
     assert ctl.add_photos([str(tmp_path / "good.jpg")]) == [before + 1]
+    assert ctl.eng.do_next()
+    assert (tmp_path / "out" / "BOOK" / f"BOOK_{before + 1:04d}.jpg").exists()

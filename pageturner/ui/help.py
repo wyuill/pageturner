@@ -106,7 +106,7 @@ another colour: dark under white paper, light under brown or blue.</li>
 <p>If the cable came loose, a photo may not have been copied. Its page is red and keeps its number. Plug the phone in and unlock it, and it is copied by itself, also after a restart.
 For all of them at once, press <b>I've finished</b>, then <b>Copy from the phone</b>.</p>
 <h2>What the backup holds</h2>
-<p>Every page, the photos as taken, and your notes, corrections and findings. Each file is compared with its copy. A copy that differs is renamed and kept, never overwritten.</p>""")
+<p>Every page, the photos as taken, and your notes, corrections and findings. Each file is compared with its copy. A copy that differs is renamed and kept, never overwritten. A page you discard is moved to <i>_discarded</i> there too.</p>""")
 
     page(DO, "review", "Check my photos", """
 <p>Open <b>Check photos</b>.</p>

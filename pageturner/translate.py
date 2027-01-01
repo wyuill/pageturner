@@ -119,6 +119,8 @@ class DeepLError(Exception):
 
 def deepl(texts, key, url=None):
     """(translations, language found, e.g. "it"). Raises DeepLError with a reason to show."""
+    if not re.fullmatch(r"[!-~]+", key):                     # it is sent in a header: printable letters and signs, no spaces
+        raise DeepLError("The DeepL key does not look right. Check it in Settings, Entities and translation.")
     url = url or ("https://api-free.deepl.com" if key.endswith(":fx") else "https://api.deepl.com") + "/v2/translate"
     out, found = [], ""
     for k in range(0, len(texts), 50):                       # the most DeepL takes at once

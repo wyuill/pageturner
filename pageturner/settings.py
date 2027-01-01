@@ -193,19 +193,28 @@ def export_cfg(cfg, path=None):
     return path
 
 
-def safe_prefix(text):
+def _plain_name(text):
+    """A reference without the characters that a folder's name cannot have."""
     t = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", text.strip())
-    t = re.sub(r"\s+", "_", t).strip("._")[:80].rstrip("._")          # Windows drops a dot at the end of a folder's name
+    return re.sub(r"\s+", "_", t).strip("._")[:80].rstrip(".")          # Windows drops a dot at the end of a folder's name
+
+
+def safe_prefix(text):
+    t = _plain_name(text)
     return re.sub(r"^(con|prn|aux|nul|com\d|lpt\d)(?=$|\.)", r"\1-", t, flags=re.I)  # names of devices, which cannot be folders
 
 
 def piece_name(base, text):
-    """The folder name of a piece. Windows takes "wo_95" and "WO_95" to be the same folder, so if there is one its spelling is used."""
-    name = safe_prefix(text)
+    """The folder name of a piece. Windows takes "wo_95" and "WO_95" to be the same folder, so if there is one its spelling is used.
+    A folder made before a rule for names was added (a piece called "CON.1", say) is still the piece's folder."""
+    name, plain = safe_prefix(text), _plain_name(text)
+    if not name:
+        return ""
     try:
-        return next((d.name for d in Path(base).iterdir() if d.name.lower() == name.lower() and d.is_dir()), name) if name else ""
+        there = {d.name.lower(): d.name for d in Path(base).iterdir() if d.is_dir()}
     except OSError:
         return name
+    return there.get(plain.lower()) or there.get(name.lower()) or name
 
 
 def next_number(folder, prefix):
