@@ -7,7 +7,7 @@ import time
 import cv2
 
 from pageturner import results
-from pageturner.engine import keeps_whole, piece_rules
+from pageturner.page_rules import keeps_whole, piece_rules
 from pageturner.pages import load_meta, next_rotation, page_path, update_meta
 from pageturner.settings import redo_threads
 

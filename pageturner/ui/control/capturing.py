@@ -3,7 +3,7 @@ phone's tools."""
 import threading
 import time
 
-from pageturner.engine import FAILED_CODES
+from pageturner.page_rules import FAILED_CODES
 from pageturner.pages import ranges
 from pageturner.phone import PhoneError
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pageturner import backup
 from pageturner import covers
-from pageturner.engine import page_level, piece_rules
+from pageturner.page_rules import page_level, piece_rules
 from pageturner.pages import file_no, half, load_meta
 from pageturner.ui.two_pages import WARNING
 

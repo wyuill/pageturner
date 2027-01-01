@@ -8,7 +8,7 @@ from pageturner import covers
 from pageturner import geometry
 from pageturner import page_detect as pd
 from pageturner import search
-from pageturner.engine import piece_rules
+from pageturner.page_rules import piece_rules
 from pageturner.notes import NotesStore, clean_tags, page_uid
 from pageturner.pages import load_meta
 from test_engine import engine, make_photos, pages, shoot

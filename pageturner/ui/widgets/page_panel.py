@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePol
 
 from pageturner import page_detect as pd
 from pageturner.deep_read import engine_name
-from pageturner.engine import FAILED_CODES, PROBLEM_TEXT
+from pageturner.page_rules import FAILED_CODES, PROBLEM_TEXT
 from pageturner.ocr import READ_CONF
 from pageturner.results import all_hits, corrected
 from pageturner.ui import icons, theme

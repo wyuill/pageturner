@@ -9,7 +9,7 @@ from pageturner import page_detect
 from pageturner import results
 from pageturner.pages import page_path
 
-WARNING = "two_pages"                                    # the code of the warning, with the others in engine.CHECK_TEXT
+WARNING = "two_pages"                                    # the code of the warning, with the others in page_rules.CHECK_TEXT
 
 
 def second_first(axis, rotation):

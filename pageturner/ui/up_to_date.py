@@ -9,7 +9,7 @@ from pageturner import backup
 from pageturner import ocr
 from pageturner import page_detect
 from pageturner import sheets
-from pageturner.engine import cropped_by_hand, keeps_whole
+from pageturner.page_rules import cropped_by_hand, keeps_whole
 from pageturner.pages import load_meta, numbers, page_path
 from pageturner.ui.widgets.switch import Switch
 

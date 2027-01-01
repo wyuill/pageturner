@@ -3,7 +3,7 @@ going from one to the next."""
 import csv
 from pathlib import Path
 
-from pageturner.engine import FAILED_CODES, advice_for, page_level, piece_rules
+from pageturner.page_rules import FAILED_CODES, advice_for, page_level, piece_rules
 from pageturner.pages import file_no, half, load_meta, page_no, page_path
 from pageturner.settings import safe_prefix
 from pageturner.ui.two_pages import WARNING
