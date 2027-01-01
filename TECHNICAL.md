@@ -144,6 +144,9 @@ The modules are in the `pageturner` folder; `app.py`, `tools`, `tests` and `asse
 | --- | --- |
 | `app.py` | entry point |
 | `pageturner/engine.py` | capture loop: watches the live view and takes and saves photos |
+| `pageturner/engine_split.py`, `pageturner/engine_crop.py` | parts of the engine: two pages found in one photo; cropping pages again, with undo |
+| `pageturner/page_rules.py` | what the warnings on a page are, how serious, what to say about each, and which count for a piece |
+| `pageturner/pages.py` | page numbers, where a page's files are, and its record |
 | `pageturner/waiting.py` | photos taken but not saved yet, so that none is forgotten |
 | `pageturner/leftovers.py` | removes old copies of processed pages |
 | `pageturner/phone.py`, `pageturner/phone_banner.py` | phone control over adb, and the optional status banner on the phone (Tasker) |
@@ -168,6 +171,9 @@ The modules are in the `pageturner` folder; `app.py`, `tools`, `tests` and `asse
 | `pageturner/language_models.py` | what the name finder, translation and `sheets.py` need, and downloading it |
 | `pageturner/citation.py` | the reference copied for the pages you are looking at |
 | `pageturner/export_pdf.py` | PDF export |
+| `pageturner/excel.py` | keeps Excel from taking text in the CSV files for a sum |
+| `pageturner/file_list.py`, `pageturner/recent.py` | your list of pieces to photograph; the pieces opened lately |
+| `pageturner/updates.py`, `pageturner/selfcheck.py` | is there a newer version; is this copy of the program whole (`--check`) |
 | `pageturner/settings.py` | default settings and the app version |
 | `pageturner/ui/` | the Qt (PySide6) interface |
 | `pageturner/ui/controller.py`, `pageturner/ui/control/` | joins the engine and the window. The controller is one object in parts: pages, what is left to review in other pieces, reading, deep read, capturing, changing, notes, words, downloads |

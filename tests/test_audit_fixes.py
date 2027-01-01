@@ -6,7 +6,7 @@ import io
 
 import pytest
 
-from pageturner import export_pdf, ocr, settings, translate, updates
+from pageturner import export_pdf, ocr, page_rules, settings, translate, updates
 from pageturner.excel import safe_row
 from pageturner.phone import Phone
 from pageturner.results import Results
@@ -119,3 +119,20 @@ def test_a_page_that_is_not_read_can_be_read_from_where_that_is_said(window, mon
     from PySide6.QtCore import QUrl
     panel.browser.anchorClicked.emit(QUrl("read:"))
     assert asked == [1]
+
+
+@pytest.mark.parametrize("codes, settings_, left", [
+    (["cut_left", "uneven", "blurry"], {"loose_sheets": True}, ["blurry"]),
+    (["cut_top", "spread_cut", "covered"], {"ignore": ["cut"]}, ["covered"]),
+    (["edge_left", "duplicate"], {"ignore": ["edge"]}, ["duplicate"])])
+def test_which_warnings_count_for_a_piece(codes, settings_, left):
+    assert page_rules.piece_rules(codes, settings_) == left
+
+
+def test_the_one_thing_to_do_first_is_said_first():
+    assert page_rules.page_level([]) == "ok"
+    assert page_rules.page_level(["blurry"]) == "check"
+    assert page_rules.page_level(["blurry", "cut_left"]) == "problem"
+    assert page_rules.advice_for(["cut_left", "covered"]) == page_rules.PROBLEM_TEXT["covered"]
+    assert page_rules.advice_for(["blurry", "copy_failed"]) == page_rules.PROBLEM_TEXT["copy_failed"]
+    assert page_rules.advice_for(["blurry"]) == page_rules.CHECK_TEXT["blurry"]
